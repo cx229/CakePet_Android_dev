@@ -33,6 +33,69 @@ class PetView @JvmOverloads constructor(
     private val imageManager = PetAnimationController(
         ImageModeManager(context, buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
     )
+    private var configuredEngine: FunctionEngine? = null
+    private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
+        configuredEngine?.dispatch(event, payload)
+    }
+
+    private fun installFunctionEngine() {
+        configuredEngine = imageManager.functionConfig?.let { root ->
+            val registry = EngineRegistry()
+            registry.event("input.doubleTap", "双击")
+            registry.event("input.dragEnd", "拖动结束", "canSnap", "snapSide", "vx", "vy")
+            registry.event("physics.throwEnded", "抛掷结束", "landingSide")
+            registry.event("physics.bounce", "边界反弹", "side", "speed")
+            registry.event("physics.snapEntered", "进入吸附")
+            registry.event("physics.leapLanded", "飞跃落地")
+            registry.variable("self.snapped", "吸附状态") { physics.isSnapped }
+            registry.variable("self.dragging", "拖动状态") { physics.isDragging }
+            registry.variable("self.throwing", "抛掷状态") { physics.isThrowing }
+            registry.variable("self.flying", "飞跃状态") { flying }
+            registry.variable("self.config.moveEnabled", "移动开关") { !useStaticPool }
+            registry.variable("self.config.throwEnabled", "抛掷开关") { physics.throwEnabled }
+            registry.variable("self.config.throwCoeff", "抛掷系数") { physics.throwCoeff }
+            registry.variable("self.config.wallClimb", "攀岩开关") { wallClimb }
+            registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
+            registry.action("animation.set", "更新动画", "modes") { a, _ ->
+                pendingLeapMode = null
+                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), true)
+            }
+            registry.action("thinking.set", "更新碎碎念") { a, _ ->
+                imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
+                val (thinking, texts) = imageManager.currentThinkingConfig()
+                onThinkingModeEntered?.invoke(thinking, texts)
+            }
+            registry.action("physics.attach", "吸附", "side") { a, c ->
+                c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(physics::snapTo)
+            }
+            registry.action("physics.throw", "抛掷", "vx", "vy", "coefficient") { a, c ->
+                val vx = c.number(a.opt("vx"))
+                val vy = c.number(a.opt("vy"))
+                val coefficient = c.number(a.opt("coefficient"))
+                if (vx != null && vy != null && coefficient != null)
+                    physics.throwWith((vx * coefficient).toFloat(), (vy * coefficient).toFloat())
+            }
+            registry.action("physics.roll", "翻滚") { _, _ -> enterTiltRoll(force = true) }
+            registry.action("velocity.set", "设置速度", "x", "y") { a, c ->
+                c.number(a.opt("x"))?.let { physics.vx = it.toFloat() }
+                c.number(a.opt("y"))?.let { physics.vy = it.toFloat() }
+                physics.isThrowing = false
+            }
+            registry.action("physics.climb", "攀爬", "side") { a, c ->
+                c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(::setClimb)
+            }
+            registry.action("facing.randomize", "随机朝向") { _, _ ->
+                if (physics.isSnapped) snapFlipX = kotlin.random.Random.nextBoolean()
+                else flipX = kotlin.random.Random.nextBoolean()
+            }
+            registry.action("vibration.play", "振动") { _, _ -> vibrateOnce() }
+            registry.action("vibration.bounce", "反弹振动", "speed") { a, c ->
+                c.number(a.opt("speed"))?.let { vibrateBounce(it.toFloat()) }
+            }
+            FunctionEngine(root, registry)
+        }
+    }
+
     private var currentBitmap: Bitmap? = null
     // Snapshot frame-local source correction together with its bitmap and anchor.
 
@@ -457,6 +520,7 @@ class PetView @JvmOverloads constructor(
     }
 
     init {
+        installFunctionEngine()
         currentBitmap = imageManager.currentBitmap()
         val (fw, fh) = imageManager.currentBitmapSize()
         val (fax, fay) = imageManager.currentAnchor()
@@ -490,27 +554,16 @@ class PetView @JvmOverloads constructor(
         imageManager.onAutomaticModeChoice = { chooseAutomaticLeapMode() }
         // 抛掷结束（触底静止）→ 播放落地蹲下动画，再回常驻静坐（对齐 PC ThrowFallStandFollowMode）
         physics.onThrowEnd = { impactSide ->
-            // Attach immediately on physical completion, before jump_down playback.
-            // This prevents gravity-driven sliding during the landing animation.
-            if (wallClimb) {
-                val side = impactSide ?: landingWall()
-                if (side >= 0) setClimb(side)
-            }
-            // Preserve the direction actually rendered on landing. Randomizing a fresh
-            // navigationDirection when JUMP_DOWN finishes can make the resumed pet seem to move
-            // backwards relative to its landing pose.
-            val landing = modeOf("touch", "jump_down")
+            val side = impactSide ?: landingWall()
             imageManager.setActiveStateFunction(null)
-            if (landing != null) playOnce(landing, listOf("touch", "jump_down"))
-            else imageManager.resumeState(null)
-            // The Mode's own nextMode controls playback after this point.
-            onLand?.invoke()   // 真正落地（脚着地）瞬间，外部可显示落地碎碎念
+            dispatchFunctionEvent("physics.throwEnded", mapOf("landingSide" to side.takeIf { it >= 0 }))
+            onLand?.invoke()
         }
         // 非反弹边停靠（非抛掷、非飞行）：落地即按 decideLanding 收口（攀岩/飞跃）。
 
         // 边界反弹振动：仅当开关开启时触发，振幅随反弹速度强度变化（方位不支持，仅强度近似）。
-        physics.onBounce = { _, speed ->
-            if (bounceVibrateEnabled) vibrateBounce(speed)
+        physics.onBounce = { side, speed ->
+            dispatchFunctionEvent("physics.bounce", mapOf("side" to side, "speed" to speed))
         }
         // 体感翻滚：仅【进入】时切 ROLL（物理层已置 isThrowing 复用抛掷生命周期）。
         // 退出由物理落地自然触发 onThrowEnd(播放 JUMP_DOWN 再回常驻)，此处不处理，
@@ -887,7 +940,8 @@ class PetView @JvmOverloads constructor(
                     // Landing immediately interrupts even a long, finite, or infinite
                     // flight animation chain. The independent landing Mode starts now,
                     // after the physical state has already attached to the hit wall.
-                    imageManager.onLeapLanded()
+                    imageManager.setActiveStateFunction(null)
+                    dispatchFunctionEvent("physics.leapLanded")
                 }
             }
             onPositionChanged?.invoke(physics.x, physics.y)
@@ -950,6 +1004,7 @@ class PetView @JvmOverloads constructor(
         pendingLeapMode = null
         endFoodLure(resume = false)
         imageManager.setPack(pack)
+        installFunctionEngine()
         val (thinking, texts) = imageManager.currentThinkingConfig()
         onThinkingModeEntered?.invoke(thinking, texts)
         val (gw, gh) = imageManager.globalMaxSize()
@@ -1013,12 +1068,8 @@ class PetView @JvmOverloads constructor(
             snapped -> {
                 snapRotation = dirToRotation(physics.snapSide)
                 if (enteringSnap) {
-                    snapFlipX = kotlin.random.Random.nextBoolean()
                     imageManager.setActiveStateFunction(snapPoolPath)
-                    val entry = modeOf("snap", "snap_head")
-                    if (entry != null) imageManager.playOnce(entry, functionPath = listOf("snap", "snap_head"))
-                    else imageManager.resumeState(snapPoolPath)
-                    vibrateOnce()
+                    dispatchFunctionEvent("physics.snapEntered")
                 }
                 val state = foodLurePath?.takeIf { it == snapFoodLurePath } ?: snapPoolPath
                 imageManager.setActiveStateFunction(state)
@@ -1439,10 +1490,7 @@ class PetView @JvmOverloads constructor(
         !physics.isDragging && !physics.isThrowing && !flying
 
     fun triggerPatHead() {
-        if (!canTriggerInteraction()) return
-        val path = if (physics.isSnapped) listOf("snap", "pat_head", "pat_head")
-            else listOf("pat_head", "pat_head")
-        modeOf(*path.toTypedArray())?.let { playOnce(it, path) }
+        dispatchFunctionEvent("input.doubleTap")
     }
 
     fun triggerMenuMode(name: String) {
@@ -2092,39 +2140,12 @@ class PetView @JvmOverloads constructor(
                     val lp = layoutParams as android.view.WindowManager.LayoutParams
                     val fx = lp.x + event.x
                     val fy = lp.y + event.y
-                    if (!useStaticPool) {
-                        // 吸附优先：松手速度低且靠近某（开启了吸附开关的）边 → 吸附成常驻探头，
-                        // 忽略重力直到用户再次拖拽拉出。否则才进入抛掷（恒定 ROLL 直到触底静止）。
-                        // 注意：长按进菜单走的是另一条手势路径（dragging 为 false），不会误触发吸附。
-                        if (physics.shouldSnap(fx, fy)) {
-                            physics.snapTo(physics.nearestSnapSide(fx, fy))
-                            // 动画由 updateAnimByState 的 isSnapped 分支切到 SNAP_HEAD，
-                            // 并同步脚朝向 gravityDir=snapSide。
-                        } else if (physics.throwEnabled) {
-                            // 释放即进入抛掷状态（对齐 PC 拖拽结束 -> ThrowFollowMode），
-                            // 速度已由 MOVE 采样并乘以抛掷系数，恒定 ROLL 直到触底静止。
-                            // 无论松手速度大小都强制进入 ROLL 动画（用户诉求：松手即 ROLL），
-                            // 不再依赖 step 里的 sp>tiltRollSpeed 速度阈值——体感模式下轻甩/近静止
-                            // 松手时该阈值不满足会导致不进 ROLL 的回归问题。
-                            // 系数为 0 时速度归零，但仍进入 ROLL 动作（松手即滚动表现）。
-                            physics.throwWith(physics.vx * physics.throwCoeff, physics.vy * physics.throwCoeff)
-                            enterTiltRoll(force = true)
-                        } else {
-                            // 抛掷关闭：原地落下，清零速度，不进 ROLL
-                            physics.vx = 0f
-                            physics.vy = 0f
-                            physics.isThrowing = false
-                        }
-                    } else {
-                        // 静止模式(移动关闭)：拖动即静止，清空速度，不做抛掷
-                        physics.vx = 0f
-                        physics.vy = 0f
-                        physics.isThrowing = false
-                        // 重力关闭仍允许吸附：松手贴边则吸附成常驻探头，否则静止
-                        if (physics.shouldSnap(fx, fy)) {
-                            physics.snapTo(physics.nearestSnapSide(fx, fy))
-                        }
-                    }
+                    val canSnap = physics.shouldSnap(fx, fy)
+                    dispatchFunctionEvent("input.dragEnd", mapOf(
+                        "canSnap" to canSnap,
+                        "snapSide" to physics.nearestSnapSide(fx, fy),
+                        "vx" to physics.vx, "vy" to physics.vy
+                    ))
                     dragging = false
                     activeDragFunction = null   // 下次拖动重新识别速度/方向条件
                 } else if (longPressTriggered) {

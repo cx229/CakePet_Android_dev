@@ -44,7 +44,7 @@ data class PackThinking(
     }
 
     companion object {
-        private fun config(obj: JSONObject, default: String): ThinkingConfig {
+        internal fun config(obj: JSONObject, default: String): ThinkingConfig {
             val policy = obj.optString("policy", default).takeIf {
                 it in listOf("cycle", "hold", "off") || (default == "inherit" && it == "inherit")
             } ?: default

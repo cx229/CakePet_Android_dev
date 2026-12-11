@@ -49,6 +49,11 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         }
     } catch (_: Exception) { return skeleton }
     val root = try { parseJsonc(raw) } catch (_: Exception) { return skeleton }
+    // The v2 configuration drives migrated runtime entries. The old resource file
+    // remains the editor's resource source until its separate migration.
+    val functionConfig = openPackResource(ctx, base, source, "modes.v2.jsonc")?.use {
+        runCatching { parseJsonc(it.bufferedReader().readText()) }.getOrNull()
+    }
     RolePackNormalizer.completeLegacySnapPool(root)
     return skeleton.copy(
         id = if (root.has("id")) root.optString("id", base) else base,
@@ -57,7 +62,8 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         name = if (root.has("name")) root.optString("name", "") else "",
         shortName = if (root.has("shortName")) root.optString("shortName", "") else "",
         functions = parseFunctions(root),
-        thinking = PackThinking.parse(root)
+        thinking = PackThinking.parse(root),
+        functionConfig = functionConfig
     )
 }
 

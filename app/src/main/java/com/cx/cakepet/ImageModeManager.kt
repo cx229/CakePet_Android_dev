@@ -33,7 +33,8 @@ data class SpritePack(
     // 值为候选列表（当前多为单元素，为将来"同一功能多个动作"预留）。
     val functions: Map<List<String>, List<String>> = emptyMap(),
     val thinking: PackThinking = PackThinking(),
-    val version: String = ""
+    val version: String = "",
+    val functionConfig: JSONObject? = null
 )
 
 

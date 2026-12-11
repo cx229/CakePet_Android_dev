@@ -121,9 +121,25 @@ class PetAnimationController(private val assets: ImageModeManager) {
             assets.currentPack.version, assets.currentPack.id, assets.globalW, assets.globalH)
     }
 
+    internal val functionConfig get() = assets.currentPack.functionConfig
+    private var independentThinking: ThinkingConfig? = null
+    internal fun setIndependentThinking(config: ThinkingConfig) { independentThinking = config }
+    internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean): Boolean {
+        val candidates = modes.filter { assets.createClip(it) != null }
+        val selected = candidates.randomOrNull() ?: return false
+        if (forcedPlayback) playOnce(selected) else {
+            forced = false
+            forcedReturn = null
+            forcedStart = null
+            setMode(selected)
+        }
+        return true
+    }
+
     fun currentThinkingConfig(): Pair<ThinkingConfig, Map<String, String>> {
         val catalog = assets.currentPack.thinking
-        return catalog.resolve(getMode(), currentFunctionPath) to catalog.texts
+        val override = catalog.modes[getMode()]?.takeIf { it.policy != "inherit" }
+        return (override ?: independentThinking ?: catalog.resolve(getMode(), currentFunctionPath)) to catalog.texts
     }
     fun isFunctionMode(name: String, vararg path: String): Boolean = assets.isFunctionMode(name, *path)
     fun isDragMode(name: String = getMode()): Boolean =
@@ -191,6 +207,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         val next = assets.createClip(id) ?: return
         clip = next
         currentFunctionPath = consumeFunction(id)
+        if (currentFunctionPath.isNotEmpty()) independentThinking = null
         normalFunctionPath = currentFunctionPath
         currentName = id
         modeChanged = true
@@ -201,6 +218,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         val next = assets.createClip(id) ?: return
         clip = next
         currentFunctionPath = consumeFunction(id, functionPath)
+        if (currentFunctionPath.isNotEmpty()) independentThinking = null
         forced = true
         forcedReturn = endMode
         forcedStart = id
@@ -232,6 +250,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun setPack(pack: SpritePack) {
         if (assets.currentPack.id == pack.id) return
         assets.setPack(pack)
+        independentThinking = null
         forced = false
         forcedReturn = null
         forcedStart = null
