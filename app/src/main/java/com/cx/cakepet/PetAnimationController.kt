@@ -21,6 +21,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private var activeStateFunction: List<String>? = null
     /** Engine may choose an automatic function at a natural action boundary. */
     var onAutomaticModeChoice: (() -> String?)? = null
+    internal var onConfiguredSelection: (() -> Boolean)? = null
 
     fun setActiveStateFunction(path: List<String>?) {
         activeStateFunction = path
@@ -124,9 +125,12 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal val functionConfig get() = assets.currentPack.functionConfig
     private var independentThinking: ThinkingConfig? = null
     internal fun setIndependentThinking(config: ThinkingConfig) { independentThinking = config }
-    internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean): Boolean {
+    internal var configuredPlaybackSerial = 0L
+        private set
+    internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false): Boolean {
         val candidates = modes.filter { assets.createClip(it) != null }
-        val selected = candidates.randomOrNull() ?: return false
+        val selected = (if (avoidCurrent) candidates.filter { it != getMode() }.ifEmpty { candidates } else candidates).randomOrNull() ?: return false
+        configuredPlaybackSerial++
         if (forcedPlayback) playOnce(selected) else {
             forced = false
             forcedReturn = null
@@ -304,6 +308,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
             // A caller-specified return is a resume of the previous normal
             // execution, not an arbitrary reverse lookup of the returned Mode.
             if (endMode != null) pendingFunctionForMode[endMode] = normalFunctionPath
+            if (endMode == null && onConfiguredSelection?.invoke() == true) return ImageModeManager.FrameStep(true)
             val desired = endMode ?: activeStateMode() ?: pickStandbyMode(getMode())
             if (desired == current.currentModeId) {
                 // Re-enter the same mode without replacing the cursor or resetting heading.

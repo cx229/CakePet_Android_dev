@@ -34,6 +34,12 @@ class PetView @JvmOverloads constructor(
         ImageModeManager(context, buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
     )
     private var configuredEngine: FunctionEngine? = null
+    internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
+    internal fun dispatchFoodConsumed(x: Float, y: Float): Boolean {
+        if (configuredEngine == null) return false
+        dispatchFunctionEvent("food.consumed", mapOf("relativeX" to x, "relativeY" to y))
+        return true
+    }
     private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
         configuredEngine?.dispatch(event, payload)
     }
@@ -42,6 +48,30 @@ class PetView @JvmOverloads constructor(
         configuredEngine = imageManager.functionConfig?.let { root ->
             val registry = EngineRegistry()
             registry.event("input.doubleTap", "双击")
+            registry.event("state.scan", "状态检查")
+            registry.event("animation.selection", "动画选择")
+            registry.event("physics.rollEntered", "进入翻滚")
+            registry.event("role.initialized", "初始化")
+            registry.event("role.reset", "复位")
+            registry.event("state.resume", "状态恢复")
+            registry.event("config.movementChanged", "移动设置变化")
+            registry.event("food.consumed", "食物消耗", "relativeX", "relativeY")
+            registry.variable("self.vx", "横向速度") { physics.vx }
+            registry.variable("self.viewWidth", "显示宽度") { width }
+            registry.variable("self.foodLureActive", "吸引状态") { foodLurePath != null }
+            registry.variable("self.forageTravelActive", "觅食状态") { forageActive && imageManager.forageSelected }
+            registry.variable("self.forageAvailable", "存在觅食目标") { forageActive }
+            registry.variable("self.config.leapEnabled", "飞跃开关") { leapEnabled }
+            registry.variable("self.config.leapProbability", "飞跃概率") { leapProbability }
+            registry.action("physics.leap", "飞跃", "target") { _, _ ->
+                pendingLeapMode = imageManager.getMode()
+            }
+            registry.action("food.lure.stop", "停止吸引") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
+            registry.action("facing.food", "朝向食物", "x", "y") { a, c ->
+                val x = c.number(a.opt("x"))?.toFloat()
+                val y = c.number(a.opt("y"))?.toFloat()
+                if (x != null && y != null) configuredFaceFood?.invoke(x, y)
+            }
             registry.event("input.dragEnd", "拖动结束", "canSnap", "snapSide", "vx", "vy")
             registry.event("physics.throwEnded", "抛掷结束", "landingSide")
             registry.event("physics.bounce", "边界反弹", "side", "speed")
@@ -56,9 +86,10 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.throwCoeff", "抛掷系数") { physics.throwCoeff }
             registry.variable("self.config.wallClimb", "攀岩开关") { wallClimb }
             registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
-            registry.action("animation.set", "更新动画", "modes") { a, _ ->
+            registry.action("animation.set", "更新动画", "modes") { a, c ->
                 pendingLeapMode = null
-                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), true)
+                val continuous = c.event in setOf("animation.selection", "state.scan", "physics.rollEntered", "role.initialized", "role.reset", "state.resume", "config.movementChanged")
+                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), !continuous, a.optBoolean("avoidCurrent"))
             }
             registry.action("thinking.set", "更新碎碎念") { a, _ ->
                 imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
@@ -94,6 +125,11 @@ class PetView @JvmOverloads constructor(
             }
             FunctionEngine(root, registry)
         }
+        imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
+            val before = imageManager.configuredPlaybackSerial
+            dispatchFunctionEvent("animation.selection")
+            imageManager.configuredPlaybackSerial != before
+        })
     }
 
     private var currentBitmap: Bitmap? = null
@@ -780,6 +816,7 @@ class PetView @JvmOverloads constructor(
         // Flight is physics state; Mode duration, frames and nextMode remain independent.
         imageManager.isFlying = flying
         updateAnimByState()
+        dispatchFunctionEvent("state.scan")
         // Treat the previous animation chain as finished and ask the existing
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
@@ -1041,24 +1078,8 @@ class PetView @JvmOverloads constructor(
         if (!physics.isDragging) activeDragFunction = null
         when {
             physics.isDragging && !useStaticPool -> {
-                val vx = physics.vx
-                val thMid = width * 1.5f
-                val thHigh = width * 3.5f
-                val condition = when {
-                    vx <= -thHigh -> "left_fast"
-                    vx <= -thMid -> "left_medium"
-                    vx >= thHigh -> "right_fast"
-                    vx >= thMid -> "right_medium"
-                    else -> "slow"
-                }
-                val path = listOf("touch", "lift_up", condition)
-                if (activeDragFunction != condition) {
-                    // A condition change is a new trigger; its animation chain
-                    // then owns playback until the next condition change.
-                    if (!imageManager.enterStateFunction(path)) imageManager.resumeState(null)
-                    activeDragFunction = condition
-                }
-                imageManager.setActiveStateFunction(path)
+                // Velocity category changes are evaluated by the configured conditions.
+                imageManager.setActiveStateFunction(null)
                 return
             }
             physics.isThrowing && !useStaticPool -> {
@@ -2190,7 +2211,8 @@ class PetView @JvmOverloads constructor(
         // 每一次真正进入翻滚，都从功能池选取并重新开始一次播放。
         // 即使此前其他功能正好播放了同一个 Mode，也不能沿用其旧帧或动作链。
         // 进入之后由 Controller 在链自然结束时继续从 touch/roll 选择，不逐帧重置。
-        if (!imageManager.enterStateFunction(rollPath)) imageManager.resumeState(null)
+        imageManager.setActiveStateFunction(null)
+        dispatchFunctionEvent("physics.rollEntered")
         // 先切 ROLL（居中对称，旋转外观不变），再改方向：下一帧 onDraw 直接看到 ROLL+新朝向，
         // 不会让旧模式帧先被新旋转角硬转一帧。
         if (dir != null) gravityDir = dir

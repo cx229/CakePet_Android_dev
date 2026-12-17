@@ -1063,6 +1063,7 @@ class PetService : Service() {
             false // 返回 false，仍交由 PetView 自身 onTouchEvent 处理拖拽/双击等
         }
         view.onDoubleTap = { view.triggerPatHead() }
+        view.configuredFaceFood = { x, y -> faceFood(view, x, y) }
         view.onSizeChanged = { recalcBounds() }
         // 拖拽拉出吸附态：PetView 归零残留朝向后会回调，按非吸附态重算活动范围（minX/maxX 等）
         view.onSnapExit = { recalcBounds() }
@@ -1594,6 +1595,7 @@ class PetService : Service() {
         val view = inst.view
         // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
         // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
+        if (view.dispatchFoodConsumed(relX, relY)) return
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")
