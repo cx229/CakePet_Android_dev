@@ -308,7 +308,10 @@ class PetAnimationController(private val assets: ImageModeManager) {
             // A caller-specified return is a resume of the previous normal
             // execution, not an arbitrary reverse lookup of the returned Mode.
             if (endMode != null) pendingFunctionForMode[endMode] = normalFunctionPath
-            if (endMode == null && onConfiguredSelection?.invoke() == true) return ImageModeManager.FrameStep(true)
+            if (endMode == null && onConfiguredSelection != null) {
+                val selected = onConfiguredSelection?.invoke() == true
+                return ImageModeManager.FrameStep(selected || step.changed)
+            }
             val desired = endMode ?: activeStateMode() ?: pickStandbyMode(getMode())
             if (desired == current.currentModeId) {
                 // Re-enter the same mode without replacing the cursor or resetting heading.

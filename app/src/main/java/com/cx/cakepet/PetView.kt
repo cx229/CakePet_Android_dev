@@ -34,6 +34,11 @@ class PetView @JvmOverloads constructor(
         ImageModeManager(context, buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
     )
     private var configuredEngine: FunctionEngine? = null
+    private var configuredLureSnap: Boolean? = null
+    private var foodQueryObjects: List<Map<String, Any?>> = emptyList()
+    internal var configuredVisible = true
+    internal val usesFunctionEngine: Boolean get() = configuredEngine != null
+    internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float): Boolean {
         if (configuredEngine == null) return false
@@ -56,9 +61,39 @@ class PetView @JvmOverloads constructor(
             registry.event("state.resume", "状态恢复")
             registry.event("config.movementChanged", "移动设置变化")
             registry.event("food.consumed", "食物消耗", "relativeX", "relativeY")
+            registry.event("food.lureLost", "吸引落空", "wasLurePlaying")
+            registry.event("food.forageRequested", "觅食请求")
+            registry.variable("self.visible", "可见") { configuredVisible }
+            registry.variable("self.config.autoForage", "自动觅食") { autoForage }
+            registry.query("food", { foodQueryObjects }, mapOf(
+                "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
+                "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
+            ))
+            registry.action("food.lure.start", "开始吸引", "target") { a, c ->
+                if (c.value(a.opt("target")) != null) {
+                    configuredLureSnap = physics.isSnapped
+                    imageManager.forageSelected = false
+                    pendingLeapMode = null
+                }
+            }
+            registry.action("facing.foodLure", "吸引朝向", "target") { a, c ->
+                val target = c.value(a.opt("target")) as? Map<*, *>
+                val x = (target?.get("relativeX") as? Number)?.toFloat()
+                val y = (target?.get("relativeY") as? Number)?.toFloat()
+                if (x != null && y != null) faceFoodLure(x, y)
+            }
+            registry.action("movement.forage", "觅食导航", "target") { a, c ->
+                val target = c.value(a.opt("target")) as? Map<*, *>
+                val x = (target?.get("x") as? Number)?.toFloat()
+                val y = (target?.get("y") as? Number)?.toFloat()
+                if (x != null && y != null) {
+                    forageTargetX = x; forageTargetY = y
+                    imageManager.forageSelected = true
+                }
+            }
             registry.variable("self.vx", "横向速度") { physics.vx }
             registry.variable("self.viewWidth", "显示宽度") { width }
-            registry.variable("self.foodLureActive", "吸引状态") { foodLurePath != null }
+            registry.variable("self.foodLureActive", "吸引状态") { configuredLureSnap != null }
             registry.variable("self.forageTravelActive", "觅食状态") { forageActive && imageManager.forageSelected }
             registry.variable("self.forageAvailable", "存在觅食目标") { forageActive }
             registry.variable("self.config.leapEnabled", "飞跃开关") { leapEnabled }
@@ -88,7 +123,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
             registry.action("animation.set", "更新动画", "modes") { a, c ->
                 pendingLeapMode = null
-                val continuous = c.event in setOf("animation.selection", "state.scan", "physics.rollEntered", "role.initialized", "role.reset", "state.resume", "config.movementChanged")
+                val continuous = c.event in setOf("animation.selection", "state.scan", "physics.rollEntered", "role.initialized", "role.reset", "state.resume", "config.movementChanged", "food.forageRequested")
                 imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), !continuous, a.optBoolean("avoidCurrent"))
             }
             registry.action("thinking.set", "更新碎碎念") { a, _ ->
@@ -682,11 +717,26 @@ class PetView @JvmOverloads constructor(
     /** Navigation owns the route; each Mode still owns its own dx/dy frame impulses. */
     private fun isForageNavigationDriving(): Boolean =
         physics.isClimbing && forageActive && imageManager.forageSelected &&
-            imageManager.executingForage() && !physics.isDragging && !physics.isThrowing &&
+            (usesFunctionEngine || imageManager.executingForage()) && !physics.isDragging && !physics.isThrowing &&
             !flying && !useStaticPool
 
     /** Perimeter routing preserves target choice and corner geometry, without injecting speed. */
     private var forageRemainingDistance = Float.POSITIVE_INFINITY
+    internal fun foodRouteDistance(x: Float, y: Float): Float {
+        val minX = physics.snapMinX; val maxX = physics.snapMaxX
+        val minY = physics.snapMinY; val maxY = physics.snapMaxY
+        val w = (maxX - minX).coerceAtLeast(1f)
+        val h = (maxY - minY).coerceAtLeast(1f)
+        val perimeter = 2f * (w + h)
+        val (ax, ay) = getBaseAnchorScaled()
+        val side = if (physics.isClimbing) physics.climbSide else landingWall().coerceIn(0, 3)
+        val coord = if (side == 1 || side == 2) physics.y + ay else physics.x + ax
+        val from = perimeterArc(side, coord, minX, maxX, minY, maxY, w, h)
+        val target = nearestPerimeterPoint(x, y, minX, maxX, minY, maxY)
+        val to = perimeterArc(target.first, target.second, minX, maxX, minY, maxY, w, h)
+        val plus = ((to - from) % perimeter + perimeter) % perimeter
+        return kotlin.math.min(plus, perimeter - plus)
+    }
     private fun updateForageNavigation() {
         forageRemainingDistance = Float.POSITIVE_INFINITY
         if (!isForageNavigationDriving() || forageCandX.isEmpty()) return
@@ -806,7 +856,7 @@ class PetView @JvmOverloads constructor(
 
     fun tick(dt: Float) {
         imageManager.inSnapped = physics.isSnapped
-        if (imageManager.executingForage() && imageManager.forageSelected && forageActive && !physics.isClimbing &&
+        if ((usesFunctionEngine || imageManager.executingForage()) && imageManager.forageSelected && forageActive && !physics.isClimbing &&
             !physics.isDragging && !physics.isThrowing && !flying) {
             // Reattach only after genuine physical contact, not when merely near a wall
             // (a small outward dy must be allowed to separate from the surface).
@@ -822,7 +872,7 @@ class PetView @JvmOverloads constructor(
         if (forageLurePending) {
             forageLurePending = false
             if (canTriggerInteraction() && !physics.isSnapped) {
-                imageManager.tryRestartForageFromNormalChoice()
+                if (usesFunctionEngine) dispatchFunctionEvent("food.forageRequested") else imageManager.tryRestartForageFromNormalChoice()
             }
         }
         updateForageNavigation()
@@ -1042,6 +1092,7 @@ class PetView @JvmOverloads constructor(
         endFoodLure(resume = false)
         imageManager.setPack(pack)
         installFunctionEngine()
+        dispatchFunctionEvent("role.initialized")
         val (thinking, texts) = imageManager.currentThinkingConfig()
         onThinkingModeEntered?.invoke(thinking, texts)
         val (gw, gh) = imageManager.globalMaxSize()
@@ -1058,6 +1109,27 @@ class PetView @JvmOverloads constructor(
      */
     private fun updateAnimByState() {
         val snapped = physics.isSnapped
+        if (usesFunctionEngine) {
+            val entering = snapped && !snapStateEntered
+            val leaving = !snapped && snapStateEntered
+            val changed = staticStateEntered != useStaticPool
+            staticStateEntered = useStaticPool
+            snapStateEntered = snapped
+            if (configuredLureSnap != null && (configuredLureSnap != snapped || !canTriggerInteraction())) endFoodLure(false)
+            if (useStaticPool && !snapped) gravityDir = 0
+            if (snapped) snapRotation = dirToRotation(physics.snapSide)
+            if (physics.isClimbing) {
+                climbRotation = dirToRotation(physics.climbSide)
+                if (!isForageNavigationDriving()) when (physics.climbSide) {
+                    0, 3 -> physics.vx = 0f
+                    else -> physics.vy = 0f
+                }
+            }
+            if (entering) dispatchFunctionEvent("physics.snapEntered")
+            else if (leaving) dispatchFunctionEvent("state.resume")
+            else if (changed) dispatchFunctionEvent("config.movementChanged")
+            return
+        }
         val enteringSnap = snapped && !snapStateEntered
         val leavingSnap = !snapped && snapStateEntered
         val staticChanged = staticStateEntered != useStaticPool
@@ -1503,9 +1575,9 @@ class PetView @JvmOverloads constructor(
 
     /** 当前模式是否处于待机动作清单（供投喂判断是否切"坐姿投食"）。 */
     fun isStandbyMode(): Boolean = imageManager.isStandbyMode()
-    fun isFoodLureAnimation(): Boolean = imageManager.executingFoodLure()
-    fun hasFoodLure(snapped: Boolean): Boolean = hasFunction(*foodLurePath(snapped).toTypedArray())
-    fun hasActiveFoodLure(snapped: Boolean): Boolean = foodLurePath == foodLurePath(snapped)
+    fun isFoodLureAnimation(): Boolean = if (usesFunctionEngine) configuredLureSnap != null && !imageManager.isPlayingForced() else imageManager.executingFoodLure()
+    fun hasFoodLure(snapped: Boolean): Boolean = usesFunctionEngine || hasFunction(*foodLurePath(snapped).toTypedArray())
+    fun hasActiveFoodLure(snapped: Boolean): Boolean = if (usesFunctionEngine) configuredLureSnap == snapped else foodLurePath == foodLurePath(snapped)
     /** Physical gates are shared by all ordinary/attached interactions. */
     fun canTriggerInteraction(): Boolean =
         !physics.isDragging && !physics.isThrowing && !flying
@@ -1520,6 +1592,7 @@ class PetView @JvmOverloads constructor(
     }
 
     fun startFoodLure(snapped: Boolean): Boolean {
+        if (usesFunctionEngine) return configuredLureSnap == snapped
         val path = foodLurePath(snapped)
         if (foodLurePath == path) return true
         // Let genuine snap entry finish before selecting the persistent pool.
@@ -1531,6 +1604,12 @@ class PetView @JvmOverloads constructor(
     }
 
     fun endFoodLure(resume: Boolean = true) {
+        if (usesFunctionEngine) {
+            val active = configuredLureSnap != null
+            configuredLureSnap = null
+            if (active && resume) dispatchFunctionEvent("state.resume")
+            return
+        }
         if (foodLurePath == null) return
         foodLurePath = null
         // Never select a snap pool after physical snap has ended.
@@ -1539,6 +1618,13 @@ class PetView @JvmOverloads constructor(
     }
 
     fun finishFoodLure(snapped: Boolean) {
+        if (usesFunctionEngine) {
+            if (configuredLureSnap != snapped) return
+            val before = imageManager.configuredPlaybackSerial
+            dispatchFunctionEvent("food.lureLost", mapOf("wasLurePlaying" to isFoodLureAnimation()))
+            endFoodLure(resume = imageManager.configuredPlaybackSerial == before)
+            return
+        }
         if (!hasActiveFoodLure(snapped)) return
         val path = if (snapped) listOf("snap", "feed", "lure_fail") else listOf("feed", "lure_fail")
         val mode = if (canTriggerInteraction() && imageManager.executingFoodLure())
@@ -1549,7 +1635,9 @@ class PetView @JvmOverloads constructor(
 
     /** Lure facing is state-local. The resources face right before runtime mirroring. */
     fun faceFoodLure(relX: Float, relY: Float) {
-        if (foodLurePath == null || !imageManager.executingFoodLure()) return
+        if (usesFunctionEngine) {
+            if (configuredLureSnap == null || imageManager.isPlayingForced()) return
+        } else if (foodLurePath == null || !imageManager.executingFoodLure()) return
         val rotation = when {
             physics.isSnapped -> dirToRotation(physics.snapSide)
             physics.isClimbing -> dirToRotation(physics.climbSide)
@@ -1729,7 +1817,7 @@ class PetView @JvmOverloads constructor(
     private fun canStartLeap(): Boolean =
         leapEnabled && wallClimb && !flying &&
             !physics.isDragging && !physics.isThrowing && !physics.isSnapped &&
-            !useStaticPool && !forageActive && foodLurePath == null
+            !useStaticPool && !forageActive && foodLurePath == null && configuredLureSnap == null
 
     /** 仅在正常动作自然结束时掷骰；动作名称/其他功能映射不会触发飞跃。 */
     private fun chooseAutomaticLeapMode(): String? {
@@ -1771,7 +1859,7 @@ class PetView @JvmOverloads constructor(
 
     /** Food proximity may initiate eating only after the normal action chooser selected forage. */
     fun isForageTravelActive(): Boolean = forageActive && imageManager.forageSelected &&
-        imageManager.executingForage() && canTriggerInteraction() && !physics.isSnapped
+        (usesFunctionEngine || imageManager.executingForage()) && canTriggerInteraction() && !physics.isSnapped
 
     /** 是否正在播放强制一次性动作（投食/摸头等插曲）。供 PetService 在自动觅食会话期间判定，桥接 private imageManager。 */
     fun isPlayingForced(): Boolean = imageManager.isPlayingForced()
@@ -1832,7 +1920,7 @@ class PetView @JvmOverloads constructor(
     private fun startLeapFlight(jumpUp: String) {
         // Mode 由 Engine 的飞跃决策在功能映射中选择，不能重新随机选择第二个。
         // The chooser has already committed the exact selected function/Mode.
-        imageManager.setActiveStateFunction(leapPath)
+        if (!usesFunctionEngine) imageManager.setActiveStateFunction(leapPath)
         imageManager.isFlying = true
         // 起飞瞬间所有紧贴墙：角落会同时贴两面墙，整组记录并排除（不能作目标、也不能作命中墙）。
         val launchTouched = mutableSetOf<Int>().apply {
@@ -1903,12 +1991,13 @@ class PetView @JvmOverloads constructor(
         // previous mode's anchor until its first animation tick, unlike Return Home.
         // This reset is immediately followed by recalcBounds and resetTo by the
         // service; do not emit a transient position from the old bounds here.
+        dispatchFunctionEvent("role.reset")
         syncCurrentBitmap(notifyPosition = false)
     }
 
     /** 仅切回静坐 sit_clam（清除一次性动画，但保留吸附态/物理位置），用于移动总开关关闭时进入静坐。 */
     fun enterIdle() {
-        imageManager.forceReset()
+        if (usesFunctionEngine) dispatchFunctionEvent("state.resume") else imageManager.forceReset()
     }
 
     /** 飞行中强制停下并切回静坐（用于关闭移动总开关时中断飞跃）：

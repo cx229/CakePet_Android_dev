@@ -96,6 +96,89 @@
               "==",
               true
             ]
+          },
+          {
+            "not": {
+              "all": [
+                {
+                  "compare": [
+                    "[self.visible]",
+                    "==",
+                    true
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.dragging]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.throwing]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.flying]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.snapped]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "not": {
+                    "all": [
+                      {
+                        "compare": [
+                          "[self.config.wallClimb]",
+                          "==",
+                          true
+                        ]
+                      },
+                      {
+                        "compare": [
+                          "[self.config.autoForage]",
+                          "==",
+                          true
+                        ]
+                      },
+                      {
+                        "compare": [
+                          "[self.config.moveEnabled]",
+                          "==",
+                          true
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "query": {
+                    "source": "food",
+                    "as": "candidate",
+                    "where": {
+                      "compare": [
+                        "[candidate.held]",
+                        "==",
+                        true
+                      ]
+                    },
+                    "select": "nearest",
+                    "output": "food"
+                  }
+                }
+              ]
+            }
           }
         ]
       },
@@ -367,6 +450,89 @@
               "==",
               false
             ]
+          },
+          {
+            "not": {
+              "all": [
+                {
+                  "compare": [
+                    "[self.visible]",
+                    "==",
+                    true
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.dragging]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.throwing]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.flying]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.snapped]",
+                    "==",
+                    false
+                  ]
+                },
+                {
+                  "not": {
+                    "all": [
+                      {
+                        "compare": [
+                          "[self.config.wallClimb]",
+                          "==",
+                          true
+                        ]
+                      },
+                      {
+                        "compare": [
+                          "[self.config.autoForage]",
+                          "==",
+                          true
+                        ]
+                      },
+                      {
+                        "compare": [
+                          "[self.config.moveEnabled]",
+                          "==",
+                          true
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "query": {
+                    "source": "food",
+                    "as": "candidate",
+                    "where": {
+                      "compare": [
+                        "[candidate.held]",
+                        "==",
+                        true
+                      ]
+                    },
+                    "select": "nearest",
+                    "output": "food"
+                  }
+                }
+              ]
+            }
           }
         ]
       },
@@ -1627,6 +1793,9 @@
               },
               {
                 "event": "state.resume"
+              },
+              {
+                "event": "config.movementChanged"
               }
             ]
           },
@@ -3936,6 +4105,116 @@
         {
           "type": "vibration.bounce",
           "speed": "[event.speed]"
+        }
+      ]
+    },
+    "f040": {
+      "name": "飞跃持续动画",
+      "groups": [
+        "攀岩及移动"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "animation.selection"
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              true
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "跳起"
+          ]
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            },
+            "t035": {
+              "min": 500,
+              "max": 4000
+            },
+            "t034": {
+              "min": 500,
+              "max": 4000
+            },
+            "t032": {
+              "min": 500,
+              "max": 4000
+            },
+            "t031": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "t029": {
+              "min": 500,
+              "max": 4000
+            },
+            "t028": {
+              "min": 500,
+              "max": 4000
+            },
+            "t027": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            }
+          }
         }
       ]
     }

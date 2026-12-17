@@ -14,6 +14,11 @@ internal class EngineRegistry {
     val events = linkedMapOf<String, Event>()
     val variables = linkedMapOf<String, Variable>()
     val actions = linkedMapOf<String, Action>()
+    data class QuerySource(val read: () -> List<Map<String, Any?>>, val selectors: Map<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>)
+    val queries = linkedMapOf<String, QuerySource>()
+    fun query(id: String, read: () -> List<Map<String, Any?>>, selectors: Map<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>) {
+        check(queries.put(id, QuerySource(read, selectors)) == null)
+    }
     fun event(id: String, name: String, vararg fields: String) {
         check(events.put(id, Event(name, fields.toSet())) == null) { "Duplicate event: $id" }
     }
@@ -39,13 +44,27 @@ internal class EngineRegistry {
 internal class FunctionContext(
     val event: String?,
     val payload: Map<String, Any?>,
-    private val values: Map<String, Any?>
+    private val values: Map<String, Any?>,
+    private val queries: Map<String, EngineRegistry.QuerySource> = emptyMap(),
+    private val bindings: MutableMap<String, Any?> = linkedMapOf()
 ) {
+    fun fork() = FunctionContext(event, payload, values, queries, LinkedHashMap(bindings))
+    fun commit(other: FunctionContext) { bindings.clear(); bindings.putAll(other.bindings) }
+    fun bind(key: String, value: Any?) { bindings[key] = value }
+    fun query(id: String) = queries[id]
+    private fun bound(key: String): Pair<Boolean, Any?> {
+        val parts = key.split('.')
+        if (!bindings.containsKey(parts.first())) return false to null
+        var result = bindings[parts.first()]
+        for (part in parts.drop(1)) result = (result as? Map<*, *>)?.get(part)
+        return true to result
+    }
     fun value(raw: Any?): Any? {
         if (raw == null || raw == JSONObject.NULL) return null
         if (raw is String && raw.startsWith("[") && raw.endsWith("]")) {
             val key = raw.substring(1, raw.length - 1)
-            return if (key.startsWith("event.")) payload[key.removePrefix("event.")] else values[key]
+            val local = bound(key)
+            return if (local.first) local.second else if (key.startsWith("event.")) payload[key.removePrefix("event.")] else values[key]
         }
         // Only a bounded multiply of one existing numeric variable and a constant is
         // required by the current drag thresholds. Never evaluate arbitrary code.
@@ -62,7 +81,7 @@ internal class FunctionContext(
     fun hasReference(raw: String): Boolean {
         if (!raw.startsWith("[") || !raw.endsWith("]")) return true
         val key = raw.substring(1, raw.length - 1)
-        return if (key.startsWith("event.")) payload.containsKey(key.removePrefix("event.")) else values.containsKey(key)
+        return bound(key).first || (if (key.startsWith("event.")) payload.containsKey(key.removePrefix("event.")) else values.containsKey(key))
     }
 }
 
@@ -70,12 +89,34 @@ internal object ConditionEvaluator {
     fun matches(node: JSONObject, ctx: FunctionContext): Boolean = when {
         node.has("event") -> ctx.event == node.optString("event")
         node.has("all") -> node.optJSONArray("all")?.let { a ->
-            EngineRegistry.items(a).all { it is JSONObject && matches(it, ctx) }
+            val branch = ctx.fork()
+            EngineRegistry.items(a).all { it is JSONObject && matches(it, branch) }.also { if (it) ctx.commit(branch) }
         } ?: false
         node.has("any") -> node.optJSONArray("any")?.let { a ->
-            EngineRegistry.items(a).any { it is JSONObject && matches(it, ctx) }
+            EngineRegistry.items(a).any {
+                val branch = ctx.fork()
+                (it is JSONObject && matches(it, branch)).also { ok -> if (ok) ctx.commit(branch) }
+            }
         } ?: false
-        node.has("not") -> node.optJSONObject("not")?.let { !matches(it, ctx) } ?: false
+        node.has("not") -> node.optJSONObject("not")?.let { !matches(it, ctx.fork()) } ?: false
+        node.has("query") -> {
+            val q = node.optJSONObject("query")
+            val source = q?.let { ctx.query(it.optString("source")) }
+            val where = q?.optJSONObject("where")
+            val selector = q?.let { source?.selectors?.get(it.optString("select")) }
+            if (q == null || source == null || where == null || selector == null) false else {
+                val candidates = source.read().filter { candidate ->
+                    val local = ctx.fork()
+                    local.bind(q.optString("as"), candidate)
+                    matches(where, local)
+                }
+                val selected = selector(candidates)
+                if (selected == null) false else {
+                    ctx.bind(q.optString("output"), selected)
+                    true
+                }
+            }
+        }
         node.has("compare") -> {
             val a = node.optJSONArray("compare")
             if (a == null || a.length() != 3) false else {
@@ -101,12 +142,12 @@ internal object ConditionEvaluator {
             else -> false
         }
     }
-    fun valid(node: JSONObject, registry: EngineRegistry): Boolean {
+    fun valid(node: JSONObject, registry: EngineRegistry, locals: Set<String> = emptySet()): Boolean {
         if (node.length() != 1) return false
         fun operand(value: Any?): Boolean {
             if (value is String && value.startsWith("[") && value.endsWith("]")) {
                 val key = value.substring(1, value.length - 1)
-                return key in registry.variables || (key.startsWith("event.") &&
+                return key.substringBefore('.') in locals || key in registry.variables || (key.startsWith("event.") &&
                     registry.events.values.any { key.removePrefix("event.") in it.fields })
             }
             if (value is JSONObject) {
@@ -119,9 +160,17 @@ internal object ConditionEvaluator {
             node.has("event") -> node.optString("event") in registry.events
             node.has("all") || node.has("any") -> {
                 val arr = node.optJSONArray(if (node.has("all")) "all" else "any") ?: return false
-                EngineRegistry.items(arr).all { it is JSONObject && valid(it, registry) }
+                EngineRegistry.items(arr).all { it is JSONObject && valid(it, registry, locals) }
             }
-            node.has("not") -> node.optJSONObject("not")?.let { valid(it, registry) } ?: false
+            node.has("not") -> node.optJSONObject("not")?.let { valid(it, registry, locals) } ?: false
+            node.has("query") -> {
+                val q = node.optJSONObject("query") ?: return false
+                val source = registry.queries[q.optString("source")] ?: return false
+                val alias = q.optString("as")
+                val output = q.optString("output")
+                alias.isNotBlank() && output.isNotBlank() && q.optString("select") in source.selectors &&
+                    (q.optJSONObject("where")?.let { valid(it, registry, locals + alias) } == true)
+            }
             node.has("compare") -> {
                 val a = node.optJSONArray("compare") ?: return false
                 a.length() == 3 && a.optString(1) in setOf("==","!=","<","<=",">",">=") &&

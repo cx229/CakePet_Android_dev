@@ -28,7 +28,10 @@ internal class FunctionEngine(
                 val actions = EngineRegistry.objects(arr)
                 if (!ConditionEvaluator.valid(condition, registry) ||
                     actions.size != arr.length() || actions.isEmpty() ||
-                    !actions.all(registry::supportsAction)) continue
+                    !actions.all(registry::supportsAction)) {
+                    android.util.Log.w("FunctionEngine", "Unsupported function: $id")
+                    continue
+                }
                 definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("trigger")?.optString("mode").orEmpty())
             }
         }
@@ -50,28 +53,37 @@ internal class FunctionEngine(
             var budget = 128
             while (pending.isNotEmpty() && budget-- > 0) {
                 val (id, data) = pending.removeFirst()
-                val ctx = FunctionContext(id, data, registry.variables.mapValues { it.value.read() })
+                val snapshot = registry.variables.mapValues { it.value.read() }
+                val querySnapshot = registry.queries.mapValues { (_, source) ->
+                    val objects = source.read()
+                    EngineRegistry.QuerySource({ objects }, source.selectors)
+                }
+                val ctx = FunctionContext(id, data, snapshot, querySnapshot)
                 // Every candidate sees the same pre-action snapshot. OR branches
                 // produce at most one execution of a function per dispatch.
                 val stateScan = id == "state.scan"
-                val stateContext = FunctionContext(null, emptyMap(), registry.variables.mapValues { it.value.read() })
+                val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
+                val contexts = mutableMapOf<String, FunctionContext>()
                 fun containsEvent(node: JSONObject): Boolean =
                     node.has("event") || listOf("all", "any").any { key ->
                         EngineRegistry.objects(node.optJSONArray(key)).any(::containsEvent)
                     } || (node.optJSONObject("not")?.let(::containsEvent) == true)
                 val eligible = definitions.values.filter {
-                    val condition = ConditionEvaluator.matches(it.conditions, ctx)
-                    val state = ConditionEvaluator.matches(it.conditions, stateContext)
+                    val local = ctx.fork()
+                    val stateLocal = stateContext.fork()
+                    val condition = ConditionEvaluator.matches(it.conditions, local)
+                    val state = ConditionEvaluator.matches(it.conditions, stateLocal)
+                    contexts[it.id] = if (stateScan) stateLocal else local
                     val prior = activeConditions[it.id] == true
                     if (stateScan) activeConditions[it.id] = state
                     val trigger = if (stateScan) state && !prior
-                        else condition && (containsEvent(it.conditions) || !prior)
+                        else condition && containsEvent(it.conditions) && (!state || !prior || id == "animation.selection")
                     trigger && random.nextDouble() < (ctx.number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
                 val matched = rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx) }
                 for (function in RuleEngine.select(eligible, matched, random)) {
                     for (action in definitions.getValue(function).actions) {
-                        registry.actions.getValue(action.getString("type")).execute(action, ctx)
+                        registry.actions.getValue(action.getString("type")).execute(action, contexts.getValue(function))
                     }
                 }
             }

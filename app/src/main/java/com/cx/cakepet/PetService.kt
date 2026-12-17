@@ -732,6 +732,25 @@ class PetService : Service() {
             // Local lift is an event-based alignment, not a periodic physics correction.
             // Do not re-snap a moving / climbing pet each 200ms into a fake fall.
 
+            // Publish object facts before functional selection.
+            for (inst in pets) {
+                val v = inst.view
+                val lp = inst.displayLp
+                v.configuredVisible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId)
+                if (!v.usesFunctionEngine) continue
+                val cx = (lp?.x ?: 0) + (lp?.width ?: 0) / 2f
+                val cy = (lp?.y ?: 0) + (lp?.height ?: 0) / 2f
+                val area = roleActivityRect(inst.roleId)
+                v.updateFoodQuery(fishLayers.map { fish ->
+                    val x = fish.lp.x + fish.lp.width / 2f
+                    val y = fish.lp.y + fish.lp.height / 2f
+                    val dx = x - cx; val dy = y - cy
+                    mapOf("object" to fish.iv, "x" to x, "y" to y,
+                        "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
+                        "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
+                        "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
+                })
+            }
             // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
             // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
             for (inst in pets) {
@@ -739,7 +758,7 @@ class PetService : Service() {
                 val rc = roleConfig(inst.roleId)
                 // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
                 v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
-                v.autoForage = rc.autoForage && v.hasFunction("climb", "forage", "move")     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
+                v.autoForage = rc.autoForage && (v.usesFunctionEngine || v.hasFunction("climb", "forage", "move"))     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
                 val effForage = v.wallClimb && v.autoForage && !v.useStaticPool &&
                     !v.physics.isSnapped && v.canTriggerInteraction()
                 if (!effForage) {
