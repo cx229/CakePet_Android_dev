@@ -87,6 +87,13 @@ internal object ResourceFolderOrder {
         json.put("resourceOrder", tree.toJson())
     }
 
+    /** Manifest-only changes must not walk the image tree. Preserve source key order. */
+    fun preserve(json: JSONObject, directory: File) {
+        val tree = pending[json] ?: load(directory)
+        pending[json] = tree
+        json.put("resourceOrder", tree.toJson())
+    }
+
     fun reorder(json: JSONObject, directory: File, parentPath: String, names: List<String>) {
         val tree = load(directory)
         val parent = child(tree, parentPath) ?: return

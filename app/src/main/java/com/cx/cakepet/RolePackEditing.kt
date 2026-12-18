@@ -165,7 +165,7 @@ object RolePackEditing {
     fun commit(ctx: Context, id: String, directory: File, json: JSONObject, resourcesChanged: Boolean = false) {
         require(json.optString("id") == id) { "角色 ID 不可变更" }
         RolePackNormalizer.normalizePlaybackFields(json)
-        RolePackNormalizer.syncOrders(json, directory)
+        RolePackNormalizer.syncOrders(json, directory, scanResources = resourcesChanged)
         cleanPackReferences(json)
         val configFile = File(directory, "modes.jsonc")
         val original = if (configFile.isFile) configFile.readText() else ""

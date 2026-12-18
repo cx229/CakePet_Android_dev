@@ -211,7 +211,7 @@ internal object RolePackNormalizer {
      * the image directory order against the actual disk tree. Only directory names
      * are sorted; image files and frame references are never moved or rewritten.
      */
-    fun syncOrders(root: JSONObject, directory: File) {
+    fun syncOrders(root: JSONObject, directory: File, scanResources: Boolean = true) {
         fun names(array: JSONArray?): List<String> =
             if (array == null) emptyList() else (0 until array.length())
                 .map { array.optString(it) }.filter { it.isNotBlank() }.distinct()
@@ -231,7 +231,8 @@ internal object RolePackNormalizer {
         groupOrder("thinkingGroups", root.optJSONObject("thinkings"))
 
         // v1.10: nested folder objects; preserve source-text key order.
-        ResourceFolderOrder.sync(root, directory)
+        if (scanResources || root.optJSONObject("resourceOrder") == null) ResourceFolderOrder.sync(root, directory)
+        else ResourceFolderOrder.preserve(root, directory)
     }
 
     fun writeReport(directory: File, sourceVersion: String?, issues: List<Issue>, parseError: String? = null) {

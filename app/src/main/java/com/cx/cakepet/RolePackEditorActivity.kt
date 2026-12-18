@@ -64,11 +64,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 invalidateChainThumbs()
                 linkedTreeContainer?.let { tree ->
                     tree.removeAllViews()
-                    if (intent.getBooleanExtra("missing_only", false)) renderMissingLinkedCards(tree)
-                    else functionTree(tree, root.getJSONObject("functions"), emptyList())
+                    renderV2LinkedCards(tree)
                 }
                 linkedOverviewRefresher?.invoke()
-                functionDetailRefreshers.values.toList().forEach { it() }
                 modeDetailRefreshers.values.toList().forEach { it() }
                 modeChainPickerRefreshers.values.toList().forEach { it() }
             }.onFailure { error ->
@@ -169,40 +167,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    /** Localized entry points start fully expanded; the full material editor retains its own folding state. */
-    private fun expandLinkedFolders(node: JSONObject, parent: List<String>) {
-        node.keys().asSequence().filter {
-            it !in setOf("thinking", "modes", "note", "usage")
-        }.forEach { name ->
-            val path = parent + name
-            val key = path.joinToString("/")
-            val relevant = linkedPaths.any {
-                it == key || it.startsWith(key + "/") || key.startsWith(it + "/")
-            }
-            if (!relevant) return@forEach
-            val child = node.optJSONObject(name) ?: return@forEach
-            if (!child.has("modes")) {
-                openedFunctionFolders.add(key)
-                expandLinkedFolders(child, path)
-            }
-        }
-    }
-
-    private fun renderMissingLinkedCards(container: LinearLayout) {
-        if (FunctionAvailability.isConfigured(root)) { renderV2LinkedCards(container); return }
-        templateExamples.clear()
-        roleExamples.clear()
-        linkedPaths.map { it.split("/") }.distinct().forEach { path ->
-            // A setting may name several dependencies: show only those that
-            // actually prevent the setting from taking effect right now.
-            if (functionAnimationsAt(path).any(::playableMode)) return@forEach
-            functionItem(container, functionPathName(path), "当前动画：", 0,
-                description = functionDescription(path), examplePath = path) {
-                functionDetails(path, functionAnimationsAt(path))
-            }
-        }
-    }
-
     /** Flat material text overview, with both existing edit entry points. */
     private fun showLinkedThinking() {
         val count = RoleStore.getHomeRoles(this).count { it.templateId == id }
@@ -285,12 +249,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val tree = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             form.addView(tree)
             linkedTreeContainer = tree
-            if (missingOnly) renderMissingLinkedCards(tree)
-            else {
-                openedFunctionFolders.clear()
-                expandLinkedFolders(root.getJSONObject("functions"), emptyList())
-                functionTree(tree, root.getJSONObject("functions"), emptyList())
-            }
+            renderV2LinkedCards(tree)
             ({ })
         }
         dialog.setOnDismissListener {
@@ -309,65 +268,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 putExtra("initial_functions_page", true)
                 putExtra("return_to_linked_settings", true)
             })
-        }
-    }
-
-    private fun linkedReadonlyFunction(path: List<String>, selected: List<String>) {
-        if (FunctionAvailability.isConfigured(root) && path.size == 1) { v2ReadonlyFunction(path[0]); return }
-        val config = PackThinking.parse(root).functions[path] ?: ThinkingConfig()
-        editor(functionPathName(path), compact = true, readOnly = true,
-            subtitle = functionDescription(path)) { form ->
-            val note = dialogSection()
-            val summary = when (config.policy) {
-                "off" -> "不播放"
-                "hold" -> "持续 · ${config.pool.size} 条"
-                else -> "轮播 · ${config.pool.size} 条"
-            }
-            note.addView(detailSectionHeader("碎碎念配置", summary) { linkedReadonlyThinking(path) })
-            addDetailSection(form, note)
-            val animations = dialogSection()
-            animations.addView(detailSectionHeader("当前动画", "动画链 ${selected.size} 个"))
-            val modes = root.getJSONObject("modes")
-            selected.forEachIndexed { index, key ->
-                val row = detailListRow()
-                row.addView(detailNumber(index))
-                addChainThumbnail(row, key, modes, 24)
-                row.addView(linkedModeChains(listOf(key), modes, "", 13f) {
-                    linkedReadonlyMode(it)
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                animations.addView(row)
-            }
-            if (selected.isEmpty()) animations.addView(text("暂无关联动画", 12f))
-            addDetailSection(form, animations)
-            ({ })
-        }
-    }
-
-    private fun linkedReadonlyThinking(path: List<String>) {
-        val config = PackThinking.parse(root).functions[path] ?: ThinkingConfig()
-        editor("碎碎念配置", compact = true, readOnly = true,
-            subtitle = "功能 · ${functionPathName(path)}") { form ->
-            val card = dialogSection()
-            val policy = when (config.policy) {
-                "off" -> "不播放"
-                "hold" -> "持续"
-                else -> "轮播"
-            }
-            card.addView(detailSectionHeader("播放方式", policy))
-            val node = functionNode(root, path)
-            thinkingPoolJson(node.optJSONObject("thinking")).forEach { (name, times) ->
-                val row = detailListRow()
-                row.addView(text(thinkingBody(name), 12f), LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(text("${times.first}–${times.second}ms", 11f).apply {
-                    setTextColor(getColor(R.color.cp_sub))
-                    setPadding(px(5), 0, 0, 0)
-                })
-                card.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                    topMargin = px(5)
-                })
-            }
-            addDetailSection(form, card)
-            ({ })
         }
     }
 
@@ -411,7 +311,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private val detailDialogs = mutableListOf<android.app.Dialog>()
     // Includes editable and selection dialogs below a Mode detail.
     private val navigationDialogs = mutableListOf<android.app.Dialog>()
-    private val functionDetailRefreshers = mutableMapOf<android.app.Dialog, () -> Unit>()
     private val modeDetailRefreshers = mutableMapOf<android.app.Dialog, () -> Unit>()
     // Picker rows must update their linked animation-chain text after nested edits.
     // Their checkbox state, expanded folders and ScrollView are never recreated.
@@ -462,7 +361,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             // Refresh changed content in the existing windows before making them visible.
             if (RolePackEditing.revision(id) != pending.materialRevision) {
                 pending.dialogs.forEach { dialog ->
-                    functionDetailRefreshers[dialog]?.invoke()
                     modeDetailRefreshers[dialog]?.invoke()
                     modeChainPickerRefreshers[dialog]?.invoke()
                 }
@@ -472,7 +370,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
     }
-    private val openedFunctionFolders = mutableSetOf<String>()
     // 缓存当前页的小尺寸静态预览，素材修改后失效。
     private val templateExamples = mutableMapOf<String, android.graphics.Bitmap?>()
     private val roleExamples = mutableMapOf<String, android.graphics.Bitmap?>()
@@ -966,7 +863,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
         navigationDialogs.clear()
         detailDialogs.clear()
         modeDetailRefreshers.clear()
-        functionDetailRefreshers.clear()
         modeChainPickerRefreshers.clear()
         removeBulkBar()
         removeThinkingBulkBar()
@@ -1192,12 +1088,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
         require(!linkedMode || !linkedReadOnly && linkedApproved) { "请先确认共享素材修改" }
         val candidate = JSONObject(root.toString())
         edit(candidate)
+        val visualsChanged = root.optJSONObject("modes")?.toString() != candidate.optJSONObject("modes")?.toString() ||
+            root.opt("anchorRes") != candidate.opt("anchorRes") || root.opt("decodeTarget") != candidate.opt("decodeTarget")
+        val functionsChanged = root.optJSONObject("functions")?.toString() != candidate.optJSONObject("functions")?.toString()
         RolePackEditing.commit(this, id, draft, candidate)
         root = candidate
-        modeAvailability.clear()
-        roleExamples.clear()
-        invalidateChainThumbs()
-        refreshLivePreviews()
+        if (visualsChanged) {
+            modeAvailability.clear()
+            invalidateChainThumbs()
+            refreshLivePreviews()
+        }
+        if (visualsChanged || functionsChanged) roleExamples.clear()
         // JSON has changed, but existing View text and lists are not live bindings.
         // Refresh underlying cards without navigating or collapsing folders, then
         // refresh any visible read-only function details from the current root.
@@ -1207,9 +1108,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             scroll.post { if (screen == "functions") scroll.scrollTo(0, previousScroll) }
         }
         if (!linkedMode && screen == "modes") modes()
-        functionDetailRefreshers.toMap().forEach { (dialog, refresh) ->
-            if (dialog.isShowing) refresh() else functionDetailRefreshers.remove(dialog)
-        }
         // A picker can be temporarily hidden while its linked Mode is edited.
         // Update its existing text spans even while hidden, before it is shown again.
         modeChainPickerRefreshers.toMap().forEach { (dialog, refresh) ->
@@ -1223,8 +1121,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         if (linkedMode) linkedTreeContainer?.let { tree ->
             tree.removeAllViews()
-            if (intent.getBooleanExtra("missing_only", false)) renderMissingLinkedCards(tree)
-            else functionTree(tree, root.getJSONObject("functions"), emptyList())
+            renderV2LinkedCards(tree)
         }
         if (!silent) Toast.makeText(this,
             if (linkedMode) "素材包已保存，关联角色将使用最新配置" else "已保存",
@@ -4436,128 +4333,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
     }
-    /** Only the UI is translated. Engine function path keys remain the canonical English API. */
-    private fun functionSegment(path: List<String>): String {
-        return when (path.joinToString("/")) {
-            "pat_head/pat_head", "snap/pat_head/pat_head" -> "摸头"
-            "feed/eat", "snap/feed/eat" -> "吃"
-            "feed/food" -> "食物"
-            "standby/pool" -> "待机池"
-            "standby/static_pool" -> "静止待机池"
-            "snap/pool" -> "吸附待机池"
-            "menu/pool" -> "手动选择"
-            "menu/summoned" -> "已召唤"
-            "menu/preview" -> "预览"
-            else -> when (path.last()) {
-                "standby" -> "待机"
-                "touch" -> "抛掷"
-                "snap" -> "吸附"
-                "climb" -> "攀岩"
-                "pat_head" -> if (path.size == 1) "摸摸头" else "摸头"
-                "feed" -> "投食"
-                "menu" -> "角色展示"
-                "pool" -> "动画池"
-                "roll" -> "滚动"
-                "lift_up" -> "提起"
-                "slow" -> "慢速"
-                "left_medium" -> "向左中速"
-                "left_fast" -> "向左快速"
-                "right_medium" -> "向右中速"
-                "right_fast" -> "向右快速"
-                "jump_down" -> "落地"
-                "jump_up" -> "跳起"
-                "leap" -> "飞跃"
-                "landing" -> "降落"
-                "forage" -> "觅食"
-                "move" -> "移动"
-                "snap_head" -> "探头"
-                "eat" -> "吃"
-                "lure" -> "吸引"
-                "lure_fail" -> "吸引落空"
-                "food" -> "食物"
-                else -> path.last()
-            }
-        }
-    }
-
     private fun functionPathName(path: List<String>): String =
-        if (FunctionAvailability.isConfigured(root) && path.size == 1) v2Name(path[0]) else path.indices.joinToString("/") { functionSegment(path.take(it + 1)) }
-
-    private fun functionDescription(path: List<String>): String = when (path.joinToString("/")) {
-        "standby/pool" -> "角色正常待机、初始进入或归位时的候选动画"
-        "standby/static_pool" -> "移动功能关闭时随机选取的待机动画"
-        "touch/roll" -> "角色抛掷或滚动时播放"
-        "touch/jump_down" -> "角色抛掷或滚动结束时播放"
-        "touch/lift_up/slow" -> "缓慢提起角色时播放"
-        "touch/lift_up/left_medium" -> "向左中速拖动提起时播放"
-        "touch/lift_up/left_fast" -> "向左快速拖动提起时播放"
-        "touch/lift_up/right_medium" -> "向右中速拖动提起时播放"
-        "touch/lift_up/right_fast" -> "向右快速拖动提起时播放"
-        "snap/snap_head" -> "角色刚吸附边缘时播放"
-        "snap/pool" -> "角色保持吸附时，从候选动画中选择播放"
-        "snap/pat_head/pat_head" -> "角色吸附状态被摸头时播放"
-        "snap/feed/eat" -> "角色吸附状态接受投喂时播放"
-        "climb/leap/leap" -> "角色飞跃过程中播放的动画"
-        "climb/leap/landing" -> "角色飞跃后接触墙面时播放"
-        "climb/forage/move" -> "角色奔向食物时播放的动画"
-        "pat_head/pat_head" -> "正常状态下摸头互动时播放"
-        "feed/eat" -> "角色接受投喂并进食时播放"
-        "feed/lure" -> "角色不自动觅食时，被玩家手持食物吸引时播放"
-        "feed/lure_fail" -> "角色被吸引后没有吃到食物时播放"
-        "snap/feed/lure" -> "角色吸附时，被玩家手持食物吸引时播放"
-        "snap/feed/lure_fail" -> "角色吸附时被吸引后没有吃到食物时播放"
-        "feed/food" -> "投喂时显示的食物动画"
-        "menu/pool" -> "在长按菜单中手动选择播放的动画"
-        "menu/summoned" -> "召唤到桌面后，首页角色预览播放的动画"
-        "menu/preview" -> "首页角色卡片选择「动画：预览」时播放的动画"
-        else -> "执行该功能时，从关联动画中选择播放"
-    }.replace("角色", "「${root.optString("name").ifBlank { "素材包" }}」")
-
-    private fun functionFolderDescription(path: List<String>): String = when (path.joinToString("/")) {
-        "standby" -> "角色正常待机和关闭移动时使用的动画池"
-        "touch" -> "角色提起、滚动和落地时的动画"
-        "touch/lift_up" -> "角色被提起时的动画"
-        "snap" -> "角色贴边吸附时的动画"
-        "snap/pat_head" -> "角色吸附时的摸头动画"
-        "snap/feed" -> "角色吸附时的投喂动画"
-        "climb" -> "角色攀爬、飞跃和觅食时的动画"
-        "climb/leap" -> "角色飞跃及降落时的动画"
-        "climb/forage" -> "角色自动寻找食物时的动画"
-        "pat_head" -> "角色被摸头时的互动动画"
-        "feed" -> "角色接受投喂时的动画"
-        "menu" -> "首页角色预览与长按菜单使用的展示动画"
-        else -> "展开查看该分类下的功能"
-    }.replace("角色", "「${root.optString("name").ifBlank { "素材包" }}」")
+        if(path.size==1) v2Name(path[0]) else path.joinToString(" / ")
 
     // Folder presentation only: keep each page's tree operations and data semantics intact.
     private val folderGlyphWidthDp = 43
     private val folderMinHeightDp = 56
     private val folderHeadingSp = 15f
     private val folderSubtitleSp = 10f
-
-    /** Both function trees use the same supported paths and sibling order.
-     * Empty supported animation pools remain leaves; unknown JSON keys never become choices.
-     */
-    private fun orderedFunctionChildren(parent: List<String>): List<String> {
-        val children = RolePackNormalizer.supportedPaths.asSequence()
-            .filter { it.size > parent.size && it.take(parent.size) == parent }
-            .map { it[parent.size] }.distinct().toList()
-        val priority = when (parent.joinToString("/")) {
-            "" -> functionFolderOrder
-            "touch" -> listOf("lift_up", "roll", "jump_down")
-            "feed" -> listOf("food", "eat", "lure", "lure_fail")
-            "snap/feed" -> listOf("eat", "lure", "lure_fail")
-            "standby" -> listOf("pool", "static_pool")
-            "snap" -> listOf("snap_head", "pool", "pat_head", "feed")
-            else -> emptyList()
-        }
-        return priority.filter { it in children } + children.filter { it !in priority }.sorted()
-    }
-
-    private fun functionDescendantCount(node: JSONObject, parent: List<String>): Int =
-        RolePackNormalizer.supportedPaths.count {
-            it.size > parent.size && it.take(parent.size) == parent
-        }
 
     private fun functionItem(node: LinearLayout, title: String, subtitle: String,
                              level: Int, immediate: Boolean = false, description: String = "",
@@ -4677,218 +4460,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return card
     }
 
-    /** Unknown paths remain preserved; repairs never require editing raw JSONC. */
-    private fun unsupportedFunction(path: List<String>, value: Any?) {
-        editor("未定义 / 不支持的功能", compact = true, readOnly = true,
-            subtitle = path.joinToString("/"), readOnlyActionLabel = "移除此项",
-            extraAction = {
-                showConfirmDialog(
-                    title = "移除不支持的配置？",
-                    bodyHtml = "将移除「${path.joinToString("/")}」。",
-                    subText = "此操作不可撤销；导入时的原始配置备份不会被删除。",
-                    positiveText = "确认移除"
-                ) {
-                    change { json ->
-                        var node = json.getJSONObject("functions")
-                        path.dropLast(1).forEach { node = node.getJSONObject(it) }
-                        node.remove(path.last())
-                    }
-                    detailDialogs.lastOrNull { it.isShowing }?.dismiss()
-                    functions()
-                }
-            }) { form ->
-            form.addView(text("当前软件未定义此功能或不支持其字段类型。内容已保留，不影响其他功能；不再需要时可以移除。", 12f).apply {
-                setTextColor(getColor(R.color.cp_note))
-            })
-            form.addView(text("路径：${path.joinToString("/")}", 12f))
-            form.addView(text("类型：${when (value) {
-                is JSONObject -> "对象"
-                is JSONArray -> "列表"
-                null, JSONObject.NULL -> "空值"
-                else -> "未支持的字段"
-            }}", 12f))
-            ({ })
-        }
-    }
-
-    private fun functionTree(parent: LinearLayout, values: JSONObject, path: List<String>) {
-        if (FunctionAvailability.isConfigured(root) && path.isEmpty()) { renderV2LinkedCards(parent); return }
-        val keys = orderedFunctionChildren(path)
-        for (key in keys) {
-            val currentPath = path + key
-            val fullKey = currentPath.joinToString("/")
-            val displayName = functionPathName(currentPath)
-            if (linkedMode && linkedPaths.none { allowed ->
-                    fullKey == allowed || fullKey.startsWith(allowed + "/") ||
-                    allowed.startsWith(fullKey + "/")
-                }) continue
-            when (val child = values.opt(key)) {
-                is JSONObject -> if (child.has("modes")) {
-                    val selected = jsonStrings(child.optJSONArray("modes"))
-                    functionItem(parent, displayName,
-                        "当前动画：" + selected.joinToString("，") { modeChainText(it, root.getJSONObject("modes")) },
-                        path.size, description = functionDescription(currentPath),
-                        examplePath = currentPath) {
-                        functionDetails(currentPath, selected)
-                    }
-                } else {
-                    val children = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    var populated = false
-                    lateinit var folderCard: LinearLayout
-                    fun refreshFolder() {
-                        val opened = fullKey in openedFunctionFolders
-                        (folderCard.getChildAt(0) as TextView).text =
-                            if (opened) "▾ 📂" else "▸ 📁"
-                        if (opened && !populated) {
-                            populated = true
-                            functionTree(children, child, currentPath)
-                        }
-                        children.visibility = if (opened) View.VISIBLE else View.GONE
-                    }
-                    folderCard = functionItem(parent, displayName, "",
-                        path.size, immediate = true,
-                        description = functionFolderDescription(currentPath),
-                        folderCount = "${functionDescendantCount(child, currentPath)}个功能",
-                        folderOpened = fullKey in openedFunctionFolders) {
-                        if (!openedFunctionFolders.add(fullKey)) openedFunctionFolders.remove(fullKey)
-                        refreshFolder()
-                    }
-                    parent.addView(children, LinearLayout.LayoutParams(-1, -2))
-                    refreshFolder()
-                }
-                is JSONArray -> {
-                    val selected = (0 until child.length()).map { child.optString(it) }
-                        .filter { it.isNotBlank() }
-                    functionItem(parent, displayName,
-                        "当前动画：" + selected.joinToString("，") { modeChainText(it, root.getJSONObject("modes")) },
-                        path.size, description = functionDescription(currentPath),
-                        examplePath = currentPath) {
-                        functionDetails(currentPath, selected)
-                    }
-                }
-                else -> {
-                    functionItem(parent, "格式不支持 · " + displayName,
-                        "字段类型无法识别，原始值已保留", path.size, description = fullKey) {
-                        unsupportedFunction(currentPath, child)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun standbyReady(): Boolean =
-        (if(FunctionAvailability.isConfigured(root)) FunctionAvailability.initialModes(root) else functionAnimationsAt(MaterialFunctionSupport.NORMAL)).any(::playableMode)
-
-    private val functionFolderOrder = listOf(
-        "standby", "pat_head", "snap", "feed", "touch", "climb", "menu"
-    )
-
-    /** View-only flat list; preserve full unknown paths in the actual JSON tree. */
-    private fun undefinedFunctions(): List<Pair<List<String>, Any?>> {
-        val results = mutableListOf<Pair<List<String>, Any?>>()
-        fun visit(node: JSONObject, path: List<String>) {
-            for (key in node.keys().asSequence().toList()) {
-                if (key in setOf("thinking", "modes", "note", "usage")) continue
-                val next = path + key
-                val value = node.opt(key)
-                val known = RolePackNormalizer.supportedPaths.any {
-                    it == next || (it.size > next.size && it.take(next.size) == next)
-                }
-                if (!known) {
-                    if (value is JSONObject && !value.has("modes")) visit(value, next)
-                    else results.add(next to value)
-                } else if (value is JSONObject && !value.has("modes")) visit(value, next)
-            }
-        }
-        visit(root.getJSONObject("functions"), emptyList())
-        return results.sortedBy { it.first.joinToString("/") }
-    }
-
-    private fun deleteUndefined(path: List<String>) {
-        showConfirmDialog(
-            title = "删除未定义功能？",
-            bodyHtml = "确认删除「${path.joinToString("/") }」？",
-            subText = "只移除功能映射，不删除任何动画、角色实例或设置。",
-            positiveText = "删除"
-        ) {
-            attempt {
-                change { json ->
-                    var node = json.getJSONObject("functions")
-                    path.dropLast(1).forEach { node = node.getJSONObject(it) }
-                    node.remove(path.last())
-                }
-                functions()
-            }
-        }
-    }
-
-    private fun renderUndefined(parent: LinearLayout, path: List<String>, value: Any?) {
-        val ids = when (value) {
-            is JSONArray -> jsonStrings(value)
-            is JSONObject -> jsonStrings(value.optJSONArray("modes"))
-            else -> emptyList()
-        }
-        val item = functionItem(parent, path.joinToString(" / "), "", 0,
-            immediate = true) { unsupportedFunction(path, value) }
-        val content = item.getChildAt(0) as? LinearLayout
-        content?.addView(linkedModeChains(ids, root.getJSONObject("modes"),
-            "当前动画：", 10f) { openModeFromDetail(it) })
-        val more = text("⋮", 23f).apply {
-            gravity = Gravity.CENTER
-            isClickable = true
-            setOnClickListener { anchor ->
-                UnifiedOptionMenu.show(anchor, listOf("查看", "删除"), setOf("删除")) { choice ->
-                    if (choice == "删除") deleteUndefined(path)
-                    else unsupportedFunction(path, value)
-                }
-            }
-        }
-        item.addView(more, LinearLayout.LayoutParams(px(38), px(48)))
-    }
-
-    private fun showUndefinedFolder(entries: List<Pair<List<String>, Any?>>) {
-        if (entries.isEmpty()) {
-            openedFunctionFolders.remove("undefined")
-            return
-        }
-        val open = "undefined" in openedFunctionFolders
-        val wrapper = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        functionItem(panel, "未定义", "", 0, immediate = true,
-            folderCount = "${entries.size}项", folderOpened = open) {
-            if (!openedFunctionFolders.add("undefined")) openedFunctionFolders.remove("undefined")
-            functions()
-        }.also { card ->
-            card.addView(text("⋮", 23f).apply {
-                gravity = Gravity.CENTER
-                isClickable = true
-                setOnClickListener { anchor ->
-                    UnifiedOptionMenu.show(anchor, listOf("删除全部未定义功能"), setOf("删除全部未定义功能")) {
-                        showConfirmDialog(title = "删除全部未定义功能？",
-                            bodyHtml = "将删除 ${entries.size} 项未定义功能映射，不删除动画或角色实例。",
-                            positiveText = "删除") {
-                            attempt {
-                                change { json ->
-                                    val paths = entries.map { it.first }.sortedByDescending { it.size }
-                                    paths.forEach { path ->
-                                        var node = json.getJSONObject("functions")
-                                        path.dropLast(1).forEach { part ->
-                                            node = node.optJSONObject(part) ?: return@forEach
-                                        }
-                                        node.remove(path.last())
-                                    }
-                                }
-                                functions()
-                            }
-                        }
-                    }
-                }
-            }, LinearLayout.LayoutParams(px(38), px(48)))
-        }
-        if (open) {
-            entries.forEach { (path, value) -> renderUndefined(wrapper, path, value) }
-        }
-        panel.addView(wrapper)
-    }
+    private fun standbyReady(): Boolean = FunctionAvailability.initialModes(root).any(::playableMode)
 
     // V2 editor: dialog drafts are JSON only, never runtime instances.
     private val v2Expanded = mutableSetOf<String>()
@@ -5675,33 +5247,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun functions() {
-        if (FunctionAvailability.isConfigured(root)) { v2Functions(); return }
-        templateExamples.clear()
-        roleExamples.clear()
-        section("功能映射", "functions")
-        if (!standbyReady()) {
-            val warning = functionItem(panel, "素材包必要动画缺失",
-                "待机 / 待机池没有有效动画，点击修复", 0, immediate = true) {
-                functionDetails(MaterialFunctionSupport.NORMAL,
-                    functionAnimationsAt(MaterialFunctionSupport.NORMAL))
-            }
-            (warning.getChildAt(0) as? LinearLayout)?.getChildAt(0)
-                ?.let { (it as? TextView)?.setTextColor(getColor(R.color.cp_danger)) }
-        }
-        panel.addView(text("点击文件夹展开，点击功能卡片查看与编辑动画。", 12f).apply {
-            setTextColor(getColor(R.color.cp_note))
-        })
-        functionTree(panel, root.getJSONObject("functions"), emptyList())
-        showUndefinedFolder(undefinedFunctions())
-    }
+    private fun functions() = v2Functions()
 
-    /**
-     * Reverse editor for Functions: a Mode may belong to multiple function pools.
-     * The actual source of truth remains functions.jsonc; no duplicated Mode-side binding.
-     */
     private fun bindModeToFunctions(modeId: String, onSaved: () -> Unit = {}) {
-        if (FunctionAvailability.isConfigured(root)) {
+        run {
             editor("绑定到功能",subtitle="动画 · $modeId") { form ->
                 val entries=v2Entries()
                 val selected=linkedSetOf<Pair<String,Int>>()
@@ -5756,256 +5305,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 } }; onSaved() })
             }; return
         }
-        val leaves = linkedMapOf<String, Pair<List<String>, List<String>>>()
-        fun collect(parent: List<String>) {
-            orderedFunctionChildren(parent).forEach { segment ->
-                val path = parent + segment
-                if (path in RolePackNormalizer.supportedPaths) {
-                    leaves[path.joinToString("/")] = path to functionAnimationsAt(path)
-                } else collect(path)
-            }
-        }
-        collect(emptyList())
-        val selected = leaves.filterValues { modeId in it.second }.keys.toMutableSet()
-        val expanded = mutableSetOf<String>()
-        selected.forEach { key ->
-            val path = leaves.getValue(key).first
-            (1 until path.size).forEach { depth ->
-                expanded.add(path.take(depth).joinToString("/"))
-            }
-        }
-
-        val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
-        val (frame, body) = pickerShell(dialog, "绑定到功能",
-            "动画 · $modeId")
-        val selectionInfo = text("", 12f).apply { setTextColor(getColor(R.color.cp_note)) }
-        body.addView(selectionInfo)
-        val listing = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val viewport = ScrollView(this).apply { addView(listing) }
-        body.addView(viewport, LinearLayout.LayoutParams(
-            -1, (resources.displayMetrics.heightPixels * .55f).toInt()
-        ))
-
-        fun warnLastBinding(path: List<String>, proceed: () -> Unit) {
-            val critical = path == listOf("standby", "pool")
-            showConfirmDialog(
-                title = "解除最后一个动画绑定？",
-                bodyHtml = if (critical)
-                    "待机池清空后，素材包将不满足最低运行要求。"
-                else "功能「${functionPathName(path)}」将没有关联动画。",
-                subText = if (critical) "请至少保留一个有效待机动画。"
-                    else "对应动画不会触发，不影响其他独立功能。",
-                positiveText = "仍然解绑"
-            ) { proceed() }
-        }
-
-        val leafButtons = mutableMapOf<String, CheckBox>()
-        val folderRefreshers = mutableListOf<() -> Unit>()
-        var syncingChoices = false
-        fun refreshChoices() {
-            syncingChoices = true
-            try {
-                selectionInfo.text = "已绑定 ${selected.size} 个功能"
-                leafButtons.forEach { (key, check) -> check.isChecked = key in selected }
-                folderRefreshers.forEach { it() }
-            } finally {
-                syncingChoices = false
-            }
-        }
-        lateinit var redraw: () -> Unit
-        redraw = {
-            val scrollPosition = viewport.scrollY
-            listing.removeAllViews()
-            leafButtons.clear()
-            folderRefreshers.clear()
-
-            fun drawLeaf(path: List<String>, depth: Int) {
-                val key = path.joinToString("/")
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    selectionSurface(this)
-                    setPadding(px(10), px(4), px(8), px(4))
-                }
-                val check = CheckBox(this).apply {
-                    text = ""
-                    isChecked = key in selected
-                    minWidth = 0
-                    minimumWidth = 0
-                    setPadding(0, 0, 0, 0)
-                }
-                val inline = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                inline.addView(check, LinearLayout.LayoutParams(px(42), px(42)))
-                val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                words.addView(text(functionSegment(path), 14f).apply {
-                    setTextColor(getColor(R.color.cp_title))
-                })
-                words.addView(text(functionDescription(path), 10f).apply {
-                    setTextColor(getColor(R.color.cp_note))
-                    setPadding(0, px(2), 0, 0)
-                })
-                inline.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(inline, LinearLayout.LayoutParams(-1, -2))
-                listing.addView(row, selectionRowParams(depth + 1))
-                leafButtons[key] = check
-                check.setOnCheckedChangeListener { _, nowChecked ->
-                    if (syncingChoices) return@setOnCheckedChangeListener
-                    val others = leaves.getValue(key).second.filter { it != modeId }
-                    if (!nowChecked && modeId in leaves.getValue(key).second && others.isEmpty()) {
-                        // Restore the checkbox until the player confirms the unbind.
-                        refreshChoices()
-                        warnLastBinding(path) {
-                            selected.remove(key)
-                            refreshChoices()
-                        }
-                    } else {
-                        if (nowChecked) selected.add(key) else selected.remove(key)
-                        refreshChoices()
-                    }
-                }
-                rippleClick(row) { check.isChecked = !check.isChecked }
-            }
-
-            fun drawNode(parent: List<String>, depth: Int) {
-                orderedFunctionChildren(parent).forEach { segment ->
-                    val path = parent + segment
-                    val key = path.joinToString("/")
-                    if (key in leaves) {
-                        drawLeaf(path, depth)
-                    } else {
-                            val descendantPaths = leaves.keys.filter { it.startsWith("$key/") }
-                            if (descendantPaths.isEmpty()) return@forEach
-                            val open = key in expanded
-                            val folder = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                selectionSurface(this, isFolder = true)
-                                setPadding(px(12), px(6), px(8), px(6))
-                                minimumHeight = px(folderMinHeightDp)
-                            }
-                            folder.addView(text(if (open) "▾ 📂" else "▸ 📁", folderHeadingSp).apply {
-                                setPadding(0, 0, 0, 0)
-                                gravity = Gravity.CENTER_VERTICAL
-                                maxLines = 1
-                            }, LinearLayout.LayoutParams(px(34), -2))
-                            val folderText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                            val headingRow = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
-                            headingRow.addView(text(functionSegment(path), folderHeadingSp).apply {
-                                setPadding(0, 0, 0, 0)
-                            }, LinearLayout.LayoutParams(0, -2, 1f))
-                            val counter = text(
-                                "${descendantPaths.count { it in selected }}/${descendantPaths.size}",
-                                folderSubtitleSp
-                            ).apply {
-                                setTextColor(getColor(R.color.cp_note))
-                                setPadding(px(6), 0, 0, 0)
-                            }
-                            headingRow.addView(counter)
-                            folderText.addView(headingRow)
-                            folderText.addView(text(functionFolderDescription(path), folderSubtitleSp).apply {
-                                setTextColor(getColor(R.color.cp_note))
-                                setPadding(0, px(2), 0, 0)
-                            })
-                            folder.addView(folderText, LinearLayout.LayoutParams(0, -2, 1f))
-                            val (folderCheck, refreshFolder) = pickerFolderCheckbox(
-                                functionSegment(path), descendantPaths, { it in selected }) { all ->
-                                if (all) {
-                                    selected.addAll(descendantPaths)
-                                    refreshChoices()
-                                } else {
-                                    val risky = descendantPaths.filter { leaf ->
-                                        leaf in selected && modeId in leaves.getValue(leaf).second &&
-                                            leaves.getValue(leaf).second.size == 1
-                                    }
-                                    val unbind: () -> Unit = {
-                                        selected.removeAll(descendantPaths.toSet())
-                                        refreshChoices()
-                                    }
-                                    if (risky.isEmpty()) unbind() else {
-                                        val affected = risky.take(3).joinToString("、") { leaf ->
-                                            android.text.TextUtils.htmlEncode(
-                                                functionPathName(leaves.getValue(leaf).first))
-                                        }
-                                        val remaining = if (risky.size > 3) "等" else ""
-                                        showConfirmDialog(
-                                            title = "解除最后一个动画绑定？",
-                                            bodyHtml = "此次操作将解除 ${risky.size} 个功能的最后一个动画：" +
-                                                "<br>$affected$remaining",
-                                            positiveText = "仍然解绑"
-                                        ) { unbind() }
-                                        refreshChoices()
-                                    }
-                                }
-                            }
-                            folderRefreshers.add {
-                                refreshFolder()
-                                counter.text = "${descendantPaths.count { it in selected }}/${descendantPaths.size}"
-                            }
-                            insertPickerFolderCheckbox(folder, folderCheck, 6)
-                            folderCheck.layoutParams = LinearLayout.LayoutParams(px(32), px(48))
-                            folderCheck.minimumWidth = 0
-                            folderCheck.minWidth = 0
-                            folderCheck.setPadding(0, 0, 0, 0)
-                            listing.addView(folder, selectionRowParams(depth))
-                            rippleClick(folder) {
-                                if (!expanded.add(key)) expanded.remove(key)
-                                redraw()
-                            }
-                            if (open) drawNode(path, depth + 1)
-                    }
-                }
-            }
-            drawNode(emptyList(), 0)
-            refreshChoices()
-            viewport.post { viewport.scrollTo(0, scrollPosition) }
-        }
-        redraw()
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, px(12), 0, 0) }
-        actions.addView(dialogButton("取消", primary = false) { dialog.dismiss() },
-            LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(5) })
-        actions.addView(dialogButton("确认", primary = true) {
-            attempt {
-                // Only block a transition from playable to unplayable standby.
-                val oldStandby = functionAnimationsAt(MaterialFunctionSupport.NORMAL)
-                val remains = if ("standby/pool" in selected) {
-                    (oldStandby.filter { it != modeId } + modeId).distinct()
-                } else oldStandby.filter { it != modeId }
-                if (oldStandby.any(::playableMode) && remains.none(::playableMode))
-                    error("待机池至少需要一个有效动画，不能从有效状态解绑")
-                change { json ->
-                    val functions = json.getJSONObject("functions")
-                    for ((key, pair) in leaves) {
-                        val (path, previous) = pair
-                        if ((key in selected) == (modeId in previous)) continue
-                        var node = functions
-                        path.dropLast(1).forEach { segment ->
-                            node = node.optJSONObject(segment) ?: JSONObject().also { node.put(segment, it) }
-                        }
-                        val original = node.optJSONArray(path.last()) ?: node.optJSONObject(path.last())?.optJSONArray("modes")
-                        val oldModes = jsonStrings(original)
-                        val updated = oldModes.filter { it != modeId }.toMutableList()
-                        if (key in selected && modeId !in updated) updated.add(modeId)
-                        if (node.optJSONObject(path.last()) != null) node.getJSONObject(path.last()).put("modes", JSONArray().apply { updated.distinct().forEach { put(it) } })
-                        else node.put(path.last(), JSONArray().apply { updated.distinct().forEach { put(it) } })
-                    }
-                }
-                dialog.dismiss()
-                onSaved()
-            }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(5) })
-        body.addView(actions)
-        dialog.setContentView(frame)
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.show()
-        dialog.window?.setLayout(-1, -2)
     }
 
-    /** Shared grouped Mode selector for nextMode (single) and Functions leaves (multiple). */
     private fun chooseModes(single: Boolean, initial: List<String>,
                             headerTitle: String? = null, headerDescription: String? = null,
                             footerNote: String? = null, onConfirm: (List<String>) -> Unit) {
@@ -6240,39 +5541,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun chooseFunctions(path: List<String>, chosen: List<String>) {
-        if(FunctionAvailability.isConfigured(root)) { functionDetails(path,chosen); return }
-        chooseModes(single = false, initial = chosen,
-            headerTitle = functionPathName(path),
-            headerDescription = functionDescription(path),
-            footerNote = "执行到该功能时，将随机选中以上动画播放") { selected ->
-            val saveSelection = {
-                attempt {
-                    if (path == MaterialFunctionSupport.NORMAL &&
-                        chosen.any(::playableMode) && selected.none(::playableMode))
-                        error("待机池至少需要一个有效动画，不能从有效状态清空")
-                    change { json ->
-                        var node = json.getJSONObject("functions")
-                        path.dropLast(1).forEach { node = node.getJSONObject(it) }
-                        if (node.optJSONObject(path.last()) != null) node.getJSONObject(path.last()).put("modes", JSONArray(selected))
-                        else node.put(path.last(), JSONArray(selected))
-                    }
-                    if (detailDialogs.none { it.isShowing }) functions()
-                }
-            }
-            if (chosen.isNotEmpty() && selected.isEmpty()) {
-                val critical = path == listOf("standby", "pool")
-                showConfirmDialog(
-                    title = "清空功能动画？",
-                    bodyHtml = if (critical) "待机池清空后，角色将无法满足最低运行要求。"
-                        else "功能「${functionPathName(path)}」将没有关联动画。",
-                    subText = if (critical) "请至少保留一个有效待机动画。"
-                        else "不会自动替代为其他功能的动画。",
-                    positiveText = "仍然清空"
-                ) { saveSelection() }
-            } else saveSelection()
-        }
-    }
     private fun imageUses(): Map<String, List<Pair<String, Int>>> {
         val used = mutableMapOf<String, MutableList<Pair<String, Int>>>()
         val modes = root.getJSONObject("modes")
@@ -7252,13 +6520,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    /** A Function folder can own thinking without owning an animation pool. */
-    private fun functionHasAnimationPool(path: List<String>): Boolean {
-        var node: Any? = root.optJSONObject("functions")
-        for (part in path) node = (node as? JSONObject)?.opt(part)
-        return node is JSONArray || (node is JSONObject && node.optJSONArray("modes") != null)
-    }
-
     /** Autosave valid text with debounce, and flush before closing or navigating. */
     private fun thinkingDetails(id: String?, initialGroup: String? = null,
                                 readOnly: Boolean = false, onSaved: (() -> Unit)? = null) {
@@ -7627,85 +6888,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
      * while selection and saving continue to use the canonical internal keys.
      */
     private fun functionDetails(path: List<String>, selected: List<String>) {
-        if (FunctionAvailability.isConfigured(root)) {
-            val direct=path.singleOrNull()?.takeIf { root.optJSONObject("functions")?.has(it)==true }
-            if(direct!=null) { if(linkedReadOnly) v2ReadonlyFunction(direct) else linkedConsent { v2FunctionEditor(direct) }; return }
-            val related=FunctionAvailability.related(root,listOf(path.joinToString("/")))
-            editor("关联功能",readOnly=true) { form ->
-                if(related.isEmpty()) form.addView(text("暂无关联功能，请在功能页新建。",12f))
-                related.forEach { id -> form.addView(detailSectionHeader(v2Name(id),"查看") { if(linkedReadOnly) v2ReadonlyFunction(id) else linkedConsent { v2FunctionEditor(id) } }) }
-                ({})
-            }; return
+        val direct=path.singleOrNull()?.takeIf { root.optJSONObject("functions")?.has(it)==true }
+        if(direct!=null) { if(linkedReadOnly) v2ReadonlyFunction(direct) else linkedConsent { v2FunctionEditor(direct) }; return }
+        val related=FunctionAvailability.related(root,listOf(path.joinToString("/")))
+        editor("关联功能",readOnly=true) { form ->
+            if(related.isEmpty()) form.addView(text("暂无关联功能，请在功能页新建。",12f))
+            related.forEach { id -> form.addView(detailSectionHeader(v2Name(id),"查看") { if(linkedReadOnly) v2ReadonlyFunction(id) else linkedConsent { v2FunctionEditor(id) } }) }
+            ({})
         }
-        if (linkedMode && linkedReadOnly) { linkedReadonlyFunction(path, selected); return }
-        lateinit var refresh: () -> Unit
-        val popup = editor(functionPathName(path), compact = true, readOnly = true,
-            subtitle = functionDescription(path)) { box ->
-            refresh = {
-                box.removeAllViews()
-                val effective = PackThinking.parse(root).functions[path] ?: ThinkingConfig()
-                val thinkingSummary = when (effective.policy) {
-                    "off" -> "不播放"
-                    "hold" -> "持续 · ${effective.pool.size} 条"
-                    else -> "轮播 · ${effective.pool.size} 条"
-                }
-                val currentSelection = functionAnimationsAt(path)
-                val thinkingCard = dialogSection()
-                thinkingCard.addView(detailSectionHeader("碎碎念配置", thinkingSummary) {
-                    linkedConsent { thinkingConfigDialog(functionPath = path) }
-                })
-                addDetailSection(box, thinkingCard)
-
-                val animationsCard = dialogSection()
-                animationsCard.addView(detailSectionHeader(
-                    "当前动画", "动画链 ${currentSelection.size} 个",
-                    if (functionHasAnimationPool(path)) ({
-                        // Always use the latest selection, not the original dialog argument.
-                        linkedConsent { chooseFunctions(path, functionAnimationsAt(path)) }
-                    }) else null
-                ))
-                val animations = root.getJSONObject("modes")
-                currentSelection.forEachIndexed { index, start ->
-                    val row = detailListRow()
-                    row.addView(detailNumber(index))
-                    addChainThumbnail(row, start, animations, 24)
-                    row.addView(linkedModeChains(listOf(start), animations, "", 13f) { target ->
-                        openModeFromDetail(target)
-                    }.apply { setPadding(0, px(2), 0, px(2)) },
-                        LinearLayout.LayoutParams(0, -2, 1f))
-                    animationsCard.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
-                        leftMargin = px(8)
-                        topMargin = px(4)
-                    })
-                }
-                if (currentSelection.isEmpty()) animationsCard.addView(text("暂无关联动画", 12f).apply {
-                    setTextColor(getColor(R.color.cp_note))
-                })
-                addDetailSection(box, animationsCard)
-            }
-            refresh()
-            ({ })
-        }
-        functionDetailRefreshers[popup] = refresh
-        popup.setOnDismissListener {
-            navigationDialogs.remove(popup)
-            detailDialogs.remove(popup)
-            functionDetailRefreshers.remove(popup)
-        }
-    }
-
-    private fun functionNode(json: JSONObject, path: List<String>): JSONObject {
-        require(!FunctionAvailability.isConfigured(json)) { "新版素材请从功能行为编辑" }
-        var node = json.getJSONObject("functions")
-        for (key in path.dropLast(1)) node = node.getJSONObject(key)
-        val last = path.last()
-        val raw = node.opt(last)
-        if (raw is JSONArray) {
-            val converted = JSONObject().put("modes", raw)
-            node.put(last, converted)
-            return converted
-        }
-        return if (raw is JSONObject) raw else node
     }
 
     private fun thinkingPoolJson(config: JSONObject?): LinkedHashMap<String, Pair<Long, Long>> {
@@ -7723,24 +6913,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return result
     }
 
-    private fun thinkingConfigDialog(modeId: String? = null, functionPath: List<String>? = null,
-                                     onSaved: () -> Unit = {}) {
-        val target = if (modeId != null) root.getJSONObject("modes").getJSONObject(modeId)
-            else {
-                val path = requireNotNull(functionPath)
-                var at = root.getJSONObject("functions")
-                path.dropLast(1).forEach { key -> at = at.getJSONObject(key) }
-                at.optJSONObject(path.last()) ?: JSONObject()
-            }
+    private fun thinkingConfigDialog(modeId: String, onSaved: () -> Unit = {}) {
+        val target = root.getJSONObject("modes").getJSONObject(modeId)
         val old = target.optJSONObject("thinking")
         val selected = thinkingPoolJson(old)
-        val variants = if (modeId != null) listOf("跟随功能", "轮播", "持续", "不播放")
-            else listOf("轮播", "持续", "不播放")
-        val codes = if (modeId != null) listOf("inherit", "cycle", "hold", "off")
-            else listOf("cycle", "hold", "off")
+        val variants = listOf("跟随功能", "轮播", "持续", "不播放")
+        val codes = listOf("inherit", "cycle", "hold", "off")
         editor("碎碎念配置", compact = true,
-            subtitle = if (modeId != null) "动画 · $modeId"
-                else "功能 · ${functionPathName(requireNotNull(functionPath))}") { box ->
+            subtitle = "动画 · $modeId") { box ->
             val strategyCard = dialogSection()
             val strategyRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -7749,7 +6929,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             strategyRow.addView(text("播放方式", 14f), LinearLayout.LayoutParams(0, -2, 1f))
             val spinner = Spinner(this)
             SettingsSpinnerBinder.bind(spinner, variants,
-                codes.indexOf(old?.optString("policy", if (modeId != null) "inherit" else "cycle")).coerceAtLeast(0)) { }
+                codes.indexOf(old?.optString("policy", "inherit")).coerceAtLeast(0)) { }
             strategyRow.addView(spinner, LinearLayout.LayoutParams(0, px(48), 1f))
             strategyCard.addView(strategyRow)
             addDetailSection(box, strategyCard)
@@ -7769,8 +6949,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val listCard = dialogSection()
                     listCard.addView(detailSectionHeader("碎碎念文本", "${selected.size} 条") {
                         chooseThinkingPool(selected,
-                            if (modeId != null) "动画 · $modeId"
-                            else "功能 · ${functionPathName(requireNotNull(functionPath))}") { changed ->
+                            "动画 · $modeId") { changed ->
                             selected.clear()
                             selected.putAll(changed)
                             redraw()
@@ -7808,8 +6987,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     require(time.first >= 0 && time.second >= time.first) { "时长范围不合法：${thinkingBody(id)}" }
                 }
                 change { json ->
-                    val obj = if (modeId != null) json.getJSONObject("modes").getJSONObject(modeId)
-                    else functionNode(json, requireNotNull(functionPath))
+                    val obj = json.getJSONObject("modes").getJSONObject(modeId)
                     val pool = JSONObject()
                     selected.forEach { (key, pair) ->
                         pool.put(key, JSONObject().put("min", pair.first).put("max", pair.second))
@@ -7818,8 +6996,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 onSaved()
                 if (detailDialogs.none { it.isShowing }) {
-                    if (modeId != null && screen == "mode") showMode(modeId)
-                    else if (modeId == null && screen == "functions") functions()
+                    if (screen == "mode") showMode(modeId)
                 }
             })
         }
