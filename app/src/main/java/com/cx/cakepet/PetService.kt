@@ -759,7 +759,7 @@ class PetService : Service() {
                 val rc = roleConfig(inst.roleId)
                 // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
                 v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
-                v.autoForage = rc.autoForage && (v.usesFunctionEngine || v.hasFunction("climb", "forage", "move"))     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
+                v.autoForage = rc.autoForage     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
                 if (v.usesFunctionEngine) {
                     val area = roleActivityRect(inst.roleId)
                     val available = fishLayers.any { fish ->
@@ -793,71 +793,8 @@ class PetService : Service() {
                     }
                     continue
                 }
-                val effForage = v.wallClimb && v.autoForage && !v.useStaticPool &&
-                    !v.physics.isSnapped && v.canTriggerInteraction()
-                if (!effForage) {
-                    forageFoodByView.remove(v)
-                    v.setForage(false, 0f, 0f)
-                    continue
-                }
-                // 候选过滤 + 目标选择：本层只过滤活动范围，坐标交给 PetView.tick，
-                // 由其与「转方向」同帧、直接用【沿墙两段剩余弧长】的最小值选目标并定向（无任何阈值）。
-                val dispW = inst.displayLp?.width?.toFloat() ?: 0f
-                val dispH = inst.displayLp?.height?.toFloat() ?: 0f
-                val pcx = (inst.displayLp?.x ?: 0) + dispW / 2f
-                val pcy = (inst.displayLp?.y ?: 0) + dispH / 2f
-                // 纯静态判定：只看「鱼中心」是否落在【本角色活动范围】矩形内。
-                // 该矩形由「边界偏移」算出，与宠物当前位置/朝向/动画帧锚点【完全无关】，
-                // 因此结果稳定，不会时而能追、时而不能。
-                val act = roleActivityRect(inst.roleId)
-                val inRange: (FishLayer) -> Boolean = { fl ->
-                    val fcx = fl.lp.x + fl.lp.width / 2f
-                    val fcy = fl.lp.y + fl.lp.height / 2f
-                    fcx >= act.left && fcx <= act.right && fcy >= act.top && fcy <= act.bottom
-                }
-                // 候选：仅本宠物活动范围内可达（跨角色、含拖动中鱼，均为既有特性）
-                val cand = fishLayers.filter(inRange)
-                // 无食物：不拦截，回落飞跃/选池。
-                if (cand.isEmpty()) {
-                    forageFoodByView.remove(v)
-                    v.setForage(false, 0f, 0f)
-                    continue
-                }
-                val xs = FloatArray(cand.size) { cand[it].lp.x + cand[it].lp.width / 2f }
-                val ys = FloatArray(cand.size) { cand[it].lp.y + cand[it].lp.height / 2f }
-                v.setForageCandidates(true, xs, ys)
-                // Discover candidates before selection, but do not chase or eat until
-                // the normal action pool has actually selected the forage behavior.
-                if (!v.isForageTravelActive()) {
-                    forageFoodByView.remove(v)
-                    continue
-                }
-                // 回读 tick 选中的目标（按坐标原样匹配，避免候选数组下标因增删而错位）
-                val cX = v.forageChosenX
-                val cY = v.forageChosenY
-                val locked = if (!cX.isNaN()) cand.firstOrNull {
-                    (it.lp.x + it.lp.width / 2f) == cX && (it.lp.y + it.lp.height / 2f) == cY
-                } else null
-                forageFoodByView[v] = locked
-                if (locked == null) continue
-                val fcx = locked.lp.x + locked.lp.width / 2f
-                val fcy = locked.lp.y + locked.lp.height / 2f
-                // 吃到判定：复用正常投喂的「显示层边界命中」逻辑（与拖鱼投喂同一套 findPetAt），
-                // 不再自写 50px 中心距；宠物显示层矩形覆盖到食物中心即视为吃到，方向/投食动作/变大均走正常链路。
-                val eaten = findPetAt(fcx, fcy) == inst && locked.iv !in heldFish
-                if (eaten && consumeFoodFromHit(inst, locked, "food.forageHit")) {
-                    // 吃到：正常投喂+变大，移除食物，解除锁定 → 下一帧继续选池（可能有下一个食物）。
-                    removeFish(locked)
-                    triggerFeedAction(inst, fcx - pcx, fcy - pcy, foodRoleId = locked.roleId)
-                    if (!v.usesFunctionEngine) growPetOnFeed(inst.roleId, locked.roleId)
-                    forageFoodByView.remove(v)
-                    v.setForage(false, 0f, 0f)
-                } else {
-                    // 未吃到：朝该食物中心沿墙走去（PetView.tick 内按所攀墙轴向转向）。
-                    v.setForage(true, fcx, fcy)
-                }
+
             }
-            updateFoodLures()
             // 动画推进：用真实 dt（时延精确），绝不控制位置。每实例独立。
             for (inst in pets) inst.view.tick(dt)
             tickFishModes(dtMs)
@@ -1315,16 +1252,16 @@ class PetService : Service() {
         rt.tiltStrength = c.gravity
         pets.filter { it.roleId == rt.roleId }.forEachIndexed { index, inst ->
             val v = inst.view
-            val effectiveMove = c.moveEnabled || !v.hasFunction("standby", "static_pool")
+            val effectiveMove = c.moveEnabled
             val effectiveGravity = c.gravityEnabled && effectiveMove
             v.setConfig(c.scale, c.gravity, c.reboundRatio,
                 c.gravityTop, c.gravityBottom, c.gravityLeft, c.gravityRight,
                 c.reboundTop, c.reboundBottom, c.reboundLeft, c.reboundRight,
                 effectiveGravity, c.maxSpeed,
-                c.throwEnabled && v.hasFunction("touch", "roll"), c.throwCoeff)
+                c.throwEnabled, c.throwCoeff)
             // 层级门控：移动（总开关）→ 攀岩 → 飞跃。上级关则下级一并失效。
             val effClimb = effectiveMove && c.wallClimb          // 攀岩是移动下级：移动关则攀岩关
-            val effLeap  = effClimb && c.leapEnabled && v.hasFunction("climb", "leap", "leap")             // 飞跃开关依赖攀岩功能，但起飞不要求角色已处于攀岩状态
+            val effLeap  = effClimb && c.leapEnabled             // 飞跃开关依赖攀岩功能，但起飞不要求角色已处于攀岩状态
             v.useStaticPool = !effectiveMove   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
             v.wallClimb = effClimb            // 攀岩走壁开关（已被移动总开关门控）
             v.setLeapParams(effLeap, c.leapProbability)  // 好动飞跃：在正常待机动作选择边界按概率起飞
@@ -1573,57 +1510,6 @@ class PetService : Service() {
         }
 
     /** Per-pet interaction, independent of clip lifetime and pointer movement. */
-    private fun updateFoodLures() {
-        if (heldFish.isEmpty() && foodLures.isEmpty()) return
-        val held = fishLayers.filter { it.iv in heldFish }
-        for (inst in pets) {
-            val view = inst.view
-            if (view.usesFunctionEngine) continue
-            val old = foodLures[view]
-            val lp = inst.displayLp
-            val snapped = view.physics.isSnapped
-            val automatic = view.wallClimb && view.autoForage && !view.useStaticPool
-            val eligible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId) &&
-                !view.physics.isDragging && !view.physics.isThrowing && !view.flying &&
-                (snapped || !automatic) && view.hasFoodLure(snapped)
-            if (!eligible || lp == null) {
-                if (old != null) {
-                    foodLures.remove(view)
-                    view.endFoodLure()
-                }
-                continue
-            }
-            val cx = lp.x + lp.width / 2f
-            val cy = lp.y + lp.height / 2f
-            val target = held.minByOrNull { fish ->
-                val dx = fish.lp.x + fish.lp.width / 2f - cx
-                val dy = fish.lp.y + fish.lp.height / 2f - cy
-                dx * dx + dy * dy
-            }
-            if (target == null) {
-                if (old != null) {
-                    foodLures.remove(view)
-                    if (old.snapped == snapped) view.finishFoodLure(snapped)
-                    else view.endFoodLure()
-                }
-                continue
-            }
-            if (old == null || old.snapped != snapped) {
-                if (old != null) view.endFoodLure()
-                // Do not interrupt a successful eat or unrelated forced interaction.
-                foodLures.remove(view)
-                if (!view.startFoodLure(snapped)) continue
-            } else if (!view.hasActiveFoodLure(snapped)) {
-                // A physical reset may have cleared the view state without removing its old target.
-                foodLures.remove(view)
-                if (!view.startFoodLure(snapped)) continue
-            }
-            foodLures[view] = FoodLure(target.iv, snapped)
-            view.faceFoodLure(target.lp.x + target.lp.width / 2f - cx,
-                target.lp.y + target.lp.height / 2f - cy)
-        }
-    }
-
     // 本地 +x（资源朝右）经重力旋转映射到屏幕的前向向量 Fg（脚朝向决定）：
     // 脚朝下(0)=(+1,0)；脚朝左(1)=(0,+1)；脚朝右(2)=(0,-1)；脚朝上(3)=(-1,0)。
     private fun feedForward(gravityDir: Int): Pair<Float, Float> = when (gravityDir) {
@@ -2150,7 +2036,7 @@ class PetService : Service() {
             }
             // 物理参数同步：仅作用于本角色实例（各实例物理独立生效）。
             // 有效重力 = 重力·抛掷开关 且 移动总开关（移动关闭则整体静止，与“关闭后「酥」静悄悄地”一致）。
-            val effectiveGravity = c.gravityEnabled && (c.moveEnabled || pets.any { it.roleId == rt.roleId && !it.view.hasFunction("standby", "static_pool") })
+            val effectiveGravity = c.gravityEnabled && (c.moveEnabled)
             pets.filter { it.roleId == rt.roleId }.forEach { inst ->
                 val p = inst.view.physics
                 p.gravity = c.gravity
@@ -2160,7 +2046,7 @@ class PetService : Service() {
                 p.gravityLeft = c.gravityLeft
                 p.gravityRight = c.gravityRight
                 // 攀岩开关（或移动总开关）关闭时若仍在墙上，立即退出攀爬态（仅清专用状态位，绝不碰全局重力/体感）。
-                if (inst.view.climbWall >= 0 && !((c.moveEnabled || !inst.view.hasFunction("standby", "static_pool")) && c.wallClimb)) {
+                if (inst.view.climbWall >= 0 && !((c.moveEnabled) && c.wallClimb)) {
                     inst.view.restoreBaseGravity()
                 }
                 p.reboundTop = c.reboundTop
@@ -2171,14 +2057,14 @@ class PetService : Service() {
                 p.snapBottom = c.snapBottom
                 p.snapLeft = c.snapLeft
                 p.snapRight = c.snapRight
-                p.snapEnabled = c.snapEnabled && inst.view.hasFunction("snap", "pool")   // 吸附边缘总开关：关闭则完全不吸附
+                p.snapEnabled = c.snapEnabled   // 吸附边缘总开关：关闭则完全不吸附
                 p.reboundEnabled = c.reboundEnabled   // 反弹总开关：关闭则所有碰撞反弹失效（撞墙停靠、不振动）
                 p.snapDist = c.snapThreshold   // 吸附判定距离阈值（像素）
                 p.gravityEnabled = effectiveGravity
                 p.maxSpeed = c.maxSpeed
-                p.throwEnabled = c.throwEnabled && inst.view.hasFunction("touch", "roll")
+                p.throwEnabled = c.throwEnabled
                 p.throwCoeff = c.throwCoeff
-                inst.view.useStaticPool = !(c.moveEnabled || !inst.view.hasFunction("standby", "static_pool"))   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
+                inst.view.useStaticPool = !(c.moveEnabled)   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
             }
             // 进入静止模式（移动总开关关闭）时，立刻清零速度并复位抛掷态，使物理停止位移。
             // 仅由"移动"总开关决定；关重力不动这里——关重力只关重力、宠物仍在正常池可抛掷滚动。
