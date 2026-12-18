@@ -1651,13 +1651,14 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
-    private fun configuredFoodEngine(manager: ImageModeManager, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
-        val root = manager.currentPack.functionConfig ?: return null
+    private fun configuredFoodEngine(roleId: String, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
+        val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
         registry.event("object.created")
         registry.event("timer.foodExpire")
         registry.variable("self") { iv }
         registry.bindAnimation { modes, _, _ ->
+            val manager = modeAssetsForRole(roleId)
             val selected = modes.filter { manager.createClip(it) != null }.randomOrNull()
             if (selected != null) {
                 onMode(selected)
@@ -1680,9 +1681,10 @@ class PetService : Service() {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
         var initialMode: String? = null
-        val engine = configuredFoodEngine(manager, iv) { selected ->
+        val engine = configuredFoodEngine(roleId, iv) { selected ->
             initialMode = selected
             fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
+                val manager = modeAssetsForRole(roleId)
                 val clip = manager.createClip(selected) ?: return@let
                 val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: return@let
                 layer.modeId = selected; layer.animation = clip; layer.visual = visual

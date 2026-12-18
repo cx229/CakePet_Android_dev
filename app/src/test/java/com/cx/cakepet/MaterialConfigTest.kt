@@ -107,4 +107,20 @@ class MaterialConfigTest {
         engine.dispatch("input.doubleTap")
         assertEquals(9,(registry.variables.getValue("self.vars.a").read() as Number).toInt())
     }
+    @Test fun reloadDoesNotResetUnchangedStateCondition() {
+        val root=JSONObject().put("variables",JSONObject().put("counter",JSONObject().put("type","number").put("default",0)))
+            .put("functions",JSONObject().put("f",JSONObject().put("conditions",compare("self.visible",true))
+                .put("actions",JSONArray().put(JSONObject().put("type","variable.set").put("variable","counter").put("value",7)))))
+        val registry=EngineRegistry()
+        registry.event("state.scan")
+        registry.variable("self.visible") { true }
+        val engine=FunctionEngine(root,registry)
+        engine.dispatch("state.scan")
+        assertEquals(7,(registry.variables.getValue("self.vars.counter").read() as Number).toInt())
+        val updated=JSONObject(root.toString())
+        updated.getJSONObject("functions").getJSONObject("f").getJSONArray("actions").getJSONObject(0).put("value",9)
+        engine.reload(updated)
+        engine.dispatch("state.scan")
+        assertEquals(7,(registry.variables.getValue("self.vars.counter").read() as Number).toInt())
+    }
 }

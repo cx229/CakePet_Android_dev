@@ -507,7 +507,7 @@ class ImageModeManager(
 
     /** 素材切换只更新定义和图片缓存，不决定对象播放什么动画。 */
     fun setPack(pack: SpritePack, refresh: Boolean = false) {
-        if (!refresh && currentPack.id == pack.id) return
+        if (!refresh && currentPack.id == pack.id && currentPack.base == pack.base) return
         currentPack = pack
         bitmapCache.clear()
         rawSizeCache.clear()

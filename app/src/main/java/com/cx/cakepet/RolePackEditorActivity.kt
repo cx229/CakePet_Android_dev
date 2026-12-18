@@ -4529,6 +4529,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2Select(form: LinearLayout, title: String, values: List<String>, labels: List<String>, current: String): () -> String {
         val row = detailListRow()
         row.addView(text(title, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        if (values.isEmpty()) {
+            row.addView(text("暂无可选项",12f).apply { setTextColor(getColor(R.color.cp_note)) }, LinearLayout.LayoutParams(0,-2,1f))
+            form.addView(row)
+            return { current }
+        }
         val spinner = Spinner(this)
         SettingsSpinnerBinder.bind(spinner, labels, values.indexOf(current).coerceAtLeast(0)) { }
         row.addView(spinner, LinearLayout.LayoutParams(0, px(48), 1f))
@@ -5163,7 +5168,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     !RuleEngine.sameScene(it.second.getJSONObject("conditions"),scenario) }.map { it.second })
                 parents.forEach { content.addView(text("继承来源 · "+v2ConditionLabel(it.getJSONObject("conditions"))+"\n"+v2RuleSummary(it),12f)) }
                 val retained=excluded+order+selection.flatMap { g -> EngineRegistry.items(g.optJSONArray("functions")).mapNotNull { if(it is JSONObject) it.optString("id") else it as? String } }
-                val candidates=(v2RuleCandidates(scenario)+v2Entries().filter { it.first in retained }).distinctBy { it.first }
+                val matchingCandidates=v2RuleCandidates(scenario)
+                val matchingIds=matchingCandidates.map { it.first }.toSet()
+                val candidates=(matchingCandidates+v2Entries().filter { it.first in retained }).distinctBy { it.first }
                 val card=dialogSection()
                 card.addView(text("关联功能",15f))
                 card.addView(text("未禁用、未加入选择组的功能默认共同执行。",12f).apply { setTextColor(getColor(R.color.cp_note)) })
@@ -5172,6 +5179,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val row=detailListRow()
                     val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                     labels.addView(text(fn.optString("name",id),13f))
+                    if(id !in matchingIds) labels.addView(text("当前场景未完整匹配 · 保留已有配置",11f).apply { setTextColor(getColor(R.color.cp_note)) })
                     labels.addView(text(v2Actions(fn).map(::v2ActionLabel).distinct().joinToString(" · "),10f).apply { setTextColor(getColor(R.color.cp_note)); maxLines=2; ellipsize=TextUtils.TruncateAt.END })
                     row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
                     row.addView(CheckBox(this).apply { text="禁用"; isChecked=id in excluded
