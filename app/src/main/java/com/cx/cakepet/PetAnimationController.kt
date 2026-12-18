@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 /** 宠物专用的状态选择及动作生命周期，通用 ImageModeManager 不参与任何角色业务判断。 */
 class PetAnimationController(private val assets: ImageModeManager) {
     private var currentFunctionPath: List<String> =
-        if (assets.leavesOf("standby", "pool").isNotEmpty()) listOf("standby", "pool")
+        if (assets.currentPack.functionConfig != null) emptyList() else if (assets.leavesOf("standby", "pool").isNotEmpty()) listOf("standby", "pool")
         else listOf("standby", "static_pool")
     private var currentName = assets.leavesOf(*currentFunctionPath.toTypedArray()).randomOrNull() ?: ""
     private var normalFunctionPath = currentFunctionPath
@@ -128,7 +128,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal var configuredPlaybackSerial = 0L
         private set
     internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false): Boolean {
-        val candidates = modes.filter { assets.createClip(it) != null }
+        val candidates = modes.filter { assets.isPlayableMode(it) }
         val selected = (if (avoidCurrent) candidates.filter { it != getMode() }.ifEmpty { candidates } else candidates).randomOrNull() ?: return false
         configuredPlaybackSerial++
         if (forcedPlayback) playOnce(selected) else {
@@ -143,7 +143,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun currentThinkingConfig(): Pair<ThinkingConfig, Map<String, String>> {
         val catalog = assets.currentPack.thinking
         val override = catalog.modes[getMode()]?.takeIf { it.policy != "inherit" }
-        return (override ?: independentThinking ?: catalog.resolve(getMode(), currentFunctionPath)) to catalog.texts
+        val base = if (functionConfig != null) independentThinking ?: ThinkingConfig(policy = "off") else catalog.resolve(getMode(), currentFunctionPath)
+        return (override ?: base) to catalog.texts
     }
     fun isFunctionMode(name: String, vararg path: String): Boolean = assets.isFunctionMode(name, *path)
     fun isDragMode(name: String = getMode()): Boolean =
@@ -248,11 +249,10 @@ class PetAnimationController(private val assets: ImageModeManager) {
         forced = false
         forcedReturn = null
         forcedStart = null
-        selectInitialStandby()?.let { setMode(it) }
+        if (functionConfig == null) selectInitialStandby()?.let { setMode(it) }
     }
 
     fun setPack(pack: SpritePack) {
-        if (assets.currentPack.id == pack.id) return
         assets.setPack(pack)
         independentThinking = null
         forced = false
@@ -261,9 +261,10 @@ class PetAnimationController(private val assets: ImageModeManager) {
         currentName = ""
         activeStateFunction = null
         pendingFunctionForMode.clear()
-        currentFunctionPath = standbyPath()
+        currentFunctionPath = if (functionConfig != null) emptyList() else standbyPath()
         normalFunctionPath = currentFunctionPath
-        selectInitialStandby()?.let { setMode(it) }
+        clip = null
+        if (functionConfig == null) selectInitialStandby()?.let { setMode(it) }
     }
 
     /** Physical landing wins over every unfinished flight animation or nextMode chain.

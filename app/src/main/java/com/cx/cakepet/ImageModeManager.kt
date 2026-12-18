@@ -134,6 +134,7 @@ class ImageModeManager(
             true
         }
     }
+    internal fun isPlayableMode(name: String): Boolean = isPlayableCandidate(name)
     fun leavesOf(vararg path: String): List<String> =
         currentPack.functions[path.toList()].orEmpty().filter { name ->
             modes[name]?.frames?.isNotEmpty() == true &&

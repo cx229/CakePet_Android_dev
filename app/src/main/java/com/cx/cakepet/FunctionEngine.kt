@@ -36,6 +36,7 @@ internal class FunctionEngine(
         }
         if (valid) userValues[name] = candidate
     }
+    internal fun clearVariable(name: String) { assign(name, null) }
     private fun resolve(value: Any?): Any? =
         if (value is ObjectRef) registry.queries[value.source]?.read()?.firstOrNull { it["object"] === value.identity }
         else value

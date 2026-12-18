@@ -34,12 +34,14 @@ class PetView @JvmOverloads constructor(
         ImageModeManager(context, buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
     )
     private var configuredEngine: FunctionEngine? = null
+    private var configuredInitialized = false
     private var configuredLureSnap: Boolean? = null
     private var configuredLureTarget: Any? = null
     internal var configuredForageTarget: Any? = null
         private set
     internal fun clearConfiguredForage() {
         configuredForageTarget = null
+        configuredEngine?.clearVariable("forageTarget")
         imageManager.forageSelected = false
         forageChosenX = Float.NaN; forageChosenY = Float.NaN
     }
@@ -71,6 +73,7 @@ class PetView @JvmOverloads constructor(
     }
 
     private fun installFunctionEngine() {
+        configuredInitialized = false
         configuredEngine = imageManager.functionConfig?.let { root ->
             val registry = EngineRegistry()
             registry.event("input.doubleTap", "双击")
@@ -664,7 +667,7 @@ class PetView @JvmOverloads constructor(
             }
         }
         // 自动动作选择只提供机会：是否飞跃由引擎状态和概率决定。
-        imageManager.onAutomaticModeChoice = { chooseAutomaticLeapMode() }
+        imageManager.onAutomaticModeChoice = if (usesFunctionEngine) null else ({ chooseAutomaticLeapMode() })
         // 抛掷结束（触底静止）→ 播放落地蹲下动画，再回常驻静坐（对齐 PC ThrowFallStandFollowMode）
         physics.onThrowEnd = { impactSide ->
             val side = impactSide ?: landingWall()
@@ -907,6 +910,10 @@ class PetView @JvmOverloads constructor(
         }
         // Flight is physics state; Mode duration, frames and nextMode remain independent.
         imageManager.isFlying = flying
+        if (usesFunctionEngine && !configuredInitialized) {
+            configuredInitialized = true
+            dispatchFunctionEvent("role.initialized")
+        }
         updateAnimByState()
         dispatchFunctionEvent("state.scan")
         if (usesFunctionEngine) refreshConfiguredLure()
@@ -1135,6 +1142,7 @@ class PetView @JvmOverloads constructor(
         endFoodLure(resume = false)
         imageManager.setPack(pack)
         installFunctionEngine()
+        configuredInitialized = usesFunctionEngine
         dispatchFunctionEvent("role.initialized")
         val (thinking, texts) = imageManager.currentThinkingConfig()
         onThinkingModeEntered?.invoke(thinking, texts)
@@ -1651,6 +1659,7 @@ class PetView @JvmOverloads constructor(
             val active = configuredLureSnap != null
             configuredLureSnap = null
             configuredLureTarget = null
+            configuredEngine?.clearVariable("lureTarget")
             if (active && resume) dispatchFunctionEvent("state.resume")
             return
         }
