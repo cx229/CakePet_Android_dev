@@ -87,4 +87,24 @@ class MaterialConfigTest {
         engine.dispatch("input.doubleTap")
         assertEquals(9,(registry.variables.getValue("self.vars.b").read() as Number).toInt())
     }
+
+    @Test fun reloadPreservesCompatibleValuesAndRemovesDeletedDefinitions() {
+        fun variable(type: String, value: Any) = JSONObject().put("type",type).put("default",value)
+        val root=JSONObject().put("variables",JSONObject().put("a",variable("number",0))
+            .put("b",variable("number",1)).put("c",variable("number",2)))
+            .put("functions",JSONObject().put("f",JSONObject().put("conditions",event("input.doubleTap"))
+                .put("actions",JSONArray().put(JSONObject().put("type","variable.set").put("variable","a").put("value",9)))))
+        val registry=EngineRegistry(); registry.event("input.doubleTap")
+        val engine=FunctionEngine(root,registry)
+        engine.dispatch("input.doubleTap")
+        val updated=JSONObject().put("variables",JSONObject().put("a",variable("number",50))
+            .put("c",variable("string","new")).put("d",variable("boolean",true)))
+        engine.reload(updated)
+        assertEquals(9,(registry.variables.getValue("self.vars.a").read() as Number).toInt())
+        assertFalse(registry.variables.containsKey("self.vars.b"))
+        assertEquals("new",registry.variables.getValue("self.vars.c").read())
+        assertEquals(true,registry.variables.getValue("self.vars.d").read())
+        engine.dispatch("input.doubleTap")
+        assertEquals(9,(registry.variables.getValue("self.vars.a").read() as Number).toInt())
+    }
 }

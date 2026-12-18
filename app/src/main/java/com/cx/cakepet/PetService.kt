@@ -1366,8 +1366,9 @@ class PetService : Service() {
         val list = if (roleId == null) fishLayers.toList() else fishLayers.filter { it.roleId == roleId }
         val reloadIds = if (roleId == null) list.map { it.roleId }.distinct() else listOf(roleId)
         for (id in reloadIds) {
-            modeAssetManagers.remove(id)
-            
+            val rt = engines[id]
+            if (rt != null) modeAssetManagers[id]?.setPack(resolveCurrentSpritePack(rt), refresh = true)
+            else modeAssetManagers.remove(id)
         }
         for (layer in list) {
             val manager = modeAssetsForRole(layer.roleId)
@@ -4288,12 +4289,13 @@ class PetService : Service() {
             val rt = engines[id] ?: return@forEach
             val pack = resolveCurrentSpritePack(rt)
             pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
-            pack.functionConfig?.let { root ->
+            reloadFishBitmap(id)
+            val refreshedConfig = modeAssetsForRole(id).currentPack.functionConfig
+            refreshedConfig?.let { root ->
                 rt.foodLifecycleEngine?.reload(root)
                 pets.filter { it.roleId == id }.forEach { foodHitEngines[it.view]?.reload(root) }
                 fishLayers.filter { it.roleId == id }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
             }
-            reloadFishBitmap(id)
         }
         recalcBounds()
         reapplyZOrder()
