@@ -36,7 +36,6 @@ internal class FunctionEngine(
         }
         if (valid) userValues[name] = candidate
     }
-    internal fun clearVariable(name: String) { assign(name, null) }
     private fun resolve(value: Any?): Any? =
         if (value is ObjectRef) registry.queries[value.source]?.read()?.firstOrNull { it["object"] === value.identity }
         else value
@@ -55,10 +54,14 @@ internal class FunctionEngine(
             }
         }
         registry.action("variable.set") { a, c ->
-            assign(a.optString("variable").removePrefix("self.vars."), c.value(a.opt("value")))
+            val name = a.optString("variable").removePrefix("self.vars.")
+            assign(name, c.value(a.opt("value")))
+            if (name in variableTypes) c.updateValue("self.vars.$name", resolve(userValues[name]))
         }
-        registry.action("variable.clear") { a, _ ->
-            assign(a.optString("variable").removePrefix("self.vars."), null)
+        registry.action("variable.clear") { a, c ->
+            val name = a.optString("variable").removePrefix("self.vars.")
+            assign(name, null)
+            if (name in variableTypes) c.updateValue("self.vars.$name", null)
         }
         root.optJSONObject("functions")?.let { fs ->
             for (id in fs.keys().asSequence().sorted()) {
@@ -123,9 +126,13 @@ internal class FunctionEngine(
                 }.map { it.id }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
                 for (function in RuleEngine.select(eligible, matched, random)) {
-                    contexts.getValue(function).applyWrites(::assign)
+                    val context = contexts.getValue(function)
+                    context.applyWrites { name, value ->
+                        assign(name, value)
+                        if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
+                    }
                     for (action in definitions.getValue(function).actions) {
-                        registry.actions.getValue(action.getString("type")).execute(action, contexts.getValue(function))
+                        registry.actions.getValue(action.getString("type")).execute(action, context)
                     }
                 }
             }

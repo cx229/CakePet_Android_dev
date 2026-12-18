@@ -75,4 +75,16 @@ class MaterialConfigTest {
         assertEquals(0,(r2.variables.getValue("self.vars.counter").read() as Number).toInt())
         assertEquals(before,root.toString())
     }
+    @Test fun sequentialActionsReadTheirOwnVariableWrites() {
+        val root=JSONObject().put("variables",JSONObject().put("a",JSONObject().put("type","number").put("default",0))
+            .put("b",JSONObject().put("type","number").put("default",0)))
+            .put("functions",JSONObject().put("f",JSONObject().put("conditions",event("input.doubleTap"))
+                .put("actions",JSONArray()
+                    .put(JSONObject().put("type","variable.set").put("variable","a").put("value",9))
+                    .put(JSONObject().put("type","variable.set").put("variable","b").put("value","[self.vars.a]")))))
+        val registry=EngineRegistry(); registry.event("input.doubleTap")
+        val engine=FunctionEngine(root,registry)
+        engine.dispatch("input.doubleTap")
+        assertEquals(9,(registry.variables.getValue("self.vars.b").read() as Number).toInt())
+    }
 }

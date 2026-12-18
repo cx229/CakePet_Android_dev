@@ -41,7 +41,6 @@ class PetView @JvmOverloads constructor(
         private set
     internal fun clearConfiguredForage() {
         configuredForageTarget = null
-        configuredEngine?.clearVariable("forageTarget")
         imageManager.forageSelected = false
         forageChosenX = Float.NaN; forageChosenY = Float.NaN
     }
@@ -194,7 +193,7 @@ class PetView @JvmOverloads constructor(
                 if (physics.isSnapped) snapFlipX = kotlin.random.Random.nextBoolean()
                 else flipX = kotlin.random.Random.nextBoolean()
             }
-            registry.action("vibration.play") { _, _ -> vibrateOnce() }
+            registry.action("vibration.play") { a, c -> vibrateOnce(c.number(a.opt("duration"))?.toLong()?.coerceIn(1L, 1000L) ?: 30L) }
             registry.action("vibration.bounce") { a, c ->
                 c.number(a.opt("speed"))?.let { vibrateBounce(it.toFloat()) }
             }
@@ -592,12 +591,12 @@ class PetView @JvmOverloads constructor(
     })
 
     /** 长按达到阈值时的一次性振动提示 */
-    private fun vibrateOnce() {
+    private fun vibrateOnce(durationMs: Long = 30L) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator?.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
         } else {
             @Suppress("DEPRECATION")
-            vibrator?.vibrate(30)
+            vibrator?.vibrate(durationMs)
         }
     }
 
@@ -1578,7 +1577,6 @@ class PetView @JvmOverloads constructor(
             val active = configuredLureSnap != null
             configuredLureSnap = null
             configuredLureTarget = null
-            configuredEngine?.clearVariable("lureTarget")
             if (active && resume) dispatchFunctionEvent("state.resume")
             return
         }

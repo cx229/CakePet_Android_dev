@@ -131,7 +131,7 @@ internal class EngineRegistry {
             Capability("velocity.set", "设置速度", listOf("role"), "velocity", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
             Capability("physics.climb", "攀爬", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
             Capability("facing.randomize", "随机朝向", listOf("role"), "facing", "", listOf()),
-            Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), null))),
+            Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), "30"))),
             Capability("vibration.bounce", "反弹振动", listOf("role"), "vibration", "", listOf(Parameter("speed", "number", true, listOf(), null))),
             Capability("food.consume", "消耗食物", listOf("foodHit"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("object.remove", "移除对象", listOf("food"), "object", "", listOf(Parameter("target", "object", true, listOf(), null))),
@@ -205,13 +205,17 @@ internal class FunctionContext(
 ) {
     var matchedEvent = false
     private val writes = linkedMapOf<String, Any?>()
+    private val updatedValues = linkedMapOf<String, Any?>()
+    fun updateValue(key: String, value: Any?) { updatedValues[key] = value }
     fun fork() = FunctionContext(event, payload, values, queries, LinkedHashMap(bindings)).also {
         it.matchedEvent = matchedEvent
         it.writes.putAll(writes)
+        it.updatedValues.putAll(updatedValues)
     }
     fun commit(other: FunctionContext) {
         bindings.clear(); bindings.putAll(other.bindings)
         writes.clear(); writes.putAll(other.writes)
+        updatedValues.clear(); updatedValues.putAll(other.updatedValues)
         matchedEvent = other.matchedEvent
     }
     fun stage(name: String, value: Any?) { writes[name] = value }
@@ -226,9 +230,10 @@ internal class FunctionContext(
         return true to result
     }
     private fun registered(key: String): Pair<Boolean, Any?> {
+        if (updatedValues.containsKey(key)) return true to updatedValues[key]
         if (values.containsKey(key)) return true to values[key]
-        val prefix = values.keys.filter { key.startsWith("$it.") }.maxByOrNull { it.length } ?: return false to null
-        var result = values[prefix]
+        val prefix = (values.keys + updatedValues.keys).filter { key.startsWith("$it.") }.maxByOrNull { it.length } ?: return false to null
+        var result = if (updatedValues.containsKey(prefix)) updatedValues[prefix] else values[prefix]
         for (part in key.removePrefix("$prefix.").split('.')) result = (result as? Map<*, *>)?.get(part)
         return true to result
     }
