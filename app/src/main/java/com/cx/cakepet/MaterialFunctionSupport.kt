@@ -108,6 +108,7 @@ internal object MaterialFunctionSupport {
     }
 
     fun missing(ctx: Context, instanceId: String, label: String): String? {
+        if (read(ctx, instanceId)?.let(FunctionAvailability::isConfigured) == true) return null
         if (label == "移动") return if (hasPlayable(ctx, instanceId, STATIC)) null
             else "素材包必要动画缺失，移动强制开启"
         val path = requirement(label) ?: return null
