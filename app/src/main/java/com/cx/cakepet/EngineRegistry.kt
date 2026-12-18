@@ -33,6 +33,11 @@ internal class EngineRegistry {
         val entry = actions[a.optString("type")] ?: return false
         return entry.required.all { a.has(it) && !a.isNull(it) }
     }
+    fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {
+        action("animation.set", "更新动画", "modes") { a, _ ->
+            play(strings(a.optJSONArray("modes")), a.optBoolean("interrupt", false), a.optBoolean("avoidCurrent", false))
+        }
+    }
     companion object {
         fun items(a: JSONArray?): List<Any?> =
             if (a == null) emptyList() else (0 until a.length()).map { a.opt(it) }

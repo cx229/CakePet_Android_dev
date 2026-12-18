@@ -1523,7 +1523,8 @@
           "type": "animation.set",
           "modes": [
             "落地"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1593,7 +1594,8 @@
           "type": "animation.set",
           "modes": [
             "探头中"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2069,7 +2071,8 @@
           "type": "animation.set",
           "modes": [
             "摸摸头-探头"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2172,7 +2175,8 @@
           "type": "animation.set",
           "modes": [
             "摸摸头"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2512,7 +2516,8 @@
           "type": "animation.set",
           "modes": [
             "吸引落空-探头"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2660,7 +2665,8 @@
           "type": "animation.set",
           "modes": [
             "投食-探头"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -3030,7 +3036,8 @@
           "type": "animation.set",
           "modes": [
             "吸引落空"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -3178,7 +3185,8 @@
           "type": "animation.set",
           "modes": [
             "投食"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -3403,7 +3411,8 @@
           "type": "animation.set",
           "modes": [
             "趴着"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -3791,7 +3800,8 @@
           "type": "animation.set",
           "modes": [
             "摸摸头"
-          ]
+          ],
+          "interrupt": true
         }
       ]
     },
@@ -4006,18 +4016,10 @@
       "actions": [
         {
           "type": "object.create",
-          "objectType": "food",
-          "modes": [
-            "食物"
-          ],
-          "scale": "[self.config.feedingFishScale]",
-          "alpha": "[self.config.feedingFishAlpha]",
-          "fullScreen": "[self.config.feedingFullScreen]",
-          "edge": "[self.config.feedingEdgeRefresh]",
-          "autoExpire": "[self.config.feedingAutoExpire]",
-          "expireTime": "[self.config.feedingExpireTime]"
+          "objectType": "food"
         }
-      ]
+      ],
+      "scope": "roleLifecycle"
     },
     "f036": {
       "name": "手动投食重置计时",
@@ -4042,7 +4044,8 @@
         {
           "type": "timer.foodSpawnReset"
         }
-      ]
+      ],
+      "scope": "roleLifecycle"
     },
     "f037": {
       "name": "食物过期移除",
@@ -4080,7 +4083,8 @@
           "type": "food.consume",
           "target": "[event.food]"
         }
-      ]
+      ],
+      "scope": "foodHit"
     },
     "f039": {
       "name": "边界反弹振动",

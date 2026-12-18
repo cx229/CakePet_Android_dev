@@ -32,6 +32,39 @@ class PreviewPlayer(
     private var running = false
     private var previewScene = ""
     private var lastTick = 0L
+    private val functionEngine: FunctionEngine? = mgr.functionConfig?.let { root ->
+        val registry = EngineRegistry()
+        registry.event("preview.started", "预览开始")
+        registry.event("animation.selection", "动画选择")
+        registry.event("input.tap", "单击")
+        registry.variable("self.previewSource", "预览来源") { previewScene }
+        registry.variable("self.previewPatEnabled", "预览交互") { PersonalizationPrefs.previewPat(imageView.context) }
+        registry.bindAnimation { modes, interrupt, avoid -> mgr.playConfiguredMode(modes, interrupt, avoid) }
+        FunctionEngine(root, registry, "preview")
+    }
+    private fun startConfigured(source: String): Boolean {
+        val engine = functionEngine ?: return false
+        stop()
+        previewScene = source
+        mgr.setActiveStateFunction(null)
+        val before = mgr.configuredPlaybackSerial
+        engine.dispatch("preview.started")
+        if (before == mgr.configuredPlaybackSerial) {
+            if (source == "summoned") showSummonedPlaceholder() else showBlank()
+            return true
+        }
+        mgr.onConfiguredSelection = {
+            val serial = mgr.configuredPlaybackSerial
+            engine.dispatch("animation.selection")
+            serial != mgr.configuredPlaybackSerial
+        }
+        running = true
+        lastTick = System.currentTimeMillis()
+        renderCurrent()
+        imageView.contentDescription = "角色预览 · 动画"
+        postTick()
+        return true
+    }
     private val FRAME_MS = 33L   // 约 30fps 推进状态机，足够平滑且省电
 
     /** Each source is a normal Functions pool with full frame/chain playback. */
@@ -41,6 +74,7 @@ class PreviewPlayer(
             return
         }
         if (running && previewScene == source) return
+        if (startConfigured(source)) return
         val path = PersonalizationPrefs.previewFunctionPath(source)
         val startMode = path?.let { mgr.modeOf(*it.toTypedArray()) }
         if (startMode == null) {
@@ -73,6 +107,7 @@ class PreviewPlayer(
      */
     fun startSummonedPreview() {
         if (running && previewScene == "summoned") return
+        if (startConfigured("summoned")) return
         val path = MaterialFunctionSupport.SUMMONED
         val startMode = mgr.modeOf(*path.toTypedArray())
         if (startMode == null) {
@@ -113,7 +148,8 @@ class PreviewPlayer(
      * 置 modeChangedFlag=true，现有 tick() 下一帧即接管渲染，pat_head-* 帧由 composedCache 复用。
      */
     fun triggerPat() {
-        mgr.modeOf("pat_head", "pat_head")?.let { mgr.playOnce(it) }
+        if (functionEngine != null) functionEngine.dispatch("input.tap")
+        else mgr.modeOf("pat_head", "pat_head")?.let { mgr.playOnce(it) }
     }
 
     private fun postTick() {

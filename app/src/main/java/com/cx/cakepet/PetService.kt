@@ -319,6 +319,7 @@ class PetService : Service() {
                     if (fishDroppedOnPet(e.rawX, e.rawY)) {
                         val inst = findPetAt(e.rawX, e.rawY) ?: return@OnTouchListener true
                         // 先记录角色：食物属于谁（系数来源）、谁吃下（放大对象），removeFish 后 layer 仍可取字段
+                        if (!consumeFoodFromHit(inst, layer, "food.dropHit")) return@OnTouchListener true
                         val foodRoleId = layer.roleId
                         val eatRoleId = inst.roleId
                         val wasLured = foodLures.remove(inst.view) != null
@@ -331,9 +332,9 @@ class PetService : Service() {
                         val (relX, relY) = if (dlp != null) {
                             (ix - (dlp.x + dlp.width / 2f)) to (iy - (dlp.y + dlp.height / 2f))
                         } else (0f to 0f)
-                        triggerFeedAction(inst, relX, relY, wasLured)
+                        triggerFeedAction(inst, relX, relY, wasLured, foodRoleId)
                         // 谁吃谁变大；倍率/开关取决于【被吃食物】的角色（吃什么用什么倍率）
-                        growPetOnFeed(eatRoleId, foodRoleId)
+                        if (!inst.view.usesFunctionEngine) growPetOnFeed(eatRoleId, foodRoleId)
                     }
                 }
                 true
@@ -811,11 +812,11 @@ class PetService : Service() {
                 // 吃到判定：复用正常投喂的「显示层边界命中」逻辑（与拖鱼投喂同一套 findPetAt），
                 // 不再自写 50px 中心距；宠物显示层矩形覆盖到食物中心即视为吃到，方向/投食动作/变大均走正常链路。
                 val eaten = findPetAt(fcx, fcy) == inst && locked.iv !in heldFish
-                if (eaten) {
+                if (eaten && consumeFoodFromHit(inst, locked, "food.forageHit")) {
                     // 吃到：正常投喂+变大，移除食物，解除锁定 → 下一帧继续选池（可能有下一个食物）。
                     removeFish(locked)
-                    triggerFeedAction(inst, fcx - pcx, fcy - pcy)
-                    growPetOnFeed(inst.roleId, locked.roleId)
+                    triggerFeedAction(inst, fcx - pcx, fcy - pcy, foodRoleId = locked.roleId)
+                    if (!v.usesFunctionEngine) growPetOnFeed(inst.roleId, locked.roleId)
                     forageFoodByView.remove(v)
                     v.setForage(false, 0f, 0f)
                 } else {
@@ -1083,6 +1084,8 @@ class PetService : Service() {
         }
         view.onDoubleTap = { view.triggerPatHead() }
         view.configuredFaceFood = { x, y -> faceFood(view, x, y) }
+        view.configuredScaleMax = { foodGrowthLimit(roleId) }
+        view.configuredGrowth = { value, limit -> applyFoodGrowth(roleId, value, limit) }
         view.onSizeChanged = { recalcBounds() }
         // 拖拽拉出吸附态：PetView 归零残留朝向后会回调，按非吸附态重算活动范围（minX/maxX 等）
         view.onSnapExit = { recalcBounds() }
@@ -1392,7 +1395,7 @@ class PetService : Service() {
         }
         for (layer in list) {
             val manager = modeAssetsForRole(layer.roleId)
-            val selected = manager.modeOf("feed", "food") ?: continue
+            val selected = configuredFoodMode(manager) ?: continue
             val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: continue
             layer.modeId = selected
             layer.animation = manager.createClip(selected)
@@ -1609,12 +1612,26 @@ class PetService : Service() {
      * Rg 由 Fg 旋转得到，故脚朝左/右/上时自动按宠物自身左右适配。死区内沿用当前朝向。
      * 投食结束【不还原】镜像，下一动作沿用该朝向。
      */
-    private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false) {
+    private fun consumeFoodFromHit(inst: PetInstance, layer: FishLayer, event: String): Boolean {
+        val root = modeAssetsForRole(inst.roleId).currentPack.functionConfig ?: return true
+        var consume = false
+        val registry = EngineRegistry()
+        registry.event("food.dropHit", "手动投食命中", "food")
+        registry.event("food.forageHit", "觅食命中", "food")
+        registry.action("food.consume", "消耗食物", "target") { a, c ->
+            consume = c.value(a.opt("target")) === layer.iv
+        }
+        FunctionEngine(root, registry, "foodHit").dispatch(event, mapOf("food" to layer.iv))
+        return consume
+    }
+
+    private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false, foodRoleId: String? = null) {
         if (inst == null) return
         val view = inst.view
         // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
         // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
-        if (view.dispatchFoodConsumed(relX, relY)) return
+        val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
+        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f)) return
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")
@@ -1655,6 +1672,20 @@ class PetService : Service() {
      * @param eatRoleId  吃下食物的那只宠物所属角色（被放大者）
      * @param foodRoleId 被吃食物所属角色（系数/开关来源）
      */
+    private fun foodGrowthLimit(roleId: String): Float =
+        engines[roleId]?.bounds?.getBlocking(SettingsPage.MAIN)?.sliders
+            ?.firstOrNull { it.key == "scale" }?.to ?: ConfigDefaults.FEED_GROW_MAX_SCALE
+
+    private fun applyFoodGrowth(roleId: String, value: Float, limit: Float) {
+        val rt = engines[roleId] ?: return
+        scope.launch {
+            rt.config.update { old ->
+                val next = (old.scale + value.coerceAtLeast(0.01f)).coerceAtMost(limit)
+                if (next > old.scale) old.copy(scale = next) else old
+            }
+        }
+    }
+
     private fun growPetOnFeed(eatRoleId: String, foodRoleId: String) {
         val foodRt = engines[foodRoleId] ?: return
         val foodCfg = foodRt.config.getBlocking()
@@ -1687,9 +1718,31 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
+    private fun configuredFoodMode(manager: ImageModeManager): String? {
+        val root = manager.currentPack.functionConfig ?: return manager.modeOf("feed", "food")
+        var mode: String? = null
+        val registry = EngineRegistry()
+        registry.event("object.created", "对象创建")
+        registry.bindAnimation { modes, _, _ -> mode = modes.filter { manager.createClip(it) != null }.randomOrNull() }
+        FunctionEngine(root, registry, "food").dispatch("object.created")
+        return mode
+    }
+
+    private fun expireFish(layer: FishLayer) {
+        val root = modeAssetsForRole(layer.roleId).currentPack.functionConfig
+        if (root == null) { removeFish(layer); return }
+        val registry = EngineRegistry()
+        registry.event("timer.foodExpire", "食物过期")
+        registry.variable("self", "自身") { layer.iv }
+        registry.action("object.remove", "移除对象", "target") { a, c ->
+            if (c.value(a.opt("target")) === layer.iv) removeFish(layer)
+        }
+        FunctionEngine(root, registry, "food").dispatch("timer.foodExpire")
+    }
+
     private fun spawnFish(c: PetConfigData, roleId: String) {
         val manager = modeAssetsForRole(roleId)
-        val modeId = manager.modeOf("feed", "food") ?: return
+        val modeId = configuredFoodMode(manager) ?: return
         val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
         val (wpx, hpx) = fishDisplaySize(visual, c)
@@ -1753,7 +1806,7 @@ class PetService : Service() {
     private fun scheduleFishExpire(layer: FishLayer, secs: Int) {
         val idx = fishLayers.indexOfFirst { it.iv === layer.iv }
         if (idx < 0) return
-        val runnable = Runnable { removeFish(layer) }
+        val runnable = Runnable { expireFish(layer) }
         fishLayers[idx] = fishLayers[idx].copy(expireRunnable = runnable)
         mainHandler.postDelayed(runnable, secs.coerceAtLeast(1) * 1000L)
     }
@@ -1865,7 +1918,7 @@ class PetService : Service() {
             val idx = fishLayers.indexOfFirst { it.iv === layer.iv }
             if (idx < 0) continue
             fishLayers[idx] = if (c.feedingAutoExpire) {
-                val runnable = Runnable { removeFish(layer) }
+                val runnable = Runnable { expireFish(layer) }
                 mainHandler.postDelayed(runnable, c.feedingExpireTime.coerceAtLeast(1) * 1000L)
                 fishLayers[idx].copy(expireRunnable = runnable)
             } else {
@@ -1875,6 +1928,27 @@ class PetService : Service() {
     }
 
     // 随机刷出循环：【每个角色独立】一个循环，周期在 [频率下限, 频率上限] 秒之间随机（参数取自该角色自身配置）。
+    private fun dispatchFoodLifecycle(rt: RoleRuntime, event: String): Boolean {
+        val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig ?: return false
+        val c = rt.config.getBlocking()
+        val registry = EngineRegistry()
+        registry.event("timer.foodSpawn", "食物刷新计时")
+        registry.event("menu.feed", "菜单投食")
+        registry.variable("self.foodCount", "食物数量") { fishLayers.count { it.roleId == rt.roleId } }
+        registry.variable("self.foodSpawning", "刷新运行中") { rt.fishSpawning }
+        registry.variable("self.config.feedingEnabled", "自动刷新") { c.feedingEnabled }
+        registry.variable("self.config.feedingMaxCount", "数量上限") { c.feedingMaxCount }
+        registry.action("object.create", "创建食物", "objectType") { a, _ ->
+            if (a.optString("objectType") == "food") spawnFish(c, rt.roleId)
+        }
+        registry.action("timer.foodSpawnReset", "重置刷新计时") { _, _ ->
+            rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
+            scheduleFishSpawn(rt)
+        }
+        FunctionEngine(root, registry, "roleLifecycle").dispatch(event)
+        return true
+    }
+
     private fun scheduleFishSpawn(rt: RoleRuntime) {
         val c = rt.config.getBlocking()
         val lo = c.feedingPeriodMin.coerceAtMost(c.feedingPeriodMax)
@@ -1883,7 +1957,7 @@ class PetService : Service() {
         rt.fishSpawnRunnable = Runnable {
             if (!rt.fishSpawning) return@Runnable
             val cc = rt.config.getBlocking()
-            if (cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
+            if (!dispatchFoodLifecycle(rt, "timer.foodSpawn") && cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
                 spawnFish(cc, rt.roleId)
             }
             scheduleFishSpawn(rt)
@@ -1901,6 +1975,7 @@ class PetService : Service() {
     fun feedNow(roleId: String? = null) {
         val rt = roleId?.let { engines[it] } ?: return
         val c = rt.config.getBlocking()
+        if (dispatchFoodLifecycle(rt, "menu.feed")) return
         if (fishLayers.count { it.roleId == rt.roleId } < c.feedingMaxCount) {
             spawnFish(c, rt.roleId)
         }

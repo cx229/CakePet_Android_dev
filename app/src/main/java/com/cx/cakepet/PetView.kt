@@ -40,9 +40,11 @@ class PetView @JvmOverloads constructor(
     internal val usesFunctionEngine: Boolean get() = configuredEngine != null
     internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
-    internal fun dispatchFoodConsumed(x: Float, y: Float): Boolean {
+    internal var configuredGrowth: ((Float, Float) -> Unit)? = null
+    internal var configuredScaleMax: (() -> Float)? = null
+    internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float): Boolean {
         if (configuredEngine == null) return false
-        dispatchFunctionEvent("food.consumed", mapOf("relativeX" to x, "relativeY" to y))
+        dispatchFunctionEvent("food.consumed", mapOf("relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
     private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
@@ -53,6 +55,19 @@ class PetView @JvmOverloads constructor(
         configuredEngine = imageManager.functionConfig?.let { root ->
             val registry = EngineRegistry()
             registry.event("input.doubleTap", "双击")
+            registry.event("input.dragStart", "拖动开始")
+            registry.action("physics.detach", "退出吸附") { _, _ -> detachForDrag() }
+            registry.action("physics.climbExit", "退出攀爬") { _, _ -> restoreBaseGravity() }
+            registry.action("physics.leapStop", "停止飞跃") { _, _ ->
+                flying = false; pendingLeapMode = null
+                physics.inLeapFlight = false; physics.suppressBounce = false
+                imageManager.isFlying = false
+            }
+            registry.action("movement.forageStop", "停止觅食") { _, _ -> imageManager.forageSelected = false }
+            registry.action("movement.drag", "拖动", "enabled") { a, _ ->
+                physics.isDragging = a.optBoolean("enabled")
+                if (physics.isDragging) physics.isThrowing = false
+            }
             registry.event("state.scan", "状态检查")
             registry.event("animation.selection", "动画选择")
             registry.event("physics.rollEntered", "进入翻滚")
@@ -60,7 +75,13 @@ class PetView @JvmOverloads constructor(
             registry.event("role.reset", "复位")
             registry.event("state.resume", "状态恢复")
             registry.event("config.movementChanged", "移动设置变化")
-            registry.event("food.consumed", "食物消耗", "relativeX", "relativeY")
+            registry.event("food.consumed", "食物消耗", "relativeX", "relativeY", "foodOwner.config.feedGrowEnabled", "foodOwner.config.feedGrowFactor")
+            registry.variable("self.bounds.scaleMax", "大小上限") { configuredScaleMax?.invoke() }
+            registry.action("size.add", "增加大小", "value", "limit") { a, c ->
+                val value = c.number(a.opt("value"))?.toFloat()
+                val limit = c.number(a.opt("limit"))?.toFloat()
+                if (value != null && limit != null) configuredGrowth?.invoke(value, limit)
+            }
             registry.event("food.lureLost", "吸引落空", "wasLurePlaying")
             registry.event("food.forageRequested", "觅食请求")
             registry.variable("self.visible", "可见") { configuredVisible }
@@ -123,8 +144,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
             registry.action("animation.set", "更新动画", "modes") { a, c ->
                 pendingLeapMode = null
-                val continuous = c.event in setOf("animation.selection", "state.scan", "physics.rollEntered", "role.initialized", "role.reset", "state.resume", "config.movementChanged", "food.forageRequested")
-                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), !continuous, a.optBoolean("avoidCurrent"))
+                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), a.optBoolean("interrupt"), a.optBoolean("avoidCurrent"))
             }
             registry.action("thinking.set", "更新碎碎念") { a, _ ->
                 imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
@@ -2013,7 +2033,7 @@ class PetView @JvmOverloads constructor(
         leapTargetInited = false
         leapInitDelay = 0
         imageManager.isFlying = false
-        imageManager.forceReset()      // 切回静坐 sit_clam
+        if (usesFunctionEngine) dispatchFunctionEvent("state.resume") else imageManager.forceReset()
         onBoundsMaybeDirty?.invoke()   // 重力方向/旋转已复位，触发边界重算
     }
 
@@ -2107,6 +2127,15 @@ class PetView @JvmOverloads constructor(
         canvas.drawRect(2f, 2f, (w - 2f).coerceAtLeast(2f), (h - 2f).coerceAtLeast(2f), paint)
     }
 
+    private fun detachForDrag() {
+        val wasSnapped = physics.isSnapped
+        physics.clearSnap()
+        if (wasSnapped) {
+            physics.snapSide = 0; snapRotation = 0f; snapFlipX = false
+            onSnapExit?.invoke()
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 像素级命中：透明区域恒定不可点击，直接放行穿透（return false 且不进入任何消费逻辑）。
         // 必须放在最前，避免 gestureDetector 或其它分支对透明区 DOWN 也产生消费。
@@ -2178,16 +2207,19 @@ class PetView @JvmOverloads constructor(
                         onDragStateChanged?.invoke(true)  // 提起开始
                         // 真正进入拖拽：退出飞跃/攀岩态（仅清状态位，全局重力自始未被攀岩改动）。
                         // 仅在此时退出，避免“按下准备双击/单击”就误清攀爬态导致掉墙。
-                        flying = false
-                        physics.isThrowing = false
-                        endFoodLure(resume = false)
-                        imageManager.resumeState(null)
-                        physics.inLeapFlight = false   // 恢复重力（不依赖“四边重力全关”残留）
-                        physics.suppressBounce = false
-                        if (climbWall >= 0) restoreBaseGravity()
+                        if (usesFunctionEngine) dispatchFunctionEvent("input.dragStart")
+                        else {
+                            flying = false
+                            physics.isThrowing = false
+                            endFoodLure(resume = false)
+                            imageManager.resumeState(null)
+                            physics.inLeapFlight = false
+                            physics.suppressBounce = false
+                            if (climbWall >= 0) restoreBaseGravity()
+                        }
                     }
                     dragging = true
-                    imageManager.forageSelected = false
+                    if (!usesFunctionEngine) imageManager.forageSelected = false
                     longPressTriggered = false
                 }
                 // 速度采样（用于抛掷初速）。静止模式(移动关闭)时拖动即静止，不采样/不赋予抛掷速度。
@@ -2210,22 +2242,10 @@ class PetView @JvmOverloads constructor(
                 lastMoveY = event.rawY
                 lastMoveTime = now
                 if (dragging) {
-                    physics.isDragging = true
-                    // 用户拖拽拉出：仅在吸附态→非吸附态跳变时归零残留并触发重算（避免拖拽中重复）。
-                    // 残留参数(snapSide/snapRotation/snapFlipX)只在吸附态每帧刷新、退出后不再更新；
-                    // getBaseAnchorScaled 的边界重算按"当前朝向包围盒"得出 minX/maxX，若不归零并
-                    // 重算，活动范围会沿用吸附态(脚朝左/右/顶)的窄高盒，导致地面/活动范围判断偏差。
-                    val wasSnapped = physics.isSnapped
-                    physics.clearSnap()
-                    if (wasSnapped) {
-                        // Keep the previous environment until the next state update,
-                        // so even a shared menu event is terminated on detachment.
-                        physics.snapSide = 0
-                        snapRotation = 0f
-                        snapFlipX = false
-                        onSnapExit?.invoke()   // 通知外部按非吸附态重算活动范围（脚朝向由既有体感/四边重力逻辑维护，避免误覆盖左/右重力）
+                    if (!usesFunctionEngine) {
+                        physics.isDragging = true
+                        detachForDrag()
                     }
-
                     // 锚点跟随手指（保持抓取点相对图片不变）：锚点 = 手指 + 抓取偏移
                     val ax = event.rawX + grabOffsetX
                     val ay = event.rawY + grabOffsetY
