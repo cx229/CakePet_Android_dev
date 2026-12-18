@@ -157,7 +157,11 @@ fun normalizeThinkingPack(root: JSONObject) {
             node.optJSONObject(key)?.let(::functions)
         }
     }
-    root.optJSONObject("functions")?.let(::functions)
+    if (FunctionAvailability.isConfigured(root)) {
+        root.optJSONObject("functions")?.let { fs -> fs.keys().forEach { id ->
+            EngineRegistry.objects(fs.optJSONObject(id)?.optJSONArray("actions")).filter { it.optString("type")=="thinking.set" }.forEach(::normalize)
+        } }
+    } else root.optJSONObject("functions")?.let(::functions)
     root.optJSONObject("modes")?.let { modes ->
         for (key in modes.keys().asSequence().toList())
             modes.optJSONObject(key)?.optJSONObject("thinking")?.let(::normalize)
@@ -178,8 +182,8 @@ fun cleanPackReferences(root: JSONObject) {
             if (raw is String && raw.isNotBlank() && raw in modeIds) out.put(raw)
         }
     }
-    fun cleanThinking(node: JSONObject) {
-        val thinking = node.optJSONObject("thinking") ?: return
+    fun cleanThinking(node: JSONObject, direct: Boolean = false) {
+        val thinking = if(direct) node else node.optJSONObject("thinking") ?: return
         when (val pool = thinking.opt("pool")) {
             is JSONArray -> {
                 val filtered = JSONArray()
@@ -211,6 +215,7 @@ fun cleanPackReferences(root: JSONObject) {
             for (id in functions.keys()) {
                 for (action in EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))) {
                     if (action.optString("type") == "animation.set") action.optJSONArray("modes")?.let { action.put("modes", filterModes(it)) }
+                    if (action.optString("type") == "thinking.set") cleanThinking(action,true)
                 }
             }
         }
