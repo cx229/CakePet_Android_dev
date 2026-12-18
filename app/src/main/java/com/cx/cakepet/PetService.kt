@@ -1651,7 +1651,7 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
-    private fun configuredFoodEngine(roleId: String, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
+    private fun configuredFoodEngine(roleId: String, iv: ImageView, onRemove: () -> Unit, onMode: (String) -> Unit): FunctionEngine? {
         val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
         registry.event("object.created")
@@ -1665,7 +1665,7 @@ class PetService : Service() {
             }
         }
         registry.action("object.remove") { a, c ->
-            if (c.value(a.opt("target")) === iv) fishLayers.firstOrNull { it.iv === iv }?.let(::removeFish)
+            if (c.value(a.opt("target")) === iv) onRemove()
         }
         return FunctionEngine(root, registry, "food")
     }
@@ -1681,7 +1681,11 @@ class PetService : Service() {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
         var initialMode: String? = null
-        val engine = configuredFoodEngine(roleId, iv) { selected ->
+        var creationCancelled = false
+        val engine = configuredFoodEngine(roleId, iv, onRemove = {
+            creationCancelled = true
+            fishLayers.firstOrNull { it.iv === iv }?.let(::removeFish)
+        }) { selected ->
             initialMode = selected
             fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
                 val manager = modeAssetsForRole(roleId)
@@ -1692,6 +1696,8 @@ class PetService : Service() {
             }
         }
         engine?.dispatch("object.created")
+        // Removal during creation must prevent the window from being attached.
+        if (creationCancelled) return
         val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
         val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
