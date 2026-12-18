@@ -40,6 +40,11 @@ internal class EngineRegistry {
             return issues
         }
 
+        fun choiceLabel(id: String): String = when(id) {
+            "cycle" -> "轮播"; "hold" -> "持续"; "off" -> "不播放"
+            "randomOtherWall" -> "随机其他边缘"; "food" -> "食物"
+            else -> id
+        }
         fun parameterLabel(id: String): String = when(id) {
             "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
@@ -62,8 +67,8 @@ internal class EngineRegistry {
             Capability("food.consumed", "食物消耗", listOf("role"), "food", "", listOf(Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf(Parameter("wasLurePlaying", "boolean", true, listOf(), null))),
             Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
-            Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "number", true, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
-            Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "number", true, listOf(), null))),
+            Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
+            Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
@@ -110,7 +115,7 @@ internal class EngineRegistry {
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
-            Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "value", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
+            Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "number", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("facing.foodLure", "吸引朝向", listOf("role"), "facing", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("movement.forage", "觅食导航", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
@@ -118,7 +123,7 @@ internal class EngineRegistry {
             Capability("food.lure.stop", "停止吸引", listOf("role"), "food", "", listOf(Parameter("resume", "boolean", false, listOf(), "false"))),
             Capability("facing.food", "朝向食物", listOf("role"), "facing", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
             Capability("animation.set", "更新动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
-            Capability("thinking.set", "更新碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("off", "cycle", "hold"), null), Parameter("pool", "thinkingPool", false, listOf(), null))),
+            Capability("thinking.set", "更新碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("cycle", "hold", "off"), "cycle"), Parameter("pool", "thinkingPool", false, listOf(), null))),
             Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
             Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", true, listOf(), null))),
             Capability("physics.roll", "翻滚", listOf("role"), "physics", "", listOf()),

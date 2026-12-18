@@ -75,7 +75,7 @@ jobs:
       - name: Build debug APK
         run: |
           set -o pipefail
-          bash ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee build-debug.log
+          bash ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build-debug.log
 
       - name: Name GitHub test APK
         run: |
@@ -94,6 +94,7 @@ jobs:
           path: |
             build-debug.log
             sdk-install.log
+            app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 7
 

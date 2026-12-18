@@ -4762,6 +4762,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val scope = v2Select(form, "适用对象", listOf("role","preview","food","roleLifecycle","foodHit"),
                 listOf("桌面角色","首页预览","食物","角色计时与对象","食物命中"), fn.optString("scope","role"))
             val probability = entry(form, "触发概率（%）", if (fn.opt("probability") is String) fn.optString("probability") else (fn.optDouble("probability",1.0)*100).toString())
+            form.addView(button("选择概率变量") {
+                val options=EngineRegistry.Catalog.variableDefinitions.values.filter { scope() in it.scopes && it.type=="number" }.map { it.id to it.name }+
+                    v2Entries(field="variables").filter { it.second.optString("type")=="number" }.map { "self.vars."+it.first to it.second.optString("name",it.first) }
+                if(options.isNotEmpty()) optionsDialog("概率变量（值为0至1）",options.map { it.second }) { i -> probability.setText("[${options[i].first}]") }
+            })
             val conditions = dialogSection()
             val actions = dialogSection()
             fun drawConditions() {
@@ -5004,9 +5009,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     "enum" -> {
                         if(parameter.choices.isNotEmpty()) {
-                            val originalValue=a.optString(key)
+                            val originalValue=a.optString(key,parameter.defaultValue.orEmpty())
                             val choices=(parameter.choices+listOf(originalValue).filter { it.isNotBlank() }).distinct()
-                            val pick=v2Select(form,v2ParamLabel(key),choices,choices,originalValue)
+                            val pick=v2Select(form,v2ParamLabel(key),choices,choices.map { EngineRegistry.Catalog.choiceLabel(it) },originalValue)
                             val initial=originalValue.ifBlank { choices.first() }
                             saves.add { if(a.has(key) || parameter.required || pick()!=initial) a.put(key,pick()) }
                         }
@@ -5014,8 +5019,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     "variable" -> {
                         val variables=v2Entries(field="variables")
                         if(variables.isNotEmpty()) {
-                            val pick=v2Select(form,"变量",variables.map { it.first },variables.map { it.second.optString("name",it.first) },a.optString(key).removePrefix("self.vars."))
-                            saves.add { a.put(key,pick()) }
+                            val old=a.optString(key).removePrefix("self.vars.")
+                            val ids=(variables.map { it.first }+listOf(old).filter { it.isNotBlank() }).distinct()
+                            val labels=ids.map { id -> variables.firstOrNull { it.first==id }?.second?.optString("name",id) ?: "未定义变量 · $id" }
+                            val pick=v2Select(form,"变量",ids,labels,old)
+                            saves.add { if(pick()!=old || !a.has(key)) a.put(key,pick()) }
                         } else form.addView(text("请先创建变量",12f))
                     }
                     else -> {
@@ -5024,7 +5032,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val input=entry(form,v2ParamLabel(key),initial,helper="可填写数值或选择变量引用")
                         val vars=v2ReferenceOptions(scope,locals)
                         form.addView(button("选择变量") { optionsDialog("选择变量",vars.map { it.second }) { i -> input.setText("[${vars[i].first}]") } })
-                        saves.add { val value=input.text.toString(); if(value!=initial || parameter.required && !a.has(key)) { if(value.isNotBlank()) a.put(key,v2Value(value,previous)) else a.remove(key) } }
+                        saves.add { val value=input.text.toString(); if(value!=initial || parameter.required && !a.has(key)) { if(value.isNotBlank()) {
+                            val parsed=v2Value(value,previous)
+                            if(parameter.type in setOf("number","edge")) require(parsed is Number || parsed is JSONObject || parsed is String && parsed.startsWith("[") && parsed.endsWith("]")) { "请输入有效数值或选择变量" }
+                            a.put(key,parsed)
+                        } else a.remove(key) } }
                     }
                 }
             }
