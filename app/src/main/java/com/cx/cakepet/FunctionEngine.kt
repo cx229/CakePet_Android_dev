@@ -61,16 +61,6 @@ internal class FunctionEngine(
                 registry.userVariable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
             }
         }
-        registry.action("variable.set") { a, c ->
-            val name = a.optString("variable").removePrefix("self.vars.")
-            assign(name, c.value(a.opt("value")))
-            if (name in variableTypes) c.updateValue("self.vars.$name", resolve(userValues[name]))
-        }
-        registry.action("variable.clear") { a, c ->
-            val name = a.optString("variable").removePrefix("self.vars.")
-            assign(name, null)
-            if (name in variableTypes) c.updateValue("self.vars.$name", null)
-        }
         root.optJSONObject("functions")?.let { fs ->
             for (id in fs.keys().asSequence().sorted()) {
                 val f = fs.optJSONObject(id) ?: continue
@@ -97,7 +87,20 @@ internal class FunctionEngine(
         }
     }
 
-    init { reload(root) }
+    init {
+        // Runtime bindings belong to the engine instance, not the reloadable pack.
+        registry.action("variable.set") { a, c ->
+            val name = a.optString("variable").removePrefix("self.vars.")
+            assign(name, c.value(a.opt("value")))
+            if (name in variableTypes) c.updateValue("self.vars.$name", resolve(userValues[name]))
+        }
+        registry.action("variable.clear") { a, c ->
+            val name = a.optString("variable").removePrefix("self.vars.")
+            assign(name, null)
+            if (name in variableTypes) c.updateValue("self.vars.$name", null)
+        }
+        reload(root)
+    }
 
     fun dispatch(event: String, payload: Map<String, Any?> = emptyMap()) {
         require(event in registry.events) { "Unregistered event: $event" }
