@@ -760,6 +760,39 @@ class PetService : Service() {
                 // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
                 v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
                 v.autoForage = rc.autoForage && (v.usesFunctionEngine || v.hasFunction("climb", "forage", "move"))     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
+                if (v.usesFunctionEngine) {
+                    val area = roleActivityRect(inst.roleId)
+                    val available = fishLayers.any { fish ->
+                        val x = fish.lp.x + fish.lp.width / 2f
+                        val y = fish.lp.y + fish.lp.height / 2f
+                        x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
+                    }
+                    val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
+                    val valid = target != null && v.canTriggerInteraction() && !v.physics.isSnapped &&
+                        v.wallClimb && v.autoForage && !v.useStaticPool
+                    if (!valid || target == null) {
+                        v.clearConfiguredForage()
+                        v.setForage(available && v.wallClimb && v.autoForage && !v.useStaticPool && !v.physics.isSnapped, 0f, 0f)
+                        continue
+                    }
+                    val x = target.lp.x + target.lp.width / 2f
+                    val y = target.lp.y + target.lp.height / 2f
+                    if (x < area.left || x > area.right || y < area.top || y > area.bottom) {
+                        v.clearConfiguredForage()
+                        v.setForage(available, 0f, 0f)
+                        continue
+                    }
+                    v.setForage(true, x, y)
+                    if (findPetAt(x, y) == inst && target.iv !in heldFish &&
+                        consumeFoodFromHit(inst, target, "food.forageHit")) {
+                        removeFish(target)
+                        val lp = inst.displayLp
+                        triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
+                            y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId)
+                        v.clearConfiguredForage()
+                    }
+                    continue
+                }
                 val effForage = v.wallClimb && v.autoForage && !v.useStaticPool &&
                     !v.physics.isSnapped && v.canTriggerInteraction()
                 if (!effForage) {
@@ -1545,6 +1578,7 @@ class PetService : Service() {
         val held = fishLayers.filter { it.iv in heldFish }
         for (inst in pets) {
             val view = inst.view
+            if (view.usesFunctionEngine) continue
             val old = foodLures[view]
             val lp = inst.displayLp
             val snapped = view.physics.isSnapped

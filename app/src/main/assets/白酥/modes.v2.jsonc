@@ -10,7 +10,18 @@
   "anchorRes": 128,
   "note": "白酥：CakePet 通用模板角色。配置包含功能映射、动作帧和碎碎念，不需要修改 Android 引擎即可调整已有行为。 新版功能配置草案；原动画与文本资源保留。",
   "usage": "新版：functions 以独立 ID 定义条件与有序行为；条件 all/any/not 支持组合，compare 引用方括号变量，query 输出当前目标。rules 仅描述同一条件场景的选择关系；未涉及功能默认独立串行执行。本文件用于引擎迁移，现有引擎尚不能执行。动画 loopMode、duration、finishCycle、nextMode、frames 和 thinking 保持原资源定义。",
-  "variables": {},
+  "variables": {
+    "lureTarget": {
+      "name": "吸引目标",
+      "type": "object",
+      "default": null
+    },
+    "forageTarget": {
+      "name": "觅食目标",
+      "type": "object",
+      "default": null
+    }
+  },
   "functionGroups": [
     "待机",
     "拖动与抛掷",
@@ -2243,124 +2254,63 @@
         "mode": "enterOrEvent"
       },
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.visible]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.throwing]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.flying]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.snapped]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "query": {
-                      "source": "food",
-                      "as": "candidate",
-                      "where": {
-                        "compare": [
-                          "[candidate.held]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "select": "nearest",
-                      "output": "food"
-                    }
-                  }
-                ]
-              }
+            "compare": [
+              "[self.visible]",
+              "==",
+              true
             ]
           },
           {
-            "all": [
-              {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.visible]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.throwing]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.flying]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.snapped]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "query": {
-                      "source": "food",
-                      "as": "candidate",
-                      "where": {
-                        "compare": [
-                          "[candidate.held]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "select": "nearest",
-                      "output": "food"
-                    }
-                  }
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          {
+            "query": {
+              "source": "food",
+              "as": "candidate",
+              "where": {
+                "compare": [
+                  "[candidate.held]",
+                  "==",
+                  true
                 ]
-              }
+              },
+              "select": "nearest",
+              "output": "food",
+              "saveAs": "lureTarget"
+            }
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              false
             ]
           }
         ]
@@ -2509,6 +2459,10 @@
       },
       "actions": [
         {
+          "type": "variable.clear",
+          "variable": "lureTarget"
+        },
+        {
           "type": "food.lure.stop",
           "resume": false
         },
@@ -2653,6 +2607,10 @@
       },
       "actions": [
         {
+          "type": "variable.clear",
+          "variable": "lureTarget"
+        },
+        {
           "type": "food.lure.stop",
           "resume": false
         },
@@ -2709,178 +2667,90 @@
         "mode": "enterOrEvent"
       },
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.visible]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.throwing]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.flying]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.snapped]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "not": {
-                      "all": [
-                        {
-                          "compare": [
-                            "[self.config.wallClimb]",
-                            "==",
-                            true
-                          ]
-                        },
-                        {
-                          "compare": [
-                            "[self.config.autoForage]",
-                            "==",
-                            true
-                          ]
-                        },
-                        {
-                          "compare": [
-                            "[self.config.moveEnabled]",
-                            "==",
-                            true
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "query": {
-                      "source": "food",
-                      "as": "candidate",
-                      "where": {
-                        "compare": [
-                          "[candidate.held]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "select": "nearest",
-                      "output": "food"
-                    }
-                  }
-                ]
-              }
+            "compare": [
+              "[self.visible]",
+              "==",
+              true
             ]
           },
           {
-            "all": [
-              {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.visible]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.throwing]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.flying]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.snapped]",
-                      "==",
-                      false
-                    ]
-                  },
-                  {
-                    "not": {
-                      "all": [
-                        {
-                          "compare": [
-                            "[self.config.wallClimb]",
-                            "==",
-                            true
-                          ]
-                        },
-                        {
-                          "compare": [
-                            "[self.config.autoForage]",
-                            "==",
-                            true
-                          ]
-                        },
-                        {
-                          "compare": [
-                            "[self.config.moveEnabled]",
-                            "==",
-                            true
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  {
-                    "query": {
-                      "source": "food",
-                      "as": "candidate",
-                      "where": {
-                        "compare": [
-                          "[candidate.held]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "select": "nearest",
-                      "output": "food"
-                    }
-                  }
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          {
+            "not": {
+              "all": [
+                {
+                  "compare": [
+                    "[self.config.wallClimb]",
+                    "==",
+                    true
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.config.autoForage]",
+                    "==",
+                    true
+                  ]
+                },
+                {
+                  "compare": [
+                    "[self.config.moveEnabled]",
+                    "==",
+                    true
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "query": {
+              "source": "food",
+              "as": "candidate",
+              "where": {
+                "compare": [
+                  "[candidate.held]",
+                  "==",
+                  true
                 ]
-              }
+              },
+              "select": "nearest",
+              "output": "food",
+              "saveAs": "lureTarget"
+            }
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              false
             ]
           }
         ]
@@ -3029,6 +2899,10 @@
       },
       "actions": [
         {
+          "type": "variable.clear",
+          "variable": "lureTarget"
+        },
+        {
           "type": "food.lure.stop",
           "resume": false
         },
@@ -3172,6 +3046,10 @@
         ]
       },
       "actions": [
+        {
+          "type": "variable.clear",
+          "variable": "lureTarget"
+        },
         {
           "type": "food.lure.stop",
           "resume": false
@@ -3548,8 +3426,16 @@
                 ]
               },
               "select": "shortestWallRoute",
-              "output": "food"
+              "output": "food",
+              "saveAs": "forageTarget"
             }
+          },
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              false
+            ]
           }
         ]
       },
@@ -3815,6 +3701,14 @@
       },
       "actions": [
         {
+          "type": "variable.clear",
+          "variable": "forageTarget"
+        },
+        {
+          "type": "variable.clear",
+          "variable": "lureTarget"
+        },
+        {
           "type": "physics.detach"
         },
         {
@@ -3913,6 +3807,9 @@
           "type": "velocity.set",
           "x": 0,
           "y": 0
+        },
+        {
+          "type": "animation.reselect"
         }
       ]
     },
@@ -4221,6 +4118,317 @@
           }
         }
       ]
+    },
+    "f041": {
+      "name": "吸附吸引持续动画",
+      "groups": [
+        "投食"
+      ],
+      "trigger": {
+        "mode": "enterOrEvent"
+      },
+      "conditions": {
+        "all": [
+          {
+            "event": "animation.selection"
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vars.lureTarget.held]",
+              "==",
+              true
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引-探头"
+          ]
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d002": {
+              "min": 500,
+              "max": 4000
+            },
+            "l001": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "l003": {
+              "min": 500,
+              "max": 4000
+            },
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "p002": {
+              "min": 500,
+              "max": 4000
+            },
+            "p003": {
+              "min": 500,
+              "max": 4000
+            },
+            "p004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f042": {
+      "name": "普通吸引持续动画",
+      "groups": [
+        "投食"
+      ],
+      "trigger": {
+        "mode": "enterOrEvent"
+      },
+      "conditions": {
+        "all": [
+          {
+            "event": "animation.selection"
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.vars.lureTarget.held]",
+              "==",
+              true
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引"
+          ]
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d002": {
+              "min": 500,
+              "max": 4000
+            },
+            "l001": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "l003": {
+              "min": 500,
+              "max": 4000
+            },
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "p002": {
+              "min": 500,
+              "max": 4000
+            },
+            "p003": {
+              "min": 500,
+              "max": 4000
+            },
+            "p004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f043": {
+      "name": "持续觅食动画",
+      "groups": [
+        "攀岩及移动"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "animation.selection"
+          },
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "走路"
+          ]
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t039": {
+              "min": 500,
+              "max": 4000
+            },
+            "t048": {
+              "min": 500,
+              "max": 4000
+            },
+            "t050": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
     }
   },
   "rules": {
@@ -4247,6 +4455,7 @@
         {
           "type": "priority",
           "functions": [
+            "f043",
             "f018",
             "f016",
             "f001"

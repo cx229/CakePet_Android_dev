@@ -15,10 +15,50 @@ internal class FunctionEngine(
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
+    private data class ObjectRef(val source: String, val identity: Any)
+    private val userValues = linkedMapOf<String, Any?>()
+    private val variableTypes = linkedMapOf<String, String>()
+    private fun stored(value: Any?): Any? {
+        val objectValue = value as? Map<*, *> ?: return value
+        val identity = objectValue["object"] ?: return null
+        val source = objectValue["source"] as? String ?: "food"
+        return ObjectRef(source, identity)
+    }
+    private fun assign(name: String, value: Any?) {
+        if (name !in variableTypes) return
+        val candidate = stored(value)
+        val valid = candidate == null || when (variableTypes[name]) {
+            "object" -> candidate is ObjectRef
+            "number" -> candidate is Number
+            "boolean" -> candidate is Boolean
+            "string" -> candidate is String
+            else -> false
+        }
+        if (valid) userValues[name] = candidate
+    }
+    private fun resolve(value: Any?): Any? =
+        if (value is ObjectRef) registry.queries[value.source]?.read()?.firstOrNull { it["object"] === value.identity }
+        else value
     private val pending = java.util.ArrayDeque<Pair<String, Map<String, Any?>>>()
     private var dispatching = false
 
     init {
+        root.optJSONObject("variables")?.let { vars ->
+            for (name in vars.keys()) {
+                val definition = vars.optJSONObject(name) ?: continue
+                val type = definition.optString("type")
+                if (type !in setOf("object", "number", "boolean", "string")) continue
+                variableTypes[name] = type
+                assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
+                registry.variable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
+            }
+        }
+        registry.action("variable.set", "保存变量", "variable", "value") { a, c ->
+            assign(a.optString("variable").removePrefix("self.vars."), c.value(a.opt("value")))
+        }
+        registry.action("variable.clear", "清除变量", "variable") { a, _ ->
+            assign(a.optString("variable").removePrefix("self.vars."), null)
+        }
         root.optJSONObject("functions")?.let { fs ->
             for (id in fs.keys().asSequence().sorted()) {
                 val f = fs.optJSONObject(id) ?: continue
@@ -77,11 +117,12 @@ internal class FunctionEngine(
                     val prior = activeConditions[it.id] == true
                     if (stateScan) activeConditions[it.id] = state
                     val trigger = if (stateScan) state && !prior
-                        else condition && containsEvent(it.conditions) && (!state || !prior || id == "animation.selection")
-                    trigger && random.nextDouble() < (ctx.number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
+                        else condition && local.matchedEvent
+                    trigger && random.nextDouble() < ((if (stateScan) stateLocal else local).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
-                val matched = rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx) }
+                val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
                 for (function in RuleEngine.select(eligible, matched, random)) {
+                    contexts.getValue(function).applyWrites(::assign)
                     for (action in definitions.getValue(function).actions) {
                         registry.actions.getValue(action.getString("type")).execute(action, contexts.getValue(function))
                     }

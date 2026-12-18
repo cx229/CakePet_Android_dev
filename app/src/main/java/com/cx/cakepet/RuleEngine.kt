@@ -5,6 +5,23 @@ import kotlin.random.Random
 
 /** Independent selection: receives eligible function IDs, never physical or animation state. */
 internal object RuleEngine {
+    private fun canonical(value: Any?): String = when (value) {
+        is JSONObject -> value.keys().asSequence().sorted().joinToString(",", "{", "}") { k ->
+            JSONObject.quote(k) + ":" + canonical(value.opt(k))
+        }
+        is org.json.JSONArray -> EngineRegistry.items(value).joinToString(",", "[", "]") { canonical(it) }
+        is String -> JSONObject.quote(value)
+        else -> value.toString()
+    }
+    private fun atoms(node: JSONObject): Set<String> =
+        if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")).flatMap { atoms(it) }.toSet()
+        else setOf(canonical(node))
+    fun effective(matched: List<JSONObject>): List<JSONObject> {
+        val keys = matched.map { atoms(it.getJSONObject("conditions")) }
+        return matched.filterIndexed { i, _ ->
+            keys.indices.none { j -> j != i && keys[j].size > keys[i].size && keys[j].containsAll(keys[i]) }
+        }
+    }
     fun select(eligible: List<String>, rules: List<JSONObject>, random: Random): List<String> {
         val selected = eligible.toMutableList()
         for (rule in rules) {

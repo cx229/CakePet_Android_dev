@@ -35,6 +35,23 @@ class PetView @JvmOverloads constructor(
     )
     private var configuredEngine: FunctionEngine? = null
     private var configuredLureSnap: Boolean? = null
+    private var configuredLureTarget: Any? = null
+    internal var configuredForageTarget: Any? = null
+        private set
+    internal fun clearConfiguredForage() {
+        configuredForageTarget = null
+        imageManager.forageSelected = false
+        forageChosenX = Float.NaN; forageChosenY = Float.NaN
+    }
+    internal fun refreshConfiguredLure() {
+        val id = configuredLureTarget ?: return
+        val target = foodQueryObjects.firstOrNull { it["object"] === id }
+        if (target == null || target["held"] != true) {
+            configuredLureSnap?.let { finishFoodLure(it) }
+        } else {
+            faceFoodLure((target["relativeX"] as Number).toFloat(), (target["relativeY"] as Number).toFloat())
+        }
+    }
     private var foodQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredVisible = true
     internal val usesFunctionEngine: Boolean get() = configuredEngine != null
@@ -44,6 +61,8 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float): Boolean {
         if (configuredEngine == null) return false
+        endFoodLure(false)
+        clearConfiguredForage()
         dispatchFunctionEvent("food.consumed", mapOf("relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
@@ -63,7 +82,7 @@ class PetView @JvmOverloads constructor(
                 physics.inLeapFlight = false; physics.suppressBounce = false
                 imageManager.isFlying = false
             }
-            registry.action("movement.forageStop", "停止觅食") { _, _ -> imageManager.forageSelected = false }
+            registry.action("movement.forageStop", "停止觅食") { _, _ -> clearConfiguredForage() }
             registry.action("movement.drag", "拖动", "enabled") { a, _ ->
                 physics.isDragging = a.optBoolean("enabled")
                 if (physics.isDragging) physics.isThrowing = false
@@ -91,7 +110,9 @@ class PetView @JvmOverloads constructor(
                 "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
             ))
             registry.action("food.lure.start", "开始吸引", "target") { a, c ->
-                if (c.value(a.opt("target")) != null) {
+                val target = c.value(a.opt("target")) as? Map<*, *>
+                if (target?.get("object") != null) {
+                    configuredLureTarget = target["object"]
                     configuredLureSnap = physics.isSnapped
                     imageManager.forageSelected = false
                     pendingLeapMode = null
@@ -108,8 +129,9 @@ class PetView @JvmOverloads constructor(
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
                 if (x != null && y != null) {
+                    configuredForageTarget = target?.get("object")
                     forageTargetX = x; forageTargetY = y
-                    imageManager.forageSelected = true
+                    imageManager.forageSelected = configuredForageTarget != null
                 }
             }
             registry.variable("self.vx", "横向速度") { physics.vx }
@@ -119,8 +141,8 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.forageAvailable", "存在觅食目标") { forageActive }
             registry.variable("self.config.leapEnabled", "飞跃开关") { leapEnabled }
             registry.variable("self.config.leapProbability", "飞跃概率") { leapProbability }
-            registry.action("physics.leap", "飞跃", "target") { _, _ ->
-                pendingLeapMode = imageManager.getMode()
+            registry.action("physics.leap", "飞跃", "target") { a, _ ->
+                if (a.optString("target") == "randomOtherWall" && !flying && !physics.isDragging && !physics.isThrowing && !physics.isSnapped) startLeapFlight("")
             }
             registry.action("food.lure.stop", "停止吸引") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
             registry.action("facing.food", "朝向食物", "x", "y") { a, c ->
@@ -142,8 +164,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.throwCoeff", "抛掷系数") { physics.throwCoeff }
             registry.variable("self.config.wallClimb", "攀岩开关") { wallClimb }
             registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
-            registry.action("animation.set", "更新动画", "modes") { a, c ->
-                pendingLeapMode = null
+            registry.action("animation.set", "更新动画", "modes") { a, _ ->
                 imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), a.optBoolean("interrupt"), a.optBoolean("avoidCurrent"))
             }
             registry.action("thinking.set", "更新碎碎念") { a, _ ->
@@ -162,6 +183,7 @@ class PetView @JvmOverloads constructor(
                     physics.throwWith((vx * coefficient).toFloat(), (vy * coefficient).toFloat())
             }
             registry.action("physics.roll", "翻滚") { _, _ -> enterTiltRoll(force = true) }
+            registry.action("animation.reselect", "重新选择动画") { _, _ -> dispatchFunctionEvent("state.resume") }
             registry.action("velocity.set", "设置速度", "x", "y") { a, c ->
                 c.number(a.opt("x"))?.let { physics.vx = it.toFloat() }
                 c.number(a.opt("y"))?.let { physics.vy = it.toFloat() }
@@ -759,7 +781,7 @@ class PetView @JvmOverloads constructor(
     }
     private fun updateForageNavigation() {
         forageRemainingDistance = Float.POSITIVE_INFINITY
-        if (!isForageNavigationDriving() || forageCandX.isEmpty()) return
+        if (!isForageNavigationDriving() || (!usesFunctionEngine && forageCandX.isEmpty())) return
                 val minX = physics.snapMinX; val maxX = physics.snapMaxX
                 val minY = physics.snapMinY; val maxY = physics.snapMaxY
                 // 真实锚点：脚在窗口内的像素偏移，必须是【真实值】。
@@ -781,9 +803,9 @@ class PetView @JvmOverloads constructor(
                 // 把「食物投到内壁的最近点(树底)」与「宠物脚」都换算成周长弧长，dist = min(plus, PERIM-plus)。
                 // 换当前目标须有【绝对增益】forageGain（= 1×(显示层宽+高)），克服墙角锚点抖动导致的反复横跳；
                 // 当前目标失效（被移除/移出活动范围 → 候选里找不到）则不要求增益，直接重选最近的。
-                var bestX = forageCandX[0]; var bestY = forageCandY[0]
+                var bestX = if (usesFunctionEngine) forageTargetX else forageCandX[0]; var bestY = if (usesFunctionEngine) forageTargetY else forageCandY[0]
                 var bestDist = Float.MAX_VALUE
-                for (i in forageCandX.indices) {
+                for (i in if (usesFunctionEngine) IntRange.EMPTY else forageCandX.indices) {
                     val tX = forageCandX[i]; val tY = forageCandY[i]
                     val np = nearestPerimeterPoint(tX, tY, fMinX, fMaxX, fMinY, fMaxY)
                     val fa = perimeterArc(np.first, np.second, fMinX, fMaxX, fMinY, fMaxY, W, H)
@@ -887,6 +909,7 @@ class PetView @JvmOverloads constructor(
         imageManager.isFlying = flying
         updateAnimByState()
         dispatchFunctionEvent("state.scan")
+        if (usesFunctionEngine) refreshConfiguredLure()
         // Treat the previous animation chain as finished and ask the existing
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
@@ -1627,6 +1650,7 @@ class PetView @JvmOverloads constructor(
         if (usesFunctionEngine) {
             val active = configuredLureSnap != null
             configuredLureSnap = null
+            configuredLureTarget = null
             if (active && resume) dispatchFunctionEvent("state.resume")
             return
         }
@@ -2285,7 +2309,7 @@ class PetView @JvmOverloads constructor(
                     onLongPress?.invoke()
                 } else {
                     // 纯点击/短按（非拖拽、非长按）：若因历史原因停在 LIFT_UP，复位避免卡死
-                    if (imageManager.executingDragFunction() && !physics.isDragging) {
+                    if (!usesFunctionEngine && imageManager.executingDragFunction() && !physics.isDragging) {
                         imageManager.resumeState(if (physics.isSnapped) snapPoolPath else null)
                     }
                     onTap?.invoke()        // 轻点置顶本宠，多宠物时让被压住的宠物下次可被点中

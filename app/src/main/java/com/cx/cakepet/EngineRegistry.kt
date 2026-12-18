@@ -53,8 +53,19 @@ internal class FunctionContext(
     private val queries: Map<String, EngineRegistry.QuerySource> = emptyMap(),
     private val bindings: MutableMap<String, Any?> = linkedMapOf()
 ) {
-    fun fork() = FunctionContext(event, payload, values, queries, LinkedHashMap(bindings))
-    fun commit(other: FunctionContext) { bindings.clear(); bindings.putAll(other.bindings) }
+    var matchedEvent = false
+    private val writes = linkedMapOf<String, Any?>()
+    fun fork() = FunctionContext(event, payload, values, queries, LinkedHashMap(bindings)).also {
+        it.matchedEvent = matchedEvent
+        it.writes.putAll(writes)
+    }
+    fun commit(other: FunctionContext) {
+        bindings.clear(); bindings.putAll(other.bindings)
+        writes.clear(); writes.putAll(other.writes)
+        matchedEvent = other.matchedEvent
+    }
+    fun stage(name: String, value: Any?) { writes[name] = value }
+    fun applyWrites(save: (String, Any?) -> Unit) { writes.forEach(save) }
     fun bind(key: String, value: Any?) { bindings[key] = value }
     fun query(id: String) = queries[id]
     private fun bound(key: String): Pair<Boolean, Any?> {
@@ -64,12 +75,19 @@ internal class FunctionContext(
         for (part in parts.drop(1)) result = (result as? Map<*, *>)?.get(part)
         return true to result
     }
+    private fun registered(key: String): Pair<Boolean, Any?> {
+        if (values.containsKey(key)) return true to values[key]
+        val prefix = values.keys.filter { key.startsWith("$it.") }.maxByOrNull { it.length } ?: return false to null
+        var result = values[prefix]
+        for (part in key.removePrefix("$prefix.").split('.')) result = (result as? Map<*, *>)?.get(part)
+        return true to result
+    }
     fun value(raw: Any?): Any? {
         if (raw == null || raw == JSONObject.NULL) return null
         if (raw is String && raw.startsWith("[") && raw.endsWith("]")) {
             val key = raw.substring(1, raw.length - 1)
             val local = bound(key)
-            return if (local.first) local.second else if (key.startsWith("event.")) payload[key.removePrefix("event.")] else values[key]
+            return if (local.first) local.second else if (key.startsWith("event.")) payload[key.removePrefix("event.")] else registered(key).second
         }
         // Only a bounded multiply of one existing numeric variable and a constant is
         // required by the current drag thresholds. Never evaluate arbitrary code.
@@ -86,22 +104,25 @@ internal class FunctionContext(
     fun hasReference(raw: String): Boolean {
         if (!raw.startsWith("[") || !raw.endsWith("]")) return true
         val key = raw.substring(1, raw.length - 1)
-        return bound(key).first || (if (key.startsWith("event.")) payload.containsKey(key.removePrefix("event.")) else values.containsKey(key))
+        return bound(key).first || (if (key.startsWith("event.")) payload.containsKey(key.removePrefix("event.")) else registered(key).first)
     }
 }
 
 internal object ConditionEvaluator {
     fun matches(node: JSONObject, ctx: FunctionContext): Boolean = when {
-        node.has("event") -> ctx.event == node.optString("event")
+        node.has("event") -> (ctx.event == node.optString("event")).also { if (it) ctx.matchedEvent = true }
         node.has("all") -> node.optJSONArray("all")?.let { a ->
             val branch = ctx.fork()
             EngineRegistry.items(a).all { it is JSONObject && matches(it, branch) }.also { if (it) ctx.commit(branch) }
         } ?: false
         node.has("any") -> node.optJSONArray("any")?.let { a ->
-            EngineRegistry.items(a).any {
+            val successful = EngineRegistry.objects(a).mapNotNull {
                 val branch = ctx.fork()
-                (it is JSONObject && matches(it, branch)).also { ok -> if (ok) ctx.commit(branch) }
+                if (matches(it, branch)) branch else null
             }
+            val winner = successful.firstOrNull { it.matchedEvent } ?: successful.firstOrNull()
+            if (winner != null) ctx.commit(winner)
+            winner != null
         } ?: false
         node.has("not") -> node.optJSONObject("not")?.let { !matches(it, ctx.fork()) } ?: false
         node.has("query") -> {
@@ -118,6 +139,7 @@ internal object ConditionEvaluator {
                 val selected = selector(candidates)
                 if (selected == null) false else {
                     ctx.bind(q.optString("output"), selected)
+                    q.optString("saveAs").takeIf { it.isNotBlank() }?.let { ctx.stage(it, selected) }
                     true
                 }
             }
@@ -152,7 +174,7 @@ internal object ConditionEvaluator {
         fun operand(value: Any?): Boolean {
             if (value is String && value.startsWith("[") && value.endsWith("]")) {
                 val key = value.substring(1, value.length - 1)
-                return key.substringBefore('.') in locals || key in registry.variables || (key.startsWith("event.") &&
+                return key.substringBefore('.') in locals || key in registry.variables || registry.variables.keys.any { key.startsWith("$it.") } || (key.startsWith("event.") &&
                     registry.events.values.any { key.removePrefix("event.") in it.fields })
             }
             if (value is JSONObject) {
