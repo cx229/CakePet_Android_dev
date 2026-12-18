@@ -1371,26 +1371,32 @@ class PetService : Service() {
             else modeAssetManagers.remove(id)
         }
         for (layer in list) {
-            val manager = modeAssetsForRole(layer.roleId)
-            val selected = layer.modeId.takeIf { manager.createClip(it) != null } ?: continue
-            val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: continue
-            layer.modeId = selected
-            layer.animation = manager.createClip(selected)
-            layer.visual = visual
-            layer.iv.setImageBitmap(fishFrame(layer))
-            val c = roleConfig(layer.roleId)
-            val (w, h) = fishDisplaySize(visual, c)
-            layer.lp.width = w
-            layer.lp.height = h
-            layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
-            try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
-            layer.borderView?.let { bv ->
-                val blp = bv.layoutParams as? WindowManager.LayoutParams
-                blp?.width = layer.lp.width; blp?.height = layer.lp.height
-                blp?.x = layer.lp.x; blp?.y = layer.lp.y
-                try { windowManager.updateViewLayout(bv, blp) } catch (_: Exception) {}
-            }
+            // Do not retain a bitmap/clip from a removed material definition.
+            if (!applyFoodMode(layer, layer.modeId)) removeFish(layer)
         }
+    }
+
+    private fun applyFoodMode(layer: FishLayer, modeId: String): Boolean {
+        val manager = modeAssetsForRole(layer.roleId)
+        val clip = manager.createClip(modeId) ?: return false
+        val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return false
+        layer.modeId = modeId
+        layer.animation = clip
+        layer.visual = visual
+        layer.iv.setImageBitmap(fishFrame(layer))
+        val c = roleConfig(layer.roleId)
+        val (w, h) = fishDisplaySize(visual, c)
+        layer.lp.width = w
+        layer.lp.height = h
+        layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
+        try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
+        layer.borderView?.let { bv ->
+            val blp = bv.layoutParams as? WindowManager.LayoutParams
+            blp?.width = w; blp?.height = h
+            blp?.x = layer.lp.x; blp?.y = layer.lp.y
+            try { windowManager.updateViewLayout(bv, blp) } catch (_: Exception) {}
+        }
+        return true
     }
 
     /**
@@ -1689,11 +1695,7 @@ class PetService : Service() {
         }) { selected ->
             initialMode = selected
             fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
-                val manager = modeAssetsForRole(roleId)
-                val clip = manager.createClip(selected) ?: return@let
-                val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: return@let
-                layer.modeId = selected; layer.animation = clip; layer.visual = visual
-                iv.setImageBitmap(fishFrame(layer))
+                applyFoodMode(layer, selected)
             }
         }
         engine?.dispatch("object.created")
@@ -4319,6 +4321,7 @@ class PetService : Service() {
             pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
             reloadFishBitmap(id)
             reloadFoodEngines(rt)
+            applySharedConfig(rt)
         }
         recalcBounds()
         reapplyZOrder()
