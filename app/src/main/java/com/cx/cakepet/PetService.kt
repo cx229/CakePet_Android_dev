@@ -97,6 +97,7 @@ class PetService : Service() {
         var randomJob: Job? = null,
         var tiltStrength: Float = 3000f,  // 本角色「重力强度」，体感按角色独立量化
         // 投喂（支鱼）：完全按角色独立（各自刷出循环 / 频率 / 数量 / 倍率 / 透明度，互不干扰）
+        var foodLifecycleEngine: FunctionEngine? = null,
         var fishSpawning: Boolean = false,
         var fishSpawnRunnable: Runnable? = null,
         var lastFeedingEnabled: Boolean = ConfigDefaults.FEEDING_ENABLED,
@@ -149,6 +150,9 @@ class PetService : Service() {
         val roleId: String = ""
     )
     private val fishLayers = mutableListOf<FishLayer>()
+    private val fishFunctionEngines = mutableMapOf<ImageView, FunctionEngine>()
+    private val foodHitEngines = java.util.WeakHashMap<PetView, FunctionEngine>()
+    private var hitConsumed = false
     // Stable window identities, independent of FishLayer.copy() and of other fingers.
     private val heldFish = mutableSetOf<View>()
     private data class FoodLure(val fish: View, val snapped: Boolean)
@@ -1213,7 +1217,8 @@ class PetService : Service() {
             try { inst.petMsg.destroy() } catch (_: Exception) {}
             foodLures.remove(inst.view)
             forageFoodByView.remove(inst.view)
-            pets.remove(inst)
+            foodHitEngines.remove(inst.view)
+        pets.remove(inst)
         }
         // 少补：该角色末尾追加新实例，index 用真实 rolePets.size（createPetInstance 依 index 做水平错开）。
         while (rolePets.size < target) {
@@ -1366,7 +1371,7 @@ class PetService : Service() {
         }
         for (layer in list) {
             val manager = modeAssetsForRole(layer.roleId)
-            val selected = configuredFoodMode(manager) ?: continue
+            val selected = layer.modeId.takeIf { manager.createClip(it) != null } ?: continue
             val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: continue
             layer.modeId = selected
             layer.animation = manager.createClip(selected)
@@ -1535,15 +1540,21 @@ class PetService : Service() {
      */
     private fun consumeFoodFromHit(inst: PetInstance, layer: FishLayer, event: String): Boolean {
         val root = modeAssetsForRole(inst.roleId).currentPack.functionConfig ?: return true
-        var consume = false
-        val registry = EngineRegistry()
-        registry.event("food.dropHit")
-        registry.event("food.forageHit")
-        registry.action("food.consume") { a, c ->
-            consume = c.value(a.opt("target")) === layer.iv
+        val engine = foodHitEngines.getOrPut(inst.view) {
+            val registry = EngineRegistry()
+            registry.event("food.dropHit")
+            registry.event("food.forageHit")
+            registry.action("food.consume") { a, c ->
+                if (c.value(a.opt("target")) === c.payload["food"]) {
+                    hitConsumed = true
+                }
+            }
+            FunctionEngine(root, registry, "foodHit")
         }
-        FunctionEngine(root, registry, "foodHit").dispatch(event, mapOf("food" to layer.iv))
-        return consume
+        // A hit result is per dispatch, not persistent state.
+        hitConsumed = false
+        engine.dispatch(event, mapOf("food" to layer.iv))
+        return hitConsumed
     }
 
     private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false, foodRoleId: String? = null) {
@@ -1639,35 +1650,50 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
-    private fun configuredFoodMode(manager: ImageModeManager): String? {
-        val root = manager.currentPack.functionConfig ?: return manager.modeOf("feed", "food")
-        var mode: String? = null
+    private fun configuredFoodEngine(manager: ImageModeManager, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
+        val root = manager.currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
         registry.event("object.created")
-        registry.bindAnimation { modes, _, _ -> mode = modes.filter { manager.createClip(it) != null }.randomOrNull() }
-        FunctionEngine(root, registry, "food").dispatch("object.created")
-        return mode
+        registry.event("timer.foodExpire")
+        registry.variable("self") { iv }
+        registry.bindAnimation { modes, _, _ ->
+            val selected = modes.filter { manager.createClip(it) != null }.randomOrNull()
+            if (selected != null) {
+                onMode(selected)
+            }
+        }
+        registry.action("object.remove") { a, c ->
+            if (c.value(a.opt("target")) === iv) fishLayers.firstOrNull { it.iv === iv }?.let(::removeFish)
+        }
+        return FunctionEngine(root, registry, "food")
     }
 
     private fun expireFish(layer: FishLayer) {
-        val root = modeAssetsForRole(layer.roleId).currentPack.functionConfig
-        if (root == null) { removeFish(layer); return }
-        val registry = EngineRegistry()
-        registry.event("timer.foodExpire")
-        registry.variable("self") { layer.iv }
-        registry.action("object.remove") { a, c ->
-            if (c.value(a.opt("target")) === layer.iv) removeFish(layer)
-        }
-        FunctionEngine(root, registry, "food").dispatch("timer.foodExpire")
+        val current = fishLayers.firstOrNull { it.iv === layer.iv } ?: return
+        val engine = fishFunctionEngines[current.iv]
+        if (engine == null) { removeFish(current); return }
+        engine.dispatch("timer.foodExpire")
     }
 
     private fun spawnFish(c: PetConfigData, roleId: String) {
         val manager = modeAssetsForRole(roleId)
-        val modeId = configuredFoodMode(manager) ?: return
+        val iv = ImageView(this)
+        var initialMode: String? = null
+        val engine = configuredFoodEngine(manager, iv) { selected ->
+            initialMode = selected
+            fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
+                val clip = manager.createClip(selected) ?: return@let
+                val visual = manager.modeVisual(selected, alphaTrimThreshold = 8) ?: return@let
+                layer.modeId = selected; layer.animation = clip; layer.visual = visual
+                iv.setImageBitmap(fishFrame(layer))
+            }
+        }
+        engine?.dispatch("object.created")
+        val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
         val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
         val (wpx, hpx) = fishDisplaySize(visual, c)
-        val iv = ImageView(this).apply {
+        iv.apply {
             setImageBitmap(visual.frames[clip.currentVisualKey])
             scaleType = ImageView.ScaleType.FIT_XY
             imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
@@ -1719,6 +1745,7 @@ class PetService : Service() {
         val layer = FishLayer(iv, lp, visual = visual, animation = clip, modeId = modeId,
             packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId)
         fishLayers.add(layer)
+        if (engine != null) fishFunctionEngines[iv] = engine
         if (c.feedingBorderShow) setFishBorder(layer, true)
         if (c.feedingAutoExpire) scheduleFishExpire(layer, c.feedingExpireTime)
         if (keyboardUp) { recalcBounds(); syncKeyboardAuxiliary(roleId, c, true) }
@@ -1745,6 +1772,7 @@ class PetService : Service() {
         }
         cur.borderView?.let { try { windowManager.removeViewImmediate(it) } catch (_: Exception) {} }
         fishLayers.removeAt(idx)
+        fishFunctionEngines.remove(cur.iv)
         imeFishOffsets.remove(cur.iv)
         heldFish.remove(cur.iv)
         (cur.iv.tag as? FreezeDragState)?.pending?.let { mainHandler.removeCallbacks(it) }
@@ -1851,22 +1879,24 @@ class PetService : Service() {
     // 随机刷出循环：【每个角色独立】一个循环，周期在 [频率下限, 频率上限] 秒之间随机（参数取自该角色自身配置）。
     private fun dispatchFoodLifecycle(rt: RoleRuntime, event: String): Boolean {
         val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig ?: return false
-        val c = rt.config.getBlocking()
+        val engine = rt.foodLifecycleEngine ?: run {
         val registry = EngineRegistry()
         registry.event("timer.foodSpawn")
         registry.event("menu.feed")
         registry.variable("self.foodCount") { fishLayers.count { it.roleId == rt.roleId } }
         registry.variable("self.foodSpawning") { rt.fishSpawning }
-        registry.variable("self.config.feedingEnabled") { c.feedingEnabled }
-        registry.variable("self.config.feedingMaxCount") { c.feedingMaxCount }
+        registry.variable("self.config.feedingEnabled") { rt.config.getBlocking().feedingEnabled }
+        registry.variable("self.config.feedingMaxCount") { rt.config.getBlocking().feedingMaxCount }
         registry.action("object.create") { a, _ ->
-            if (a.optString("objectType") == "food") spawnFish(c, rt.roleId)
+            if (a.optString("objectType") == "food") spawnFish(rt.config.getBlocking(), rt.roleId)
         }
         registry.action("timer.foodSpawnReset") { _, _ ->
             rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
             scheduleFishSpawn(rt)
         }
-        FunctionEngine(root, registry, "roleLifecycle").dispatch(event)
+        FunctionEngine(root, registry, "roleLifecycle").also { rt.foodLifecycleEngine = it }
+        }
+        engine.dispatch(event)
         return true
     }
 
@@ -4185,6 +4215,7 @@ class PetService : Service() {
             forageFoodByView.remove(inst.view)
             foodLures.remove(inst.view)
         }
+        removed.forEach { foodHitEngines.remove(it.view) }
         pets.removeAll(removed)
         engines.remove(roleId)
         imeShiftY.remove(roleId)
@@ -4363,6 +4394,8 @@ class PetService : Service() {
             try { windowManager.removeView(inst.view) } catch (_: Exception) {}
             try { inst.petMsg.destroy() } catch (_: Exception) {}
         }
+        foodHitEngines.clear()
+        fishFunctionEngines.clear()
         pets.clear()
         foodLures.clear()
         heldFish.clear()

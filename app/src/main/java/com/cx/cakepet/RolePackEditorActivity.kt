@@ -4533,7 +4533,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         SettingsSpinnerBinder.bind(spinner, labels, values.indexOf(current).coerceAtLeast(0)) { }
         row.addView(spinner, LinearLayout.LayoutParams(0, px(48), 1f))
         form.addView(row)
-        return { values[spinner.selectedItemPosition.coerceIn(values.indices)] }
+        return { values.getOrNull(spinner.selectedItemPosition) ?: current }
     }
     private fun v2ConditionLabel(node: JSONObject): String {
         val event = node.optString("event")
@@ -4542,13 +4542,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val raw = a.optString(0).removeSurrounding("[", "]")
             val label = EngineRegistry.Catalog.variableDefinitions[raw]?.name
                 ?: root.optJSONObject("variables")?.optJSONObject(raw.removePrefix("self.vars."))?.optString("name") ?: raw
-            val value = when (a.opt(2)) { true -> "是"; false -> "否"; JSONObject.NULL -> "无"; else -> a.optString(2) }
-            return "$label ${a.optString(1)} $value"
+            val value = when (val rawValue=a.opt(2)) { true -> "是"; false -> "否"; JSONObject.NULL -> "无"; is JSONObject -> rawValue.optString("expression",rawValue.toString()); else -> a.optString(2) }
+            val op=when(a.optString(1)) { "=="->"等于"; "!="->"不等于"; ">"->"大于"; ">="->"大于等于"; "<"->"小于"; "<="->"小于等于"; else->a.optString(1) }
+            return "$label $op $value"
         }
         node.optJSONObject("query")?.let { return "寻找食物 · " + if (it.optString("select") == "nearest") "最近" else "沿墙最近" }
         node.optJSONObject("not")?.let { return "非（${v2ConditionLabel(it)}）" }
         for (key in listOf("all", "any")) node.optJSONArray(key)?.let {
-            return EngineRegistry.objects(it).joinToString(if (key == "all") " 且 " else " 或 ") { child -> v2ConditionLabel(child) }
+            return EngineRegistry.objects(it).joinToString(if (key == "all") " 且 " else " 或 ") { child ->
+                val label = v2ConditionLabel(child)
+                if (child.has(if (key == "all") "any" else "all")) "（$label）" else label
+            }.ifBlank { if(key=="all") "无额外条件" else "无可满足条件" }
         }
         return "未定义条件"
     }
@@ -4674,10 +4678,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val gs = jsonStrings(fn.optJSONArray("groups"))
                 if (group == "未分组") gs.isEmpty() else group in gs
             }
+            if(v2Filters.isNotEmpty() && members.isEmpty()) continue
             val folderCard=functionItem(panel, group, "", 0, immediate = true, folderCount = "${members.size}项",
-                folderOpened = group in v2Expanded) {
-                if (!v2Expanded.add(group)) v2Expanded.remove(group)
-                v2Functions()
+                folderOpened = group in v2Expanded || v2Filters.isNotEmpty()) {
+                if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
             }
             if(group!="未分组") folderCard.addView(text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
             if (group !in v2Expanded && v2Filters.isEmpty()) continue
@@ -4689,9 +4693,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END }
                 }
                 val modes = v2Actions(fn).filter { it.optString("type") == "animation.set" }.flatMap { jsonStrings(it.optJSONArray("modes")) }
-                val bitmap = roleRandomFrame(listOf(key), modes.filter(::playableMode))
+                val bitmap = if(modes.isEmpty()) null else roleRandomFrame(listOf(key), modes.filter(::playableMode))
                 card.addView(ImageView(this).apply {
-                    if (bitmap != null) setImageBitmap(bitmap) else setImageResource(android.R.drawable.ic_menu_gallery)
+                    if (bitmap != null) setImageBitmap(bitmap) else {
+                        setImageResource(if(modes.isEmpty()) android.R.drawable.ic_menu_manage else android.R.drawable.ic_menu_gallery)
+                        imageTintList=android.content.res.ColorStateList.valueOf(getColor(R.color.cp_note))
+                        setPadding(px(10),px(10),px(10),px(10))
+                    }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, 0, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(7) })
                 card.addView(text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener {
@@ -4898,7 +4906,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     "event" -> {
                         val defs = EngineRegistry.Catalog.eventDefinitions.values.filter { scope in it.scopes }
-                        val selected = v2Select(content,"事件",defs.map { it.id },defs.map { it.name },node.optString("event"))
+                        val old=node.optString("event")
+                        val ids=(defs.map { it.id }+listOf(old).filter { it.isNotBlank() }).distinct()
+                        val selected = v2Select(content,"事件",ids,ids.map { id -> defs.firstOrNull { it.id==id }?.name ?: "未支持 · $id" },old)
                         collect = { JSONObject().put("event",selected()) }
                     }
                     "compare" -> {
