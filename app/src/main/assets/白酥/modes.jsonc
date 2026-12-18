@@ -3173,10 +3173,21 @@
             ]
           },
           {
-            "compare": [
-              "[self.forageAvailable]",
-              "==",
-              false
+            "any": [
+              {
+                "compare": [
+                  "[self.forageAvailable]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.autoForage]",
+                  "==",
+                  false
+                ]
+              }
             ]
           }
         ]
@@ -4427,6 +4438,60 @@
               "max": 4000
             }
           }
+        }
+      ]
+    },
+    "f044": {
+      "name": "觅食条件失效",
+      "groups": [
+        "攀岩及移动"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "any": [
+              {
+                "compare": [
+                  "[self.config.wallClimb]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.autoForage]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.moveEnabled]",
+                  "==",
+                  false
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "movement.forageStop"
+        },
+        {
+          "type": "variable.clear",
+          "variable": "forageTarget"
+        },
+        {
+          "type": "animation.reselect"
         }
       ]
     }

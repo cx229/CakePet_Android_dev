@@ -41,6 +41,8 @@ class PetView @JvmOverloads constructor(
         private set
     internal fun clearConfiguredForage() {
         configuredForageTarget = null
+        forageActive = false
+        imageManager.forageActive = false
         imageManager.forageSelected = false
         forageChosenX = Float.NaN; forageChosenY = Float.NaN
     }
@@ -55,6 +57,7 @@ class PetView @JvmOverloads constructor(
     }
     private var foodQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredVisible = true
+    internal var configuredFoodAvailable = false
     internal val usesFunctionEngine: Boolean get() = configuredEngine != null
     internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
@@ -127,8 +130,9 @@ class PetView @JvmOverloads constructor(
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
-                if (x != null && y != null) {
-                    configuredForageTarget = target?.get("object")
+                if (x != null && y != null && target?.get("object") != null && canTriggerInteraction() && !physics.isSnapped && !useStaticPool) {
+                    configuredForageTarget = target["object"]
+                    forageActive = true
                     forageTargetX = x; forageTargetY = y
                     imageManager.forageSelected = configuredForageTarget != null
                 }
@@ -137,7 +141,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.viewWidth") { width }
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
             registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
-            registry.variable("self.forageAvailable") { forageActive }
+            registry.variable("self.forageAvailable") { configuredFoodAvailable }
             registry.variable("self.config.leapEnabled") { leapEnabled }
             registry.variable("self.config.leapProbability") { leapProbability }
             registry.action("physics.leap") { a, _ ->
@@ -915,9 +919,8 @@ class PetView @JvmOverloads constructor(
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
             forageLurePending = false
-            if (canTriggerInteraction() && !physics.isSnapped) {
-                if (usesFunctionEngine) dispatchFunctionEvent("food.forageRequested") else imageManager.tryRestartForageFromNormalChoice()
-            }
+            if (usesFunctionEngine) dispatchFunctionEvent("food.forageRequested")
+            else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()
         // 注意：窗口尺寸 = 统一画布 × scale（恒定），切模式只是换 currentBitmap + 居中重绘，

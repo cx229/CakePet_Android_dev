@@ -767,19 +767,20 @@ class PetService : Service() {
                         val y = fish.lp.y + fish.lp.height / 2f
                         x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
                     }
+                    v.configuredFoodAvailable = available
                     val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
-                    val valid = target != null && v.canTriggerInteraction() && !v.physics.isSnapped &&
-                        v.wallClimb && v.autoForage && !v.useStaticPool
+                    // Only physical feasibility here; feature switches belong to configured conditions.
+                    val valid = target != null && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool
                     if (!valid || target == null) {
                         v.clearConfiguredForage()
-                        v.setForage(available && v.wallClimb && v.autoForage && !v.useStaticPool && !v.physics.isSnapped, 0f, 0f)
+                        v.setForage(false, 0f, 0f)
                         continue
                     }
                     val x = target.lp.x + target.lp.width / 2f
                     val y = target.lp.y + target.lp.height / 2f
                     if (x < area.left || x > area.right || y < area.top || y > area.bottom) {
                         v.clearConfiguredForage()
-                        v.setForage(available, 0f, 0f)
+                        v.setForage(false, 0f, 0f)
                         continue
                     }
                     v.setForage(true, x, y)
