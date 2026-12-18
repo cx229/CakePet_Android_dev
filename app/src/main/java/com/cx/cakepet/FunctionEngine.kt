@@ -12,7 +12,7 @@ internal class FunctionEngine(
     private val variableStore: RuntimeVariableStore = RuntimeVariableStore()
 ) {
     private data class Definition(val id: String, val conditions: JSONObject,
-                                  val actions: List<JSONObject>, val probability: Any?, val trigger: String)
+                                  val actions: List<JSONObject>, val probability: Any?)
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
@@ -78,7 +78,7 @@ internal class FunctionEngine(
                     android.util.Log.w("FunctionEngine", "Unsupported function: $id")
                     continue
                 }
-                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("trigger")?.optString("mode").orEmpty())
+                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0)
                 if (previousDefinitions[id]?.conditions?.toString() == condition.toString()) activeConditions[id] = previousActive[id] == true
             }
         }
@@ -126,10 +126,6 @@ internal class FunctionEngine(
                 val stateScan = id == "state.scan"
                 val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
                 val contexts = mutableMapOf<String, FunctionContext>()
-                fun containsEvent(node: JSONObject): Boolean =
-                    node.has("event") || listOf("all", "any").any { key ->
-                        EngineRegistry.objects(node.optJSONArray(key)).any(::containsEvent)
-                    } || (node.optJSONObject("not")?.let(::containsEvent) == true)
                 val eligible = definitions.values.filter {
                     val local = ctx.fork()
                     val stateLocal = stateContext.fork()

@@ -4877,7 +4877,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val node = JSONObject(original.toString())
         editor("编辑条件", compact = true) { form ->
             val typeNames=linkedMapOf("all" to "同时满足","any" to "任一满足","not" to "不满足","event" to "事件","compare" to "变量比较","query" to "寻找食物")
-            if(scope!="role" && !node.has("query")) typeNames.remove("query")
+            if(scope!="role" && scope!="all" && !node.has("query")) typeNames.remove("query")
             val types=typeNames.keys.toList()
             val recognized=types.firstOrNull { node.has(it) }
             val current = recognized ?: "all"
@@ -4910,7 +4910,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             else JSONObject().put(kind,v2Array(children)) }
                     }
                     "event" -> {
-                        val defs = EngineRegistry.Catalog.eventDefinitions.values.filter { scope in it.scopes }
+                        val defs = EngineRegistry.Catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }
                         val old=node.optString("event")
                         val ids=(defs.map { it.id }+listOf(old).filter { it.isNotBlank() }).distinct()
                         val selected = v2Select(content,"事件",ids,ids.map { id -> defs.firstOrNull { it.id==id }?.name ?: "未支持 · $id" },old)
@@ -4918,10 +4918,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     "compare" -> {
                         val a = node.optJSONArray("compare")
-                        val defs = EngineRegistry.Catalog.variableDefinitions.values.filter { scope in it.scopes }
+                        val defs = EngineRegistry.Catalog.variableDefinitions.values.filter { scope == "all" || scope in it.scopes }
                         val custom = v2Entries(field="variables")
                         val properties = if(queryAlias==null) emptyList() else EngineRegistry.Catalog.foodProperties
-                        val eventFields=EngineRegistry.Catalog.eventDefinitions.values.filter { scope in it.scopes }.flatMap { it.parameters }.distinctBy { it.id }
+                        val eventFields=EngineRegistry.Catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }.flatMap { it.parameters }.distinctBy { it.id }
                         val objectProperties=custom.filter { it.second.optString("type")=="object" }.flatMap { (id,v) -> EngineRegistry.Catalog.foodProperties.map { Triple(id,v.optString("name",id),it.id) } }
                         val keys = defs.map { "[${it.id}]" } + custom.map { "[self.vars.${it.first}]" } + eventFields.map { "[event.${it.id}]" } + objectProperties.map { "[self.vars.${it.first}.${it.third}]" } +
                             properties.map { "[$queryAlias.${it.id}]" }
@@ -5264,7 +5264,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }) }
                 addDetailSection(content,orderCard)
             }
-            form.addView(button("编辑条件组合") { v2EditCondition(rule.getJSONObject("conditions"),"role") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
+            form.addView(button("编辑条件组合") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
             form.addView(content); draw()
             if(key!=null) form.addView(button("恢复继承") { change { it.getJSONObject("rules").remove(key) }; onSaved(); navigationDialogs.lastOrNull()?.dismiss() })
             ({ rule.put("exclude",v2Array(excluded)).put("selection",v2Array(selection)).put("order",v2Array(order))

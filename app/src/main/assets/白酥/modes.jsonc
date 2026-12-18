@@ -744,9 +744,6 @@
       "groups": [
         "拖动与抛掷"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "any": [
           {
@@ -890,9 +887,6 @@
       "groups": [
         "拖动与抛掷"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "any": [
           {
@@ -1036,9 +1030,6 @@
       "groups": [
         "拖动与抛掷"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "any": [
           {
@@ -1164,9 +1155,6 @@
       "groups": [
         "拖动与抛掷"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "any": [
           {
@@ -1310,9 +1298,6 @@
       "groups": [
         "拖动与抛掷"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "any": [
           {
@@ -2250,9 +2235,6 @@
       "groups": [
         "投食"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "all": [
           {
@@ -2663,9 +2645,6 @@
       "groups": [
         "投食"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "all": [
           {
@@ -4135,9 +4114,6 @@
       "groups": [
         "投食"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "all": [
           {
@@ -4258,9 +4234,6 @@
       "groups": [
         "投食"
       ],
-      "trigger": {
-        "mode": "enterOrEvent"
-      },
       "conditions": {
         "all": [
           {

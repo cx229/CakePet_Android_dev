@@ -2170,7 +2170,7 @@ class PetService : Service() {
                 // effective function switches without changing stored preferences.
                 applySharedConfig(rt)
                 reloadFishBitmap(rt.roleId)
-                reloadFoodEngines(rt)
+                reloadFoodEngines(rt, resetNamespace = true)
             }
             // 体感重力：强度随设置页“重力强度”联动；开关变化启停传感器。
             // 有效体感 = 体感开关开启 且 重力·抛掷总开关开启；重力关时体感整体失效，
@@ -4296,7 +4296,12 @@ class PetService : Service() {
 
     // —— 多角色公开 API（供 MainActivity 角色卡片驱动） ——
 
-    private fun reloadFoodEngines(rt: RoleRuntime) {
+    private fun reloadFoodEngines(rt: RoleRuntime, resetNamespace: Boolean = false) {
+        if (resetNamespace) {
+            rt.foodLifecycleEngine = null
+            pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines.remove(it.view) }
+            fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
+        }
         val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig
         if (root == null) {
             rt.foodLifecycleEngine = null
