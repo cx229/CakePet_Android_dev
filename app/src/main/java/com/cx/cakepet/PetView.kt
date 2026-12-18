@@ -1154,6 +1154,12 @@ class PetView @JvmOverloads constructor(
         }
         pendingLeapMode = null
         endFoodLure(resume = false)
+        // A different material pack owns a different variable namespace.
+        if (!imageManager.samePack(pack) || imageManager.functionConfig == null) {
+            runtimeVariables.values.clear()
+            runtimeVariables.types.clear()
+            runtimeVariables.queries.clear()
+        }
         imageManager.setPack(pack)
         installFunctionEngine()
         configuredInitialized = usesFunctionEngine
