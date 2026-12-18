@@ -16,6 +16,20 @@ internal object RuleEngine {
     private fun atoms(node: JSONObject): Set<String> =
         if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")).flatMap { atoms(it) }.toSet()
         else setOf(canonical(node))
+    /** A configured scene is a set of asserted facts, not a running pet.
+     * Unknown facts remain unknown; no probabilities or object queries are executed.
+     */
+    fun sceneMatches(condition: JSONObject, scene: JSONObject): Boolean {
+        val facts = atoms(scene)
+        fun match(node: JSONObject): Boolean = when {
+            canonical(node) in facts -> true
+            node.has("all") -> EngineRegistry.objects(node.optJSONArray("all")).all(::match)
+            node.has("any") -> EngineRegistry.objects(node.optJSONArray("any")).any(::match)
+            else -> false
+        }
+        return match(condition)
+    }
+    fun sameScene(a: JSONObject, b: JSONObject): Boolean = atoms(a) == atoms(b)
     fun effective(matched: List<JSONObject>): List<JSONObject> {
         val keys = matched.map { atoms(it.getJSONObject("conditions")) }
         return matched.filterIndexed { i, _ ->
