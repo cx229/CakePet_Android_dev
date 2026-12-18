@@ -1672,6 +1672,7 @@ class PetService : Service() {
 
     private fun expireFish(layer: FishLayer) {
         val current = fishLayers.firstOrNull { it.iv === layer.iv } ?: return
+        current.expireRunnable = null
         val engine = fishFunctionEngines[current.iv]
         if (engine == null) { removeFish(current); return }
         engine.dispatch("timer.foodExpire")
@@ -1763,6 +1764,7 @@ class PetService : Service() {
     private fun scheduleFishExpire(layer: FishLayer, secs: Int) {
         val idx = fishLayers.indexOfFirst { it.iv === layer.iv }
         if (idx < 0) return
+        fishLayers[idx].expireRunnable?.let { mainHandler.removeCallbacks(it) }
         val runnable = Runnable { expireFish(layer) }
         fishLayers[idx] = fishLayers[idx].copy(expireRunnable = runnable)
         mainHandler.postDelayed(runnable, secs.coerceAtLeast(1) * 1000L)
@@ -1900,7 +1902,6 @@ class PetService : Service() {
             if (a.optString("objectType") == "food") spawnFish(rt.config.getBlocking(), rt.roleId)
         }
         registry.action("timer.foodSpawnReset") { _, _ ->
-            rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
             scheduleFishSpawn(rt)
         }
         FunctionEngine(root, registry, "roleLifecycle").also { rt.foodLifecycleEngine = it }
@@ -1910,17 +1911,22 @@ class PetService : Service() {
     }
 
     private fun scheduleFishSpawn(rt: RoleRuntime) {
+        rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
+        rt.fishSpawnRunnable = null
+        if (!rt.fishSpawning) return
         val c = rt.config.getBlocking()
         val lo = c.feedingPeriodMin.coerceAtMost(c.feedingPeriodMax)
         val hi = c.feedingPeriodMax.coerceAtLeast(c.feedingPeriodMin)
         val period = if (hi <= lo) hi else Random.nextInt(lo, hi + 1)
         rt.fishSpawnRunnable = Runnable {
+            rt.fishSpawnRunnable = null
             if (!rt.fishSpawning) return@Runnable
             val cc = rt.config.getBlocking()
             if (!dispatchFoodLifecycle(rt, "timer.foodSpawn") && cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
                 spawnFish(cc, rt.roleId)
             }
-            scheduleFishSpawn(rt)
+            // A configured reset may already have scheduled the next tick.
+            if (rt.fishSpawnRunnable == null) scheduleFishSpawn(rt)
         }
         mainHandler.postDelayed(rt.fishSpawnRunnable!!, period * 1000L)
     }
@@ -2162,6 +2168,7 @@ class PetService : Service() {
                 // effective function switches without changing stored preferences.
                 applySharedConfig(rt)
                 reloadFishBitmap(rt.roleId)
+                reloadFoodEngines(rt)
             }
             // 体感重力：强度随设置页“重力强度”联动；开关变化启停传感器。
             // 有效体感 = 体感开关开启 且 重力·抛掷总开关开启；重力关时体感整体失效，
@@ -4287,6 +4294,19 @@ class PetService : Service() {
 
     // —— 多角色公开 API（供 MainActivity 角色卡片驱动） ——
 
+    private fun reloadFoodEngines(rt: RoleRuntime) {
+        val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig
+        if (root == null) {
+            rt.foodLifecycleEngine = null
+            pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines.remove(it.view) }
+            fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
+            return
+        }
+        rt.foodLifecycleEngine?.reload(root)
+        pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines[it.view]?.reload(root) }
+        fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
+    }
+
     /** Apply a saved material pack to only the active instances using that template. */
     fun refreshMaterialPack(templateId: String) {
         val affected = RoleStore.getHomeRoles(this)
@@ -4298,12 +4318,7 @@ class PetService : Service() {
             val pack = resolveCurrentSpritePack(rt)
             pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
             reloadFishBitmap(id)
-            val refreshedConfig = modeAssetsForRole(id).currentPack.functionConfig
-            refreshedConfig?.let { root ->
-                rt.foodLifecycleEngine?.reload(root)
-                pets.filter { it.roleId == id }.forEach { foodHitEngines[it.view]?.reload(root) }
-                fishLayers.filter { it.roleId == id }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
-            }
+            reloadFoodEngines(rt)
         }
         recalcBounds()
         reapplyZOrder()
