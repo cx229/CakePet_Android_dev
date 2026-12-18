@@ -15,7 +15,7 @@ import java.io.File
  * 任意 Mode 均可作为角色、食物或其他显示对象的动画序列。
  */
 object RolePackageContract {
-    const val VERSION = "1.12"
+    const val VERSION = "2.0"
 
     /**
      * 必备功能路径（v1.01）。层数不限，必须按【完整路径】寻址：
@@ -81,7 +81,7 @@ object RolePackageContract {
                 errors.add("功能映射无法解析：${it.message}")
                 return ValidationResult(false, json.optString("version"), errors)
             }
-        val candidates = functions[MaterialFunctionSupport.NORMAL].orEmpty()
+        val candidates = if (FunctionAvailability.isConfigured(json)) FunctionAvailability.initialModes(json) else functions[MaterialFunctionSupport.NORMAL].orEmpty()
         if (candidates.none { modeErrors(modes, it).isEmpty() }) {
             errors.add("待机池至少需要一个可播放的完整动画")
         }
@@ -158,7 +158,7 @@ object RolePackageContract {
     /** Missing, empty and damaged optional functions never block an export. */
     fun verifyAssets(dest: File, json: JSONObject): List<String> {
         val modes = json.optJSONObject("modes") ?: return emptyList()
-        val candidates = parseFunctions(json)[MaterialFunctionSupport.NORMAL].orEmpty()
+        val candidates = if (FunctionAvailability.isConfigured(json)) FunctionAvailability.initialModes(json) else parseFunctions(json)[MaterialFunctionSupport.NORMAL].orEmpty()
         if (candidates.any { modeErrors(modes, it, dest).isEmpty() }) return emptyList()
         return listOf("待机池没有可解码的有效动画，请补齐后再启动角色")
     }

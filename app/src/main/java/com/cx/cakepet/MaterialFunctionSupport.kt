@@ -22,7 +22,8 @@ internal object MaterialFunctionSupport {
 
     fun available(root: JSONObject, path: List<String>, imageAvailable: (String) -> Boolean = { true }): Boolean {
         val modes = root.optJSONObject("modes") ?: return false
-        return parseFunctions(root)[path].orEmpty().any { start ->
+        val candidates = if (FunctionAvailability.isConfigured(root) && path == NORMAL) FunctionAvailability.initialModes(root) else parseFunctions(root)[path].orEmpty()
+        return candidates.any { start ->
             val visited = mutableSetOf<String>()
             var current: String? = start
             var valid = true
@@ -67,7 +68,7 @@ internal object MaterialFunctionSupport {
             } else {
                 java.io.File(ctx.filesDir, "roles/${descriptor.rootPath}/modes.jsonc").readText()
             }
-            parseJsonc(source).also { RolePackNormalizer.completeLegacySnapPool(it) }
+            parseJsonc(source)
         }.getOrNull()
     }
 

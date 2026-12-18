@@ -138,6 +138,7 @@ internal object RolePackNormalizer {
             }
         }
         normalizePlaybackFields(root)
+        if (FunctionAvailability.isConfigured(root)) return issues
         if (completeLegacySnapPool(root)) issues += Issue("已补全", "functions/snap/pool", "沿用原探头功能映射及碎碎念，未修改动画")
         val functions = root.getJSONObject("functions")
         // Normalize every declared function path, including ones missing from incoming JSON.

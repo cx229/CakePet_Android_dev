@@ -49,12 +49,7 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         }
     } catch (_: Exception) { return skeleton }
     val root = try { parseJsonc(raw) } catch (_: Exception) { return skeleton }
-    // The v2 configuration drives migrated runtime entries. The old resource file
-    // remains the editor's resource source until its separate migration.
-    val functionConfig = openPackResource(ctx, base, source, "modes.v2.jsonc")?.use {
-        runCatching { parseJsonc(it.bufferedReader().readText()) }.getOrNull()
-    }
-    RolePackNormalizer.completeLegacySnapPool(root)
+    val functionConfig = root.takeIf(FunctionAvailability::isConfigured)
     return skeleton.copy(
         id = if (root.has("id")) root.optString("id", base) else base,
         decodeTarget = if (root.has("decodeTarget")) root.optInt("decodeTarget", 0) else 0,
@@ -83,6 +78,7 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
  * 叶子是候选列表：当前多为单元素，为将来"同一功能多个动作（如多种候选动画）"预留。
  */
 fun parseFunctions(root: JSONObject): Map<List<String>, List<String>> {
+    if (FunctionAvailability.isConfigured(root)) return FunctionAvailability.project(root)
     val obj = root.optJSONObject("functions") ?: return emptyMap()
     val out = LinkedHashMap<List<String>, List<String>>()
     fun visit(node: Any?, path: List<String>) {

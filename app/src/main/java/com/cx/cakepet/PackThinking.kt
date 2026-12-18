@@ -206,7 +206,15 @@ fun cleanPackReferences(root: JSONObject) {
             }
         }
     }
-    root.optJSONObject("functions")?.let(::cleanFunction)
+    if (FunctionAvailability.isConfigured(root)) {
+        root.optJSONObject("functions")?.let { functions ->
+            for (id in functions.keys()) {
+                for (action in EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))) {
+                    if (action.optString("type") == "animation.set") action.optJSONArray("modes")?.let { action.put("modes", filterModes(it)) }
+                }
+            }
+        }
+    } else root.optJSONObject("functions")?.let(::cleanFunction)
     root.optJSONObject("modes")?.let { modes ->
         for (id in modes.keys().asSequence().toList()) {
             val mode = modes.optJSONObject(id) ?: continue
