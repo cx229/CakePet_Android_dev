@@ -123,4 +123,23 @@ class MaterialConfigTest {
         engine.dispatch("state.scan")
         assertEquals(7,(registry.variables.getValue("self.vars.counter").read() as Number).toInt())
     }
+    @Test fun dispatchScopesShareOnlyTheirOwningObjectsValues() {
+        val root = JSONObject().put("variables", JSONObject().put("counter", JSONObject().put("type", "number").put("default", 0)))
+            .put("functions", JSONObject().put("hit", JSONObject().put("scope", "foodHit")
+                .put("conditions", event("food.dropHit"))
+                .put("actions", JSONArray().put(JSONObject().put("type", "variable.set").put("variable", "counter").put("value", 8)))))
+        val store = RuntimeVariableStore()
+        val role = EngineRegistry()
+        val roleEngine = FunctionEngine(root, role, variableStore = store)
+        val hit = EngineRegistry().also { it.event("food.dropHit") }
+        val hitEngine = FunctionEngine(root, hit, "foodHit", variableStore = store)
+        val other = EngineRegistry()
+        FunctionEngine(root, other)
+        hitEngine.dispatch("food.dropHit")
+        assertEquals(8, (role.variables.getValue("self.vars.counter").read() as Number).toInt())
+        assertEquals(0, (other.variables.getValue("self.vars.counter").read() as Number).toInt())
+        roleEngine.reload(root)
+        hitEngine.reload(root)
+        assertEquals(8, (hit.variables.getValue("self.vars.counter").read() as Number).toInt())
+    }
 }

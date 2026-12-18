@@ -1550,7 +1550,7 @@ class PetService : Service() {
                     hitConsumed = true
                 }
             }
-            FunctionEngine(root, registry, "foodHit")
+            FunctionEngine(root, registry, "foodHit", variableStore = inst.view.runtimeVariables)
         }
         // A hit result is per dispatch, not persistent state.
         hitConsumed = false

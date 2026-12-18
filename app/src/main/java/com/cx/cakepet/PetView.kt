@@ -33,6 +33,7 @@ class PetView @JvmOverloads constructor(
     private val imageManager = PetAnimationController(
         ImageModeManager(context, buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
     )
+    internal val runtimeVariables = RuntimeVariableStore()
     private var configuredEngine: FunctionEngine? = null
     private var configuredInitialized = false
     private var configuredLureSnap: Boolean? = null
@@ -201,7 +202,7 @@ class PetView @JvmOverloads constructor(
             registry.action("vibration.bounce") { a, c ->
                 c.number(a.opt("speed"))?.let { vibrateBounce(it.toFloat()) }
             }
-            FunctionEngine(root, registry)
+            FunctionEngine(root, registry, variableStore = runtimeVariables)
         }
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial

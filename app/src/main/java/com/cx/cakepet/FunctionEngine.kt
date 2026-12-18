@@ -8,27 +8,28 @@ internal class FunctionEngine(
     root: JSONObject,
     private val registry: EngineRegistry,
     private val scope: String = "role",
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val variableStore: RuntimeVariableStore = RuntimeVariableStore()
 ) {
     private data class Definition(val id: String, val conditions: JSONObject,
                                   val actions: List<JSONObject>, val probability: Any?, val trigger: String)
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
-    private data class ObjectRef(val source: String, val identity: Any)
-    private val userValues = linkedMapOf<String, Any?>()
-    private val variableTypes = linkedMapOf<String, String>()
+    private val userValues get() = variableStore.values
+    private val variableTypes get() = variableStore.types
+    private val registeredVariables = mutableSetOf<String>()
     private fun stored(value: Any?): Any? {
         val objectValue = value as? Map<*, *> ?: return value
         val identity = objectValue["object"] ?: return null
         val source = objectValue["source"] as? String ?: "food"
-        return ObjectRef(source, identity)
+        return RuntimeVariableStore.ObjectRef(source, identity)
     }
     private fun assign(name: String, value: Any?) {
         if (name !in variableTypes) return
         val candidate = stored(value)
         val valid = candidate == null || when (variableTypes[name]) {
-            "object" -> candidate is ObjectRef
+            "object" -> candidate is RuntimeVariableStore.ObjectRef
             "number" -> candidate is Number
             "boolean" -> candidate is Boolean
             "string" -> candidate is String
@@ -37,7 +38,7 @@ internal class FunctionEngine(
         if (valid) userValues[name] = candidate
     }
     private fun resolve(value: Any?): Any? =
-        if (value is ObjectRef) registry.queries[value.source]?.read()?.firstOrNull { it["object"] === value.identity }
+        if (value is RuntimeVariableStore.ObjectRef) (registry.queries[value.source] ?: variableStore.queries[value.source])?.read()?.firstOrNull { it["object"] === value.identity }
         else value
     private val pending = java.util.ArrayDeque<Pair<String, Map<String, Any?>>>()
     private var dispatching = false
@@ -49,7 +50,9 @@ internal class FunctionEngine(
         val previousActive = activeConditions.toMap()
         definitions.clear(); rules.clear(); activeConditions.clear()
         variableTypes.clear(); userValues.clear()
-        previousTypes.keys.forEach { registry.variables.remove("self.vars.$it") }
+        registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
+        registeredVariables.clear()
+        variableStore.queries.putAll(registry.queries)
         root.optJSONObject("variables")?.let { vars ->
             for (name in vars.keys()) {
                 val definition = vars.optJSONObject(name) ?: continue
@@ -58,6 +61,7 @@ internal class FunctionEngine(
                 variableTypes[name] = type
                 if (previousTypes[name] == type) userValues[name] = previousValues[name]
                 else assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
+                registeredVariables.add(name)
                 registry.userVariable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
             }
         }
@@ -155,4 +159,12 @@ internal class FunctionEngine(
             dispatching = false
         }
     }
+}
+
+/** Values belong to an object; dispatchers only bind their own capabilities. */
+internal class RuntimeVariableStore {
+    data class ObjectRef(val source: String, val identity: Any)
+    val values = linkedMapOf<String, Any?>()
+    val types = linkedMapOf<String, String>()
+    val queries = linkedMapOf<String, EngineRegistry.QuerySource>()
 }
