@@ -12,6 +12,15 @@ internal class EngineRegistry {
     data class Capability(val id: String, val name: String, val scopes: List<String>,
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
     object Catalog {
+        fun parameterLabel(id: String): String = when(id) {
+            "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
+            "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
+            "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
+            "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
+            "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长（ms）"
+            else -> id
+        }
+    
         val eventDefinitions = listOf(
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
