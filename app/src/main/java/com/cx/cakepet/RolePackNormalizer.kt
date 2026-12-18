@@ -138,7 +138,27 @@ internal object RolePackNormalizer {
             }
         }
         normalizePlaybackFields(root)
-        if (FunctionAvailability.isConfigured(root)) return issues
+        if (FunctionAvailability.isConfigured(root)) {
+            for (field in listOf("variables", "rules")) {
+                val old = root.opt(field)
+                if (old !is JSONObject) {
+                    issues += Issue(if (root.has(field)) "格式不支持" else "已补全", field,
+                        "已创建空配置对象", old?.toString())
+                    root.put(field, JSONObject())
+                }
+            }
+            if (root.optJSONArray("functionGroups") == null) {
+                val groups = linkedSetOf<String>()
+                val fs = root.getJSONObject("functions")
+                fs.keys().forEach { id ->
+                    EngineRegistry.strings(fs.optJSONObject(id)?.optJSONArray("groups")).forEach { groups.add(it) }
+                }
+                issues += Issue(if (root.has("functionGroups")) "格式不支持" else "已补全",
+                    "functionGroups", "已建立功能分组列表", root.opt("functionGroups")?.toString())
+                root.put("functionGroups", JSONArray().apply { groups.forEach { put(it) } })
+            }
+            return issues
+        }
         if (completeLegacySnapPool(root)) issues += Issue("已补全", "functions/snap/pool", "沿用原探头功能映射及碎碎念，未修改动画")
         val functions = root.getJSONObject("functions")
         // Normalize every declared function path, including ones missing from incoming JSON.
@@ -206,6 +226,7 @@ internal object RolePackNormalizer {
             }
             root.put(field, JSONArray().apply { ordered.forEach { put(it) } })
         }
+        if (FunctionAvailability.isConfigured(root)) groupOrder("functionGroups", root.optJSONObject("functions"))
         groupOrder("modeGroups", root.optJSONObject("modes"))
         groupOrder("thinkingGroups", root.optJSONObject("thinkings"))
 

@@ -12,6 +12,34 @@ internal class EngineRegistry {
     data class Capability(val id: String, val name: String, val scopes: List<String>,
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
     object Catalog {
+        /** Authoring diagnostics only; no runtime state or execution. */
+        fun inspectFunction(fn: JSONObject, variables: JSONObject?): List<String> {
+            val issues = mutableListOf<String>()
+            val scope = fn.optString("scope", "role")
+            val registry = EngineRegistry()
+            eventDefinitions.values.filter { scope in it.scopes }.forEach { registry.event(it.id) }
+            variableDefinitions.values.filter { scope in it.scopes }.forEach { registry.variable(it.id) { null } }
+            variables?.keys()?.forEach { id -> registry.userVariable("self.vars.$id", id) { null } }
+            if (scope == "role") registry.bindFoodQuery { emptyList() }
+            val condition = fn.optJSONObject("conditions")
+            if (condition == null || !ConditionEvaluator.valid(condition, registry)) issues.add("条件结构或引用不受支持")
+            val actions = fn.optJSONArray("actions")
+            if (actions == null || actions.length() == 0) issues.add("未配置行为")
+            EngineRegistry.items(actions).forEachIndexed { index, item ->
+                val action = item as? JSONObject
+                val def = action?.let { actionDefinitions[it.optString("type")] }
+                if (action == null || def == null || scope !in def.scopes) issues.add("行为 ${index + 1} 不适用于当前对象")
+                else {
+                    val absent = def.parameters.filter { it.required && (!action.has(it.id) || action.isNull(it.id)) }
+                    if (absent.isNotEmpty()) issues.add("${def.name}：缺少 " + absent.joinToString("、") { parameterLabel(it.id) })
+                    if (action.optString("type") in setOf("variable.set", "variable.clear") &&
+                        variables?.has(action.optString("variable").removePrefix("self.vars.")) != true)
+                        issues.add("${def.name}：变量不存在")
+                }
+            }
+            return issues
+        }
+
         fun parameterLabel(id: String): String = when(id) {
             "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"

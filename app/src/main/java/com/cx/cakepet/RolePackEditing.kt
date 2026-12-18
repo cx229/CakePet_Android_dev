@@ -66,12 +66,7 @@ object RolePackEditing {
         try {
             if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
             else check(dir(ctx, source.rootPath).copyRecursively(target))
-            val file = File(target, "modes.jsonc")
             val json = prepareEditable(target, id, displayName.trim())
-            json.put("name", displayName.trim())
-            File(target, "modes.jsonc").let { manifest ->
-                manifest.writeText(CompactJsoncWriter.write(json, manifest.readText()))
-            }
             // A copied template already has a name: the dialog input must win.
             json.put("name", displayName.trim())
             File(target, "modes.jsonc").let { manifest ->
@@ -107,6 +102,7 @@ object RolePackEditing {
             result.exceptionOrNull()?.message ?: "无法解析 JSONC" else null
         val json = parsed ?: JSONObject()
         val originVersion = parsed?.optString("version")?.takeIf { it.isNotBlank() }
+        json.put("version", RolePackageContract.VERSION)
         val issues = RolePackNormalizer.normalize(json).toMutableList()
         fun replaceWrong(field: String, expected: String, replacement: Any) {
             val old = json.opt(field)
@@ -199,9 +195,9 @@ object RolePackEditing {
                     val root = dir(ctx, role.rootPath)
                     val config = File(root, "modes.jsonc")
                     val original = config.takeIf { it.isFile }?.readText().orEmpty()
-                    val normalized = runCatching { parseJsonc(original) }.getOrNull() ?: JSONObject()
-                    RolePackNormalizer.normalize(normalized)
+                    val normalized = parseJsonc(original)
                     normalized.put("version", RolePackageContract.VERSION)
+                    RolePackNormalizer.normalize(normalized)
                     normalized.put("id", role.id)
                     if (normalized.optString("name").isBlank()) normalized.put("name", role.displayName)
                     if (normalized.optString("shortName").isBlank()) normalized.put("shortName", role.shortName.ifBlank { role.displayName })

@@ -37,7 +37,7 @@ internal object CompactJsoncWriter {
             val keys = obj.keys().asSequence().toList()
             val preferred = when {
                 path.isEmpty() -> listOf("version","id","name","shortName","authors",
-                    "decodeTarget","anchorRes","note","usage","functions","modeGroups","modes","thinkingGroups","thinkings","resourceOrder")
+                    "decodeTarget","anchorRes","note","usage","variables","functionGroups","functions","rules","modeGroups","modes","thinkingGroups","thinkings","resourceOrder")
                 path.size == 2 && path[0] == "modes" -> listOf("note","usage","loopMode",
                     "duration","finishCycle","nextMode","groups","thinking","frames")
                 else -> listOf("note","usage")
@@ -114,7 +114,7 @@ internal object CompactJsoncWriter {
                     val rawKeys = value.keys().asSequence().toList()
                     val keys = if (depth == 0) {
                         val preferred = listOf("version", "id", "name", "shortName", "authors",
-                            "decodeTarget", "anchorRes", "note", "usage", "functions", "modeGroups",
+                            "decodeTarget", "anchorRes", "note", "usage", "variables", "functionGroups", "functions", "rules", "modeGroups",
                             "modes", "thinkingGroups", "thinkings", "resourceOrder")
                         preferred.filter { it in rawKeys } + rawKeys.filter { it !in preferred }
                     } else rawKeys

@@ -5028,10 +5028,48 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }.joinToString(" · ")
     }
     private fun v2ParamLabel(id: String): String = EngineRegistry.Catalog.parameterLabel(id)
+    private fun v2InspectFunctions() {
+        editor("功能配置检查",readOnly=true) { form ->
+            val variables=root.optJSONObject("variables")
+            val functions=root.optJSONObject("functions")
+            var count=0
+            functions?.keys()?.forEach { id ->
+                val fn=functions.optJSONObject(id)
+                val issues=if(fn==null) listOf("功能结构不受支持") else EngineRegistry.Catalog.inspectFunction(fn,variables)
+                if(issues.isNotEmpty()) {
+                    count++
+                    val card=dialogSection()
+                    card.addView(detailSectionHeader(fn?.optString("name",id) ?: id,"查看") {
+                        if(fn!=null) v2FunctionEditor(id)
+                    })
+                    issues.forEach { card.addView(text(it,12f).apply { setTextColor(getColor(R.color.cp_danger)) }) }
+                    addDetailSection(form,card)
+                }
+            }
+            v2Entries(field="rules").forEach { (id,rule) ->
+                val refs=jsonStrings(rule.optJSONArray("exclude"))+jsonStrings(rule.optJSONArray("order"))+
+                    EngineRegistry.objects(rule.optJSONArray("selection")).flatMap { group ->
+                        EngineRegistry.items(group.optJSONArray("functions")).mapNotNull { if(it is JSONObject) it.optString("id") else it as? String }
+                    }
+                val missing=refs.distinct().filter { functions?.has(it)!=true }
+                if(missing.isNotEmpty()) {
+                    count++
+                    val card=dialogSection()
+                    card.addView(detailSectionHeader("规则 · "+v2ConditionLabel(rule.optJSONObject("conditions") ?: JSONObject()),"查看") { v2RuleEditor(id,null) })
+                    card.addView(text("引用了不存在的功能："+missing.joinToString("、"),12f))
+                    addDetailSection(form,card)
+                }
+            }
+            form.addView(text(if(count==0) "未发现配置结构或引用问题" else "共 $count 项配置需要检查",13f))
+            form.addView(text("仅检查配置结构及部分引用，不模拟角色运行，也不会阻止保存。",12f))
+            ({})
+        }
+    }
     private fun v2Functions() {
         val previousScroll=if(screen=="functions") scroll.scrollY else 0
         section("功能", "functions")
         actionPair("条件组合规则", { v2Rules() }, "变量", { v2Variables() })
+        action("检查功能配置") { v2InspectFunctions() }
         actionPair("新建功能", { v2FunctionEditor(null) }, "新建分组", {
             editor("新建分组", compact = true) { form ->
                 val name = entry(form, "分组名称", "")
