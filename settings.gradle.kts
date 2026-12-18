@@ -23,7 +23,7 @@ dependencyResolutionManagement {
         mavenCentral()
         maven { url = uri("https://maven.aliyun.com/repository/google") }
         maven { url = uri("https://maven.aliyun.com/repository/central")
-            content { excludeGroupByRegex("androidx(\\\\..*)?") }
+            content { excludeGroupByRegex("androidx([.].*)?") }
         }
         maven { url = uri("https://maven.aliyun.com/repository/public") }
     }
