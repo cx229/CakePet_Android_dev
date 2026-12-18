@@ -7,6 +7,106 @@ import org.json.JSONArray
  * Bindings refer to existing engine operations; display metadata can be read by the editor later.
  */
 internal class EngineRegistry {
+    data class Parameter(val id: String, val type: String, val required: Boolean = true,
+                         val choices: List<String> = emptyList(), val defaultValue: String? = null)
+    data class Capability(val id: String, val name: String, val scopes: List<String>,
+                          val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
+    object Catalog {
+        val eventDefinitions = listOf(
+            Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
+            Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
+            Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf()),
+            Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf()),
+            Capability("physics.rollEntered", "进入翻滚", listOf("role"), "physics", "", listOf()),
+            Capability("role.initialized", "初始化", listOf("role"), "role", "", listOf()),
+            Capability("role.reset", "复位", listOf("role"), "role", "", listOf()),
+            Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf()),
+            Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf()),
+            Capability("food.consumed", "食物消耗", listOf("role"), "food", "", listOf(Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
+            Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf(Parameter("wasLurePlaying", "boolean", true, listOf(), null))),
+            Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
+            Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "number", true, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
+            Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "number", true, listOf(), null))),
+            Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
+            Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
+            Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
+            Capability("food.dropHit", "手动投食命中", listOf("foodHit"), "food", "", listOf(Parameter("food", "object", true, listOf(), null))),
+            Capability("food.forageHit", "觅食命中", listOf("foodHit"), "food", "", listOf(Parameter("food", "object", true, listOf(), null))),
+            Capability("object.created", "对象创建", listOf("food"), "object", "", listOf()),
+            Capability("timer.foodExpire", "食物过期", listOf("food"), "timer", "", listOf()),
+            Capability("timer.foodSpawn", "食物刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
+            Capability("menu.feed", "菜单投食", listOf("roleLifecycle"), "menu", "", listOf()),
+            Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf()),
+            Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
+        ).associateBy { it.id }
+        val variableDefinitions = listOf(
+            Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
+            Capability("self.visible", "可见", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.autoForage", "自动觅食", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.vx", "横向速度", listOf("role"), "self", "number", listOf()),
+            Capability("self.viewWidth", "显示宽度", listOf("role"), "self", "number", listOf()),
+            Capability("self.foodLureActive", "吸引状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.forageTravelActive", "觅食状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.forageAvailable", "存在觅食目标", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.leapEnabled", "飞跃开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.leapProbability", "飞跃概率", listOf("role"), "self", "number", listOf()),
+            Capability("self.snapped", "吸附状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.dragging", "拖动状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.throwing", "抛掷状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.flying", "飞跃状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.moveEnabled", "移动开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.throwEnabled", "抛掷开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.throwCoeff", "抛掷系数", listOf("role"), "self", "number", listOf()),
+            Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.bounceVibrate", "反弹振动", listOf("role"), "self", "boolean", listOf()),
+            Capability("self", "自身", listOf("food"), "self", "object", listOf()),
+            Capability("self.foodCount", "食物数量", listOf("roleLifecycle"), "self", "number", listOf()),
+            Capability("self.foodSpawning", "刷新运行中", listOf("roleLifecycle"), "self", "boolean", listOf()),
+            Capability("self.config.feedingEnabled", "自动刷新", listOf("roleLifecycle"), "self", "boolean", listOf()),
+            Capability("self.config.feedingMaxCount", "数量上限", listOf("roleLifecycle"), "self", "number", listOf()),
+            Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
+            Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf())
+        ).associateBy { it.id }
+        val actionDefinitions = listOf(
+            Capability("physics.detach", "退出吸附", listOf("role"), "physics", "", listOf()),
+            Capability("physics.climbExit", "退出攀爬", listOf("role"), "physics", "", listOf()),
+            Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
+            Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
+            Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
+            Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "value", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
+            Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("facing.foodLure", "吸引朝向", listOf("role"), "facing", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("movement.forage", "觅食导航", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall"), null))),
+            Capability("food.lure.stop", "停止吸引", listOf("role"), "food", "", listOf(Parameter("resume", "boolean", false, listOf(), "false"))),
+            Capability("facing.food", "朝向食物", listOf("role"), "facing", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
+            Capability("animation.set", "更新动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
+            Capability("thinking.set", "更新碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("off", "cycle", "hold"), null), Parameter("pool", "thinkingPool", false, listOf(), null))),
+            Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
+            Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", true, listOf(), null))),
+            Capability("physics.roll", "翻滚", listOf("role"), "physics", "", listOf()),
+            Capability("animation.reselect", "重新选择动画", listOf("role"), "animation", "", listOf()),
+            Capability("velocity.set", "设置速度", listOf("role"), "velocity", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
+            Capability("physics.climb", "攀爬", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
+            Capability("facing.randomize", "随机朝向", listOf("role"), "facing", "", listOf()),
+            Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), null))),
+            Capability("vibration.bounce", "反弹振动", listOf("role"), "vibration", "", listOf(Parameter("speed", "number", true, listOf(), null))),
+            Capability("food.consume", "消耗食物", listOf("foodHit"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("object.remove", "移除对象", listOf("food"), "object", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("object.create", "创建食物", listOf("roleLifecycle"), "object", "", listOf(Parameter("objectType", "enum", true, listOf("food"), null))),
+            Capability("timer.foodSpawnReset", "重置刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
+            Capability("variable.set", "保存变量", listOf("role", "preview", "food", "foodHit", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
+            Capability("variable.clear", "清除变量", listOf("role", "preview", "food", "foodHit", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
+        ).associateBy { it.id }
+        val foodProperties = listOf(Parameter("object", "object"), Parameter("x", "number"),
+            Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"),
+            Parameter("held", "boolean"), Parameter("distance", "number"),
+            Parameter("routeDistance", "number"), Parameter("inActivityRange", "boolean"))
+        val foodSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>(
+            "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
+            "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
+        )
+    }
     data class Event(val name: String, val fields: Set<String>)
     data class Variable(val name: String, val read: () -> Any?)
     data class Action(val name: String, val required: Set<String>,
@@ -19,22 +119,30 @@ internal class EngineRegistry {
     fun query(id: String, read: () -> List<Map<String, Any?>>, selectors: Map<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>) {
         check(queries.put(id, QuerySource(read, selectors)) == null)
     }
-    fun event(id: String, name: String, vararg fields: String) {
-        check(events.put(id, Event(name, fields.toSet())) == null) { "Duplicate event: $id" }
+    fun event(id: String) {
+        val d = Catalog.eventDefinitions.getValue(id)
+        check(events.put(id, Event(d.name, d.parameters.map { it.id }.toSet())) == null)
     }
-    fun variable(id: String, name: String, read: () -> Any?) {
-        check(variables.put(id, Variable(name, read)) == null) { "Duplicate variable: $id" }
+    fun variable(id: String, read: () -> Any?) {
+        val d = Catalog.variableDefinitions.getValue(id)
+        check(variables.put(id, Variable(d.name, read)) == null)
     }
-    fun action(id: String, name: String, vararg required: String,
-               execute: (JSONObject, FunctionContext) -> Unit) {
-        check(actions.put(id, Action(name, required.toSet(), execute)) == null) { "Duplicate action: $id" }
+    fun userVariable(id: String, name: String, read: () -> Any?) {
+        check(variables.put(id, Variable(name, read)) == null)
+    }
+    fun action(id: String, execute: (JSONObject, FunctionContext) -> Unit) {
+        val d = Catalog.actionDefinitions.getValue(id)
+        check(actions.put(id, Action(d.name, d.parameters.filter { it.required }.map { it.id }.toSet(), execute)) == null)
+    }
+    fun bindFoodQuery(read: () -> List<Map<String, Any?>>) {
+        query("food", read, Catalog.foodSelectors)
     }
     fun supportsAction(a: JSONObject): Boolean {
         val entry = actions[a.optString("type")] ?: return false
         return entry.required.all { a.has(it) && !a.isNull(it) }
     }
     fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {
-        action("animation.set", "更新动画", "modes") { a, _ ->
+        action("animation.set") { a, _ ->
             play(strings(a.optJSONArray("modes")), a.optBoolean("interrupt", false), a.optBoolean("avoidCurrent", false))
         }
     }

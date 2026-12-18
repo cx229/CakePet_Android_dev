@@ -34,11 +34,11 @@ class PreviewPlayer(
     private var lastTick = 0L
     private val functionEngine: FunctionEngine? = mgr.functionConfig?.let { root ->
         val registry = EngineRegistry()
-        registry.event("preview.started", "预览开始")
-        registry.event("animation.selection", "动画选择")
-        registry.event("input.tap", "单击")
-        registry.variable("self.previewSource", "预览来源") { previewScene }
-        registry.variable("self.previewPatEnabled", "预览交互") { PersonalizationPrefs.previewPat(imageView.context) }
+        registry.event("preview.started")
+        registry.event("animation.selection")
+        registry.event("input.tap")
+        registry.variable("self.previewSource") { previewScene }
+        registry.variable("self.previewPatEnabled") { PersonalizationPrefs.previewPat(imageView.context) }
         registry.bindAnimation { modes, interrupt, avoid -> mgr.playConfiguredMode(modes, interrupt, avoid) }
         FunctionEngine(root, registry, "preview")
     }

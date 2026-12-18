@@ -51,13 +51,13 @@ internal class FunctionEngine(
                 if (type !in setOf("object", "number", "boolean", "string")) continue
                 variableTypes[name] = type
                 assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
-                registry.variable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
+                registry.userVariable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
             }
         }
-        registry.action("variable.set", "保存变量", "variable", "value") { a, c ->
+        registry.action("variable.set") { a, c ->
             assign(a.optString("variable").removePrefix("self.vars."), c.value(a.opt("value")))
         }
-        registry.action("variable.clear", "清除变量", "variable") { a, _ ->
+        registry.action("variable.clear") { a, _ ->
             assign(a.optString("variable").removePrefix("self.vars."), null)
         }
         root.optJSONObject("functions")?.let { fs ->

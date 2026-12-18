@@ -76,43 +76,40 @@ class PetView @JvmOverloads constructor(
         configuredInitialized = false
         configuredEngine = imageManager.functionConfig?.let { root ->
             val registry = EngineRegistry()
-            registry.event("input.doubleTap", "双击")
-            registry.event("input.dragStart", "拖动开始")
-            registry.action("physics.detach", "退出吸附") { _, _ -> detachForDrag() }
-            registry.action("physics.climbExit", "退出攀爬") { _, _ -> restoreBaseGravity() }
-            registry.action("physics.leapStop", "停止飞跃") { _, _ ->
+            registry.event("input.doubleTap")
+            registry.event("input.dragStart")
+            registry.action("physics.detach") { _, _ -> detachForDrag() }
+            registry.action("physics.climbExit") { _, _ -> restoreBaseGravity() }
+            registry.action("physics.leapStop") { _, _ ->
                 flying = false; pendingLeapMode = null
                 physics.inLeapFlight = false; physics.suppressBounce = false
                 imageManager.isFlying = false
             }
-            registry.action("movement.forageStop", "停止觅食") { _, _ -> clearConfiguredForage() }
-            registry.action("movement.drag", "拖动", "enabled") { a, _ ->
+            registry.action("movement.forageStop") { _, _ -> clearConfiguredForage() }
+            registry.action("movement.drag") { a, _ ->
                 physics.isDragging = a.optBoolean("enabled")
                 if (physics.isDragging) physics.isThrowing = false
             }
-            registry.event("state.scan", "状态检查")
-            registry.event("animation.selection", "动画选择")
-            registry.event("physics.rollEntered", "进入翻滚")
-            registry.event("role.initialized", "初始化")
-            registry.event("role.reset", "复位")
-            registry.event("state.resume", "状态恢复")
-            registry.event("config.movementChanged", "移动设置变化")
-            registry.event("food.consumed", "食物消耗", "relativeX", "relativeY", "foodOwner.config.feedGrowEnabled", "foodOwner.config.feedGrowFactor")
-            registry.variable("self.bounds.scaleMax", "大小上限") { configuredScaleMax?.invoke() }
-            registry.action("size.add", "增加大小", "value", "limit") { a, c ->
+            registry.event("state.scan")
+            registry.event("animation.selection")
+            registry.event("physics.rollEntered")
+            registry.event("role.initialized")
+            registry.event("role.reset")
+            registry.event("state.resume")
+            registry.event("config.movementChanged")
+            registry.event("food.consumed")
+            registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
+            registry.action("size.add") { a, c ->
                 val value = c.number(a.opt("value"))?.toFloat()
                 val limit = c.number(a.opt("limit"))?.toFloat()
                 if (value != null && limit != null) configuredGrowth?.invoke(value, limit)
             }
-            registry.event("food.lureLost", "吸引落空", "wasLurePlaying")
-            registry.event("food.forageRequested", "觅食请求")
-            registry.variable("self.visible", "可见") { configuredVisible }
-            registry.variable("self.config.autoForage", "自动觅食") { autoForage }
-            registry.query("food", { foodQueryObjects }, mapOf(
-                "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
-                "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
-            ))
-            registry.action("food.lure.start", "开始吸引", "target") { a, c ->
+            registry.event("food.lureLost")
+            registry.event("food.forageRequested")
+            registry.variable("self.visible") { configuredVisible }
+            registry.variable("self.config.autoForage") { autoForage }
+            registry.bindFoodQuery { foodQueryObjects }
+            registry.action("food.lure.start") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 if (target?.get("object") != null) {
                     configuredLureTarget = target["object"]
@@ -121,13 +118,13 @@ class PetView @JvmOverloads constructor(
                     pendingLeapMode = null
                 }
             }
-            registry.action("facing.foodLure", "吸引朝向", "target") { a, c ->
+            registry.action("facing.foodLure") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 val x = (target?.get("relativeX") as? Number)?.toFloat()
                 val y = (target?.get("relativeY") as? Number)?.toFloat()
                 if (x != null && y != null) faceFoodLure(x, y)
             }
-            registry.action("movement.forage", "觅食导航", "target") { a, c ->
+            registry.action("movement.forage") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
@@ -137,70 +134,68 @@ class PetView @JvmOverloads constructor(
                     imageManager.forageSelected = configuredForageTarget != null
                 }
             }
-            registry.variable("self.vx", "横向速度") { physics.vx }
-            registry.variable("self.viewWidth", "显示宽度") { width }
-            registry.variable("self.foodLureActive", "吸引状态") { configuredLureSnap != null }
-            registry.variable("self.forageTravelActive", "觅食状态") { forageActive && imageManager.forageSelected }
-            registry.variable("self.forageAvailable", "存在觅食目标") { forageActive }
-            registry.variable("self.config.leapEnabled", "飞跃开关") { leapEnabled }
-            registry.variable("self.config.leapProbability", "飞跃概率") { leapProbability }
-            registry.action("physics.leap", "飞跃", "target") { a, _ ->
+            registry.variable("self.vx") { physics.vx }
+            registry.variable("self.viewWidth") { width }
+            registry.variable("self.foodLureActive") { configuredLureSnap != null }
+            registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
+            registry.variable("self.forageAvailable") { forageActive }
+            registry.variable("self.config.leapEnabled") { leapEnabled }
+            registry.variable("self.config.leapProbability") { leapProbability }
+            registry.action("physics.leap") { a, _ ->
                 if (a.optString("target") == "randomOtherWall" && !flying && !physics.isDragging && !physics.isThrowing && !physics.isSnapped) startLeapFlight("")
             }
-            registry.action("food.lure.stop", "停止吸引") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
-            registry.action("facing.food", "朝向食物", "x", "y") { a, c ->
+            registry.action("food.lure.stop") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
+            registry.action("facing.food") { a, c ->
                 val x = c.number(a.opt("x"))?.toFloat()
                 val y = c.number(a.opt("y"))?.toFloat()
                 if (x != null && y != null) configuredFaceFood?.invoke(x, y)
             }
-            registry.event("input.dragEnd", "拖动结束", "canSnap", "snapSide", "vx", "vy")
-            registry.event("physics.throwEnded", "抛掷结束", "landingSide")
-            registry.event("physics.bounce", "边界反弹", "side", "speed")
-            registry.event("physics.snapEntered", "进入吸附")
-            registry.event("physics.leapLanded", "飞跃落地")
-            registry.variable("self.snapped", "吸附状态") { physics.isSnapped }
-            registry.variable("self.dragging", "拖动状态") { physics.isDragging }
-            registry.variable("self.throwing", "抛掷状态") { physics.isThrowing }
-            registry.variable("self.flying", "飞跃状态") { flying }
-            registry.variable("self.config.moveEnabled", "移动开关") { !useStaticPool }
-            registry.variable("self.config.throwEnabled", "抛掷开关") { physics.throwEnabled }
-            registry.variable("self.config.throwCoeff", "抛掷系数") { physics.throwCoeff }
-            registry.variable("self.config.wallClimb", "攀岩开关") { wallClimb }
-            registry.variable("self.config.bounceVibrate", "反弹振动") { bounceVibrateEnabled }
-            registry.action("animation.set", "更新动画", "modes") { a, _ ->
-                imageManager.playConfiguredMode(EngineRegistry.strings(a.optJSONArray("modes")), a.optBoolean("interrupt"), a.optBoolean("avoidCurrent"))
-            }
-            registry.action("thinking.set", "更新碎碎念") { a, _ ->
+            registry.event("input.dragEnd")
+            registry.event("physics.throwEnded")
+            registry.event("physics.bounce")
+            registry.event("physics.snapEntered")
+            registry.event("physics.leapLanded")
+            registry.variable("self.snapped") { physics.isSnapped }
+            registry.variable("self.dragging") { physics.isDragging }
+            registry.variable("self.throwing") { physics.isThrowing }
+            registry.variable("self.flying") { flying }
+            registry.variable("self.config.moveEnabled") { !useStaticPool }
+            registry.variable("self.config.throwEnabled") { physics.throwEnabled }
+            registry.variable("self.config.throwCoeff") { physics.throwCoeff }
+            registry.variable("self.config.wallClimb") { wallClimb }
+            registry.variable("self.config.bounceVibrate") { bounceVibrateEnabled }
+            registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
+            registry.action("thinking.set") { a, _ ->
                 imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
             }
-            registry.action("physics.attach", "吸附", "side") { a, c ->
+            registry.action("physics.attach") { a, c ->
                 c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(physics::snapTo)
             }
-            registry.action("physics.throw", "抛掷", "vx", "vy", "coefficient") { a, c ->
+            registry.action("physics.throw") { a, c ->
                 val vx = c.number(a.opt("vx"))
                 val vy = c.number(a.opt("vy"))
                 val coefficient = c.number(a.opt("coefficient"))
                 if (vx != null && vy != null && coefficient != null)
                     physics.throwWith((vx * coefficient).toFloat(), (vy * coefficient).toFloat())
             }
-            registry.action("physics.roll", "翻滚") { _, _ -> enterTiltRoll(force = true) }
-            registry.action("animation.reselect", "重新选择动画") { _, _ -> dispatchFunctionEvent("state.resume") }
-            registry.action("velocity.set", "设置速度", "x", "y") { a, c ->
+            registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
+            registry.action("animation.reselect") { _, _ -> dispatchFunctionEvent("state.resume") }
+            registry.action("velocity.set") { a, c ->
                 c.number(a.opt("x"))?.let { physics.vx = it.toFloat() }
                 c.number(a.opt("y"))?.let { physics.vy = it.toFloat() }
                 physics.isThrowing = false
             }
-            registry.action("physics.climb", "攀爬", "side") { a, c ->
+            registry.action("physics.climb") { a, c ->
                 c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(::setClimb)
             }
-            registry.action("facing.randomize", "随机朝向") { _, _ ->
+            registry.action("facing.randomize") { _, _ ->
                 if (physics.isSnapped) snapFlipX = kotlin.random.Random.nextBoolean()
                 else flipX = kotlin.random.Random.nextBoolean()
             }
-            registry.action("vibration.play", "振动") { _, _ -> vibrateOnce() }
-            registry.action("vibration.bounce", "反弹振动", "speed") { a, c ->
+            registry.action("vibration.play") { _, _ -> vibrateOnce() }
+            registry.action("vibration.bounce") { a, c ->
                 c.number(a.opt("speed"))?.let { vibrateBounce(it.toFloat()) }
             }
             FunctionEngine(root, registry)

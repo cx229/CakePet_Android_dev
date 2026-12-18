@@ -1536,9 +1536,9 @@ class PetService : Service() {
         val root = modeAssetsForRole(inst.roleId).currentPack.functionConfig ?: return true
         var consume = false
         val registry = EngineRegistry()
-        registry.event("food.dropHit", "手动投食命中", "food")
-        registry.event("food.forageHit", "觅食命中", "food")
-        registry.action("food.consume", "消耗食物", "target") { a, c ->
+        registry.event("food.dropHit")
+        registry.event("food.forageHit")
+        registry.action("food.consume") { a, c ->
             consume = c.value(a.opt("target")) === layer.iv
         }
         FunctionEngine(root, registry, "foodHit").dispatch(event, mapOf("food" to layer.iv))
@@ -1642,7 +1642,7 @@ class PetService : Service() {
         val root = manager.currentPack.functionConfig ?: return manager.modeOf("feed", "food")
         var mode: String? = null
         val registry = EngineRegistry()
-        registry.event("object.created", "对象创建")
+        registry.event("object.created")
         registry.bindAnimation { modes, _, _ -> mode = modes.filter { manager.createClip(it) != null }.randomOrNull() }
         FunctionEngine(root, registry, "food").dispatch("object.created")
         return mode
@@ -1652,9 +1652,9 @@ class PetService : Service() {
         val root = modeAssetsForRole(layer.roleId).currentPack.functionConfig
         if (root == null) { removeFish(layer); return }
         val registry = EngineRegistry()
-        registry.event("timer.foodExpire", "食物过期")
-        registry.variable("self", "自身") { layer.iv }
-        registry.action("object.remove", "移除对象", "target") { a, c ->
+        registry.event("timer.foodExpire")
+        registry.variable("self") { layer.iv }
+        registry.action("object.remove") { a, c ->
             if (c.value(a.opt("target")) === layer.iv) removeFish(layer)
         }
         FunctionEngine(root, registry, "food").dispatch("timer.foodExpire")
@@ -1852,16 +1852,16 @@ class PetService : Service() {
         val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig ?: return false
         val c = rt.config.getBlocking()
         val registry = EngineRegistry()
-        registry.event("timer.foodSpawn", "食物刷新计时")
-        registry.event("menu.feed", "菜单投食")
-        registry.variable("self.foodCount", "食物数量") { fishLayers.count { it.roleId == rt.roleId } }
-        registry.variable("self.foodSpawning", "刷新运行中") { rt.fishSpawning }
-        registry.variable("self.config.feedingEnabled", "自动刷新") { c.feedingEnabled }
-        registry.variable("self.config.feedingMaxCount", "数量上限") { c.feedingMaxCount }
-        registry.action("object.create", "创建食物", "objectType") { a, _ ->
+        registry.event("timer.foodSpawn")
+        registry.event("menu.feed")
+        registry.variable("self.foodCount") { fishLayers.count { it.roleId == rt.roleId } }
+        registry.variable("self.foodSpawning") { rt.fishSpawning }
+        registry.variable("self.config.feedingEnabled") { c.feedingEnabled }
+        registry.variable("self.config.feedingMaxCount") { c.feedingMaxCount }
+        registry.action("object.create") { a, _ ->
             if (a.optString("objectType") == "food") spawnFish(c, rt.roleId)
         }
-        registry.action("timer.foodSpawnReset", "重置刷新计时") { _, _ ->
+        registry.action("timer.foodSpawnReset") { _, _ ->
             rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
             scheduleFishSpawn(rt)
         }
