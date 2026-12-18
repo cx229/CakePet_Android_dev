@@ -1134,7 +1134,23 @@ class PetView @JvmOverloads constructor(
      * 运行时切换资源包（调试页“使用新资源”开关触发）。
      * 重建 ImageModeManager 内部状态并复位到静坐，再重读基准帧尺寸、同步当前帧。
      */
-    fun applySpritePack(pack: SpritePack) {
+    fun applySpritePack(pack: SpritePack, refresh: Boolean = false) {
+        if (imageManager.samePack(pack)) {
+            if (!refresh) return
+            imageManager.setPack(pack, true)
+            val root = imageManager.functionConfig
+            val engine = configuredEngine
+            if (root != null && engine != null) {
+                engine.reload(root)
+                if (imageManager.getMode().isEmpty()) dispatchFunctionEvent("animation.selection")
+                val (thinking, texts) = imageManager.currentThinkingConfig()
+                onThinkingModeEntered?.invoke(thinking, texts)
+                val (gw, gh) = imageManager.globalMaxSize()
+                baseFrameW = gw; baseFrameH = gh
+                syncCurrentBitmap()
+                return
+            }
+        }
         pendingLeapMode = null
         endFoodLure(resume = false)
         imageManager.setPack(pack)

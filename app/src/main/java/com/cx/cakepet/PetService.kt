@@ -4284,8 +4284,18 @@ class PetService : Service() {
             .filter { it.templateId == templateId && engines.containsKey(it.instanceId) }
             .map { it.instanceId }
         if (affected.isEmpty()) return
-        affected.forEach { teardownRole(it) }
-        affected.forEach { startRole(it) }
+        affected.forEach { id ->
+            val rt = engines[id] ?: return@forEach
+            val pack = resolveCurrentSpritePack(rt)
+            pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
+            pack.functionConfig?.let { root ->
+                rt.foodLifecycleEngine?.reload(root)
+                pets.filter { it.roleId == id }.forEach { foodHitEngines[it.view]?.reload(root) }
+                fishLayers.filter { it.roleId == id }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
+            }
+            reloadFishBitmap(id)
+        }
+        recalcBounds()
         reapplyZOrder()
     }
 

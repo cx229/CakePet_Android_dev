@@ -252,8 +252,17 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (functionConfig == null) selectInitialStandby()?.let { setMode(it) }
     }
 
-    fun setPack(pack: SpritePack) {
-        assets.setPack(pack)
+    fun samePack(pack: SpritePack): Boolean = assets.currentPack.id == pack.id && assets.currentPack.base == pack.base
+
+    fun setPack(pack: SpritePack, refresh: Boolean = false) {
+        val previousMode = getMode()
+        assets.setPack(pack, refresh)
+        if (refresh && functionConfig != null) {
+            clip = assets.createClip(previousMode)
+            modeChanged = true
+            frameMotionPending = true
+            if (clip != null) return
+        }
         independentThinking = null
         forced = false
         forcedReturn = null

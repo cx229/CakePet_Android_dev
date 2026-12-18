@@ -5143,8 +5143,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2RuleEditor(key: String?, initial: JSONObject?, onSaved: () -> Unit = {}) {
+        val inherited = initial?.let { scene -> RuleEngine.effective(v2Entries(field="rules").map { it.second }.filter { r -> r.optJSONObject("conditions")?.let { RuleEngine.sceneMatches(it,scene) } == true }) }
         val rule=key?.let { root.optJSONObject("rules")?.optJSONObject(it) }?.let { JSONObject(it.toString()) }
-            ?: JSONObject().put("conditions",initial ?: JSONObject().put("all",JSONArray()))
+            ?: (inherited?.singleOrNull()?.let { JSONObject(it.toString()) } ?: JSONObject()).put("conditions",initial ?: JSONObject().put("all",JSONArray()))
         editor("条件组合规则",compact=true) { form ->
             val label=text(rule.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f)
             form.addView(label)

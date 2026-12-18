@@ -42,14 +42,22 @@ internal class FunctionEngine(
     private val pending = java.util.ArrayDeque<Pair<String, Map<String, Any?>>>()
     private var dispatching = false
 
-    init {
+    fun reload(root: JSONObject) {
+        val previousTypes = variableTypes.toMap()
+        val previousValues = userValues.toMap()
+        val previousDefinitions = definitions.toMap()
+        val previousActive = activeConditions.toMap()
+        definitions.clear(); rules.clear(); activeConditions.clear()
+        variableTypes.clear(); userValues.clear()
+        previousTypes.keys.forEach { registry.variables.remove("self.vars.$it") }
         root.optJSONObject("variables")?.let { vars ->
             for (name in vars.keys()) {
                 val definition = vars.optJSONObject(name) ?: continue
                 val type = definition.optString("type")
                 if (type !in setOf("object", "number", "boolean", "string")) continue
                 variableTypes[name] = type
-                assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
+                if (previousTypes[name] == type) userValues[name] = previousValues[name]
+                else assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
                 registry.userVariable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
             }
         }
@@ -77,6 +85,7 @@ internal class FunctionEngine(
                     continue
                 }
                 definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("trigger")?.optString("mode").orEmpty())
+                if (previousDefinitions[id]?.conditions?.toString() == condition.toString()) activeConditions[id] = previousActive[id] == true
             }
         }
         root.optJSONObject("rules")?.let { rs ->
@@ -87,6 +96,8 @@ internal class FunctionEngine(
             }
         }
     }
+
+    init { reload(root) }
 
     fun dispatch(event: String, payload: Map<String, Any?> = emptyMap()) {
         require(event in registry.events) { "Unregistered event: $event" }
