@@ -150,8 +150,11 @@ internal class FunctionEngine(
                     trigger && random.nextDouble() < ((if (stateScan) stateLocal else local).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
-                for (function in RuleEngine.select(eligible, matched, random)) {
+                val selected = RuleEngine.select(eligible, matched, random)
+                val sharedWrites = linkedMapOf<String, Any?>()
+                for (function in selected) {
                     val context = contexts.getValue(function)
+                    sharedWrites.forEach { (key, value) -> context.updateValue(key, value) }
                     context.applyWrites { name, value ->
                         assign(name, value)
                         if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
@@ -161,6 +164,12 @@ internal class FunctionEngine(
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
                             registry.actions.getValue(action.getString("type")).execute(action, context)
+                            variableTypes.keys.forEach { name ->
+                                val key = "self.vars.$name"
+                                val value = resolve(userValues[name])
+                                sharedWrites[key] = value
+                                context.updateValue(key, value)
+                            }
                         }
                     }
                 }

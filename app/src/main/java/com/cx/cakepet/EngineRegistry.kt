@@ -15,6 +15,12 @@ internal class EngineRegistry {
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
     object Catalog {
         val presentationActions = setOf("animation.set", "thinking.set")
+        fun resource(action: JSONObject): String? = when (action.optString("type")) {
+            "animation.set" -> "animation"
+            "thinking.set" -> "thinking"
+            "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
+            else -> null
+        }
         /** Authoring diagnostics only; no runtime state or execution. */
         fun inspectFunction(fn: JSONObject, variables: JSONObject?): List<String> {
             val issues = mutableListOf<String>()
