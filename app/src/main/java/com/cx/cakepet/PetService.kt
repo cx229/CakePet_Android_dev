@@ -1603,6 +1603,8 @@ class PetService : Service() {
         scope.launch {
             rt.config.update { old ->
                 val next = when (operation) {
+                    "add" -> old.scale + value.coerceAtLeast(0f)
+                    "multiply" -> old.scale * value.coerceAtLeast(0f)
                     "subtract" -> old.scale - value.coerceAtLeast(0f)
                     "set" -> value
                     "reset" -> ConfigDefaults.SCALE
@@ -1617,7 +1619,10 @@ class PetService : Service() {
         val rt = engines[roleId] ?: return
         scope.launch {
             rt.config.update { old ->
-                val next = (old.scale + value.coerceAtLeast(0.01f)).coerceAtMost(limit)
+                val bounds = rt.bounds.getBlocking(SettingsPage.MAIN).sliders.firstOrNull { it.key == "scale" }
+                val low = bounds?.from ?: 0.1f
+                val high = (bounds?.to ?: ConfigDefaults.FEED_GROW_MAX_SCALE).coerceAtLeast(low)
+                val next = (old.scale + value.coerceAtLeast(0.01f)).coerceIn(low, high)
                 if (next > old.scale) old.copy(scale = next) else old
             }
         }

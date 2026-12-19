@@ -154,10 +154,11 @@ class PetView @JvmOverloads constructor(
                 when { flying -> flipX = !flipX; physics.isClimbing -> climbFlipX = !climbFlipX; physics.isSnapped -> snapFlipX = !snapFlipX; else -> flipX = !flipX }
             }
             registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
-            registry.action("size.add") { a, c ->
-                val value = c.number(a.opt("value"))?.toFloat()
-                val limit = c.number(a.opt("limit"))?.toFloat()
-                if (value != null && limit != null) configuredGrowth?.invoke(value, limit)
+            registry.action("size.add") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("add", it) } }
+            registry.action("size.multiply") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("multiply", it) } }
+            registry.action("facing.set") { a, _ ->
+                val left = when (a.optString("direction")) { "left" -> true; "right" -> false; else -> return@action }
+                when { flying -> flipX = left; physics.isClimbing -> climbFlipX = left; physics.isSnapped -> snapFlipX = left; else -> flipX = left }
             }
             registry.event("food.lureLost")
             registry.event("food.forageRequested")
@@ -249,18 +250,22 @@ class PetView @JvmOverloads constructor(
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
             registry.action("animation.reselect") { _, _ -> dispatchFunctionEvent("state.resume") }
             registry.action("velocity.set") { a, c ->
-                c.number(a.opt("x"))?.let { physics.vx = it.toFloat() }
-                c.number(a.opt("y"))?.let { physics.vy = it.toFloat() }
+                val x = c.number(a.opt("x"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
+                val y = c.number(a.opt("y"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
+                physics.vx = x; physics.vy = y
                 physics.isThrowing = false
             }
             registry.action("physics.climb") { a, c ->
                 c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(::setClimb)
             }
             registry.action("facing.randomize") { _, _ ->
-                if (physics.isSnapped) snapFlipX = kotlin.random.Random.nextBoolean()
-                else flipX = kotlin.random.Random.nextBoolean()
+                val left = kotlin.random.Random.nextBoolean()
+                when { flying -> flipX = left; physics.isClimbing -> climbFlipX = left; physics.isSnapped -> snapFlipX = left; else -> flipX = left }
             }
-            registry.action("vibration.play") { a, c -> vibrateOnce(c.number(a.opt("duration"))?.toLong()?.coerceIn(1L, 1000L) ?: 30L) }
+            registry.action("vibration.play") { a, c ->
+                val duration = if (a.has("duration")) c.number(a.opt("duration")) ?: return@action else 30.0
+                vibrateOnce(duration.toLong().coerceIn(1L, 1000L))
+            }
             registry.action("vibration.bounce") { a, c ->
                 c.number(a.opt("speed"))?.let { vibrateBounce(it.toFloat()) }
             }

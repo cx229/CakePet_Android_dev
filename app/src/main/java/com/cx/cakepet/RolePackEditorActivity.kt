@@ -535,7 +535,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun chainThumbnailBitmap(start: String, modes: JSONObject,
-                                     pack: RoleDescriptor? = null): android.graphics.Bitmap? {
+                                     pack: RoleDescriptor? = null, sampleSize: Int = px(36)): android.graphics.Bitmap? {
         val assetRoot = when {
             pack != null -> if (pack.source == RoleSource.ASSETS) pack.rootPath else null
             linkedReadOnly -> linkedPack.rootPath
@@ -543,17 +543,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val fileRoot = if (pack != null && pack.source == RoleSource.FILES)
             RolePackEditing.dir(this, pack.rootPath) else null
-        val key = "${pack?.id ?: id}:${assetRoot ?: fileRoot?.absolutePath.orEmpty()}:$start"
+        val key = "${pack?.id ?: id}:${assetRoot ?: fileRoot?.absolutePath.orEmpty()}:$start:$sampleSize"
         chainThumbs.get(key)?.let { return it }
         if (key in missingChainThumbs) return null
-        val bitmap = randomFunctionFrame(listOf(start), modes, assetRoot, 48, fileRoot)
+        val bitmap = randomFunctionFrame(listOf(start), modes, assetRoot, sampleSize, fileRoot)
         if (bitmap == null) missingChainThumbs.add(key) else chainThumbs.put(key, bitmap)
         return bitmap
     }
 
     private fun bindChainThumbnail(view: ImageView, start: String, modes: JSONObject,
                                    pack: RoleDescriptor? = null) {
-        val bitmap = chainThumbnailBitmap(start, modes, pack)
+        val target = view.layoutParams?.width?.takeIf { it > 0 } ?: px(36)
+        val bitmap = chainThumbnailBitmap(start, modes, pack, target)
         view.imageTintList = null
         if (bitmap != null) {
             view.setPadding(0, 0, 0, 0)
@@ -573,10 +574,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             isFocusable = false
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        bindChainThumbnail(image, start, modes, pack)
         row.addView(image, LinearLayout.LayoutParams(px(sizeDp), px(sizeDp)).apply {
             rightMargin = px(if (sizeDp <= 24) 4 else 6)
         })
+        bindChainThumbnail(image, start, modes, pack)
         return image
     }
 
@@ -4578,7 +4579,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2DisplayValue(value: Any?): String = when (value) {
         null, JSONObject.NULL -> "无"
         is Boolean -> if (value) "是" else "否"
-        is JSONObject -> v2DisplayValue(value.optString("expression", value.toString()))
+        is JSONObject -> when {
+            value.optBoolean("initial") -> "恢复初始值"
+            value.has("random") -> value.optJSONObject("random")?.let { range ->
+                (if (range.optBoolean("integer")) "随机整数" else "随机数") + " · " + v2DisplayValue(range.opt("min")) + "～" + v2DisplayValue(range.opt("max"))
+            } ?: "无效随机范围"
+            else -> v2DisplayValue(value.optString("expression", value.toString()))
+        }
         is String -> Regex("\\[([^\\]]+)\\]").replace(value) { v2ReferenceLabel(it.groupValues[1]) }
         else -> value.toString()
     }
@@ -4850,7 +4857,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             for ((key, fn) in members) {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
                 val card = functionItem(panel, fn.optString("name", key),
-                    summary, 1, description = v2FunctionSummary(fn)) { v2FunctionEditor(key) }
+                    "条件：" + summary.ifBlank { "未配置" }, 1, description = "行为：" + v2FunctionSummary(fn)) { v2FunctionEditor(key) }
                 (card.getChildAt(0) as? LinearLayout)?.let { labels ->
                     for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END }
                 }
@@ -5141,7 +5148,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 form.removeAllViews()
                 groups.filterValues { it.isNotEmpty() }.forEach { (group, items) ->
                     if (group in direct) {
-                        items.forEach { (name, node) -> form.addView(item(name, node)) }
+                        val section = dialogSection()
+                        section.addView(text(group, 14f))
+                        items.forEach { (name, node) -> section.addView(item(name, node)) }
+                        addDetailSection(form, section)
                     } else {
                         val section = dialogSection()
                         section.addView(detailSectionHeader(group, if (group in opened) "收起" else "${items.size} 项") {
@@ -5243,12 +5253,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes }
+        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && it.id !in setOf("variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = when (c.id) {
-                "animation.set" -> "设置动画"
-                "thinking.set" -> "设置碎碎念"
+                "animation.set", "thinking.set" -> "角色表现"
                 "movement.forage", "movement.forageStop", "facing.food" -> "食物与交互"
                 else -> when (c.category) {
                     "physics", "movement", "velocity" -> "移动与物理"
@@ -5261,8 +5270,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
         }
-        val ordered = v2OrderedGroups(groups, listOf("设置动画", "设置碎碎念", "自定义变量", "角色属性", "移动与物理", "食物与交互", "振动与反馈", "其他行为"))
-        v2GroupedPicker("添加行为", ordered, setOf("设置动画", "设置碎碎念")) { node, finish ->
+        if (scope == "role") groups["角色属性"] = mutableListOf("修改大小" to JSONObject().put("type", "size.modify"), "修改朝向" to JSONObject().put("type", "facing.modify"))
+        val ordered = v2OrderedGroups(groups, listOf("角色表现", "自定义变量", "角色属性", "移动与物理", "食物与交互", "振动与反馈", "其他行为"))
+        v2GroupedPicker("添加行为", ordered, setOf("角色表现")) { node, finish ->
             v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
         }
     }
@@ -5508,13 +5518,122 @@ open class RolePackEditorActivity : AppCompatActivity() {
         draw(); return card
     }
 
+    private fun v2EditRandomValue(previous: Any?, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
+        val old = (previous as? JSONObject)?.optJSONObject("random")
+        editor("随机数", compact = true) { form ->
+            fun bound(title: String, initial: Any?): () -> Any {
+                var reference = (initial as? String)?.takeIf { it.startsWith("[") && it.endsWith("]") }
+                val card = dialogSection()
+                val input = entry(card, title, (initial as? Number)?.toString() ?: if (title == "最小值") "0" else "1")
+                input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                val controls = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                card.addView(controls)
+                fun redraw() {
+                    controls.removeAllViews()
+                    formFieldOf(input).visibility = if (reference == null) View.VISIBLE else View.GONE
+                    controls.addView(detailSectionHeader(title + "来源", reference?.let(::v2DisplayValue) ?: "固定值") {
+                        v2ChooseValueSource(scope, locals, context, "number") { reference = it; redraw() }
+                    })
+                    if (reference != null) controls.addView(detailSectionHeader("改用固定值", "") { reference = null; redraw() })
+                }
+                redraw(); addDetailSection(form, card)
+                return { reference ?: (input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效的$title")) }
+            }
+            val min = bound("最小值", old?.opt("min"))
+            val max = bound("最大值", old?.opt("max"))
+            val integer = Switch(this).apply { text = "仅整数"; isChecked = old?.optBoolean("integer") ?: false }
+            form.addView(integer)
+            form.addView(text("每次执行行为时重新取值。若变量范围无效，则不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            ({
+                val low = min(); val high = max()
+                if (low is Number && high is Number) {
+                    require(low.toDouble() <= high.toDouble()) { "最小值不能大于最大值" }
+                    if (integer.isChecked) require(kotlin.math.ceil(low.toDouble()) <= kotlin.math.floor(high.toDouble()) && low.toDouble() >= -9007199254740991.0 && high.toDouble() <= 9007199254740991.0) { "范围内没有有效整数" }
+                }
+                done(JSONObject().put("random", JSONObject().put("min", low).put("max", high).put("integer", integer.isChecked)))
+            })
+        }
+    }
+    private fun v2NumericSource(form: LinearLayout, label: String, previous: Any?, scope: String, locals: List<String>, context: JSONObject?): () -> Any {
+        var value = previous ?: 1.0
+        val card = dialogSection()
+        var read: () -> Any = { value }
+        fun draw() {
+            card.removeAllViews()
+            val isFixed = value is Number
+            if (isFixed) {
+                val input = entry(card, label, value.toString())
+                input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                read = { input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值") }
+            } else {
+                card.addView(text("$label：${v2DisplayValue(value)}", 14f))
+                read = { value }
+            }
+            card.addView(detailSectionHeader("使用变量的值", "") { v2ChooseValueSource(scope, locals, context, "number") { value = it; draw() } })
+            card.addView(detailSectionHeader("随机数", "") { v2EditRandomValue(value, scope, locals, context) { value = it; draw() } })
+            if (!isFixed) card.addView(detailSectionHeader("改用固定值", "") { value = 1.0; draw() })
+        }
+        draw(); addDetailSection(form, card)
+        return { read() }
+    }
+    private fun v2EditSizeAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
+        val action = JSONObject(original.toString())
+        editor("修改大小", compact = true) { form ->
+            val ids = listOf("size.set", "size.add", "size.subtract", "size.multiply", "size.reset")
+            val mode = v2Select(form, "修改方式", ids, listOf("设置大小", "增加固定数值", "减少固定数值", "按倍率缩放", "恢复默认大小"), action.optString("type").takeIf { it in ids } ?: "size.set")
+            form.addView(text("设置大小是相对原始尺寸的倍率；按倍率缩放是乘以当前大小。实际结果受角色大小设置约束。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            val numbers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            form.addView(numbers)
+            val value = v2NumericSource(numbers, "数值", action.opt("value"), scope, locals, context)
+            val spinner = ((form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner)
+            fun refresh() { numbers.visibility = if (mode() == "size.reset") View.GONE else View.VISIBLE }
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refresh() }
+            }
+            refresh()
+            addDetailSection(form, v2ActionGuardCard(action, scope))
+            ({
+                action.put("type", mode()); action.remove("limit")
+                if (mode() == "size.reset") action.remove("value")
+                else {
+                    val n = value()
+                    if (n is Number) require(n.toDouble() >= 0.0) { "大小数值不能为负数" }
+                    action.put("value", n)
+                }
+                done(action)
+            })
+        }
+    }
+    private fun v2EditFacingAction(original: JSONObject, scope: String, done: (JSONObject) -> Unit) {
+        val action = JSONObject(original.toString())
+        editor("修改朝向", compact = true) { form ->
+            val ids = listOf("left", "right", "reverse", "random")
+            val old = when (action.optString("type")) {
+                "facing.reverse" -> "reverse"; "facing.randomize" -> "random"; else -> action.optString("direction", "left")
+            }
+            val mode = v2Select(form, "修改方式", ids, listOf("朝左", "朝右", "反转朝向", "随机朝向"), old)
+            addDetailSection(form, v2ActionGuardCard(action, scope))
+            ({
+                action.remove("direction")
+                when (mode()) {
+                    "reverse" -> action.put("type", "facing.reverse")
+                    "random" -> action.put("type", "facing.randomize")
+                    else -> action.put("type", "facing.set").put("direction", mode())
+                }
+                done(action)
+            })
+        }
+    }
+
     private fun v2EditVariableAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
         val action = JSONObject(original.toString())
         val clearing = action.optString("type") == "variable.clear"
+        action.put("type", "variable.set")
         var id = action.optString("variable").removePrefix("self.vars.")
-        var value: Any? = action.opt("value")
+        var value: Any? = if (clearing) JSONObject().put("initial", true) else action.opt("value")
         var captureValue: () -> Unit = {}
-        editor(if (clearing) "清除变量" else "修改变量", compact = true) { form ->
+        editor("修改变量", compact = true) { form ->
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             form.addView(content)
             fun draw() {
@@ -5527,7 +5646,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         if (id != selected) { id = selected; value = null; draw() }
                     }
                 })
-                if (clearing || variable == null) return
+                if (variable == null) return
+                if ((value as? JSONObject)?.optBoolean("initial") == true) {
+                    content.addView(detailSectionHeader("设置为", "恢复初始值") { value = null; draw() })
+                    return
+                }
                 val ref = value is JSONObject || (value as? String)?.let { it.startsWith("[") && it.endsWith("]") } == true
                 if (ref || type == "object") {
                     content.addView(detailSectionHeader("设置为", if (value == null) "请选择对象" else v2DisplayValue(value)) {
@@ -5554,6 +5677,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         v2ChooseValueSource(scope, locals, context, type) { value = it; draw() }
                     })
                 }
+                content.addView(detailSectionHeader("恢复初始值", "") { value = JSONObject().put("initial", true); draw() })
+                if (type == "number") content.addView(detailSectionHeader("随机数", "") {
+                    v2EditRandomValue(value, scope, locals, context) { value = it; draw() }
+                })
                 if (type == "number") content.addView(detailSectionHeader("表达式", if (value is JSONObject) v2DisplayValue(value) else "可选") {
                     editor("数值表达式", compact = true) { box ->
                         val input = entry(box, "表达式", (value as? JSONObject)?.optString("expression").orEmpty(), helper = "支持变量乘以数值")
@@ -5570,11 +5697,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             addDetailSection(form, v2ActionGuardCard(action, scope))
             ({
                 require(root.optJSONObject("variables")?.optJSONObject(id) != null) { "请选择自定义变量" }
-                if (!clearing) {
-                    captureValue()
-                    require(value != null && value != JSONObject.NULL) { "请选择或填写设置值" }
-                    action.put("value", value)
-                }
+                captureValue()
+                require(value != null && value != JSONObject.NULL) { "请选择或填写设置值" }
+                action.put("value", value)
                 action.put("variable", id)
                 done(action)
             })
@@ -5582,6 +5707,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
+        if (original.optString("type").startsWith("size.")) {
+            v2EditSizeAction(original, scope, locals, context, done); return
+        }
+        if (original.optString("type") in setOf("facing.modify", "facing.set", "facing.reverse", "facing.randomize")) {
+            v2EditFacingAction(original, scope, done); return
+        }
         if (original.optString("type") in setOf("variable.set", "variable.clear")) {
             v2EditVariableAction(original, scope, locals, context, done)
             return
@@ -5692,6 +5823,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                         optionsDialog("边缘", listOf("下边", "左边", "右边", "上边")) { i ->
                                             draft = i; useSource = false; literal.setText(i.toString()); refreshSource()
                                         }
+                                    })
+                                    if (parameter.type == "number") box.addView(detailSectionHeader("随机数", "") {
+                                        v2EditRandomValue(draft, scope, locals, context) { draft = it; useSource = true; refreshSource() }
                                     })
                                     if (parameter.type in setOf("number", "value")) box.addView(detailSectionHeader("表达式", "可选") {
                                         editor("表达式", compact = true) { field ->

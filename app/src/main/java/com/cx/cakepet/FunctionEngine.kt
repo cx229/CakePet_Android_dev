@@ -19,6 +19,7 @@ internal class FunctionEngine(
     private val userValues get() = variableStore.values
     private val variableTypes get() = variableStore.types
     private val registeredVariables = mutableSetOf<String>()
+    private val variableDefaults = mutableMapOf<String, Any?>()
     private fun stored(value: Any?): Any? {
         val objectValue = value as? Map<*, *> ?: return value
         val identity = objectValue["object"] ?: return null
@@ -50,7 +51,7 @@ internal class FunctionEngine(
         val previousDefinitions = definitions.toMap()
         val previousActive = activeConditions.toMap()
         definitions.clear(); rules.clear(); activeConditions.clear()
-        variableTypes.clear(); userValues.clear()
+        variableTypes.clear(); userValues.clear(); variableDefaults.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()
         variableStore.queries.putAll(registry.queries)
@@ -60,6 +61,7 @@ internal class FunctionEngine(
                 val type = definition.optString("type")
                 if (type !in setOf("object", "number", "boolean", "string")) continue
                 variableTypes[name] = type
+                variableDefaults[name] = definition.opt("default").takeUnless { it == JSONObject.NULL }
                 if (previousTypes[name] == type) userValues[name] = previousValues[name]
                 else assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
                 registeredVariables.add(name)
@@ -97,7 +99,11 @@ internal class FunctionEngine(
         // Runtime bindings belong to the engine instance, not the reloadable pack.
         registry.action("variable.set") { a, c ->
             val name = a.optString("variable").removePrefix("self.vars.")
-            assign(name, c.value(a.opt("value")))
+            val raw = a.opt("value")
+            val initial = raw is JSONObject && raw.optBoolean("initial")
+            val value = if (initial) variableDefaults[name] else c.value(raw)
+            if (!initial && value == null) return@action
+            assign(name, value)
             if (name in variableTypes) c.updateValue("self.vars.$name", resolve(userValues[name]))
         }
         registry.action("variable.clear") { a, c ->

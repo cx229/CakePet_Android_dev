@@ -38,9 +38,9 @@ internal class EngineRegistry {
         fun resource(action: JSONObject): String? = when (action.optString("type")) {
             "animation.set" -> "animation"
             "thinking.set" -> "thinking"
-            "size.add", "size.subtract", "size.set", "size.reset" -> "system:size"
+            "size.add", "size.subtract", "size.set", "size.multiply", "size.reset" -> "system:size"
             "velocity.set" -> "system:velocity"
-            "facing.food", "facing.randomize", "facing.reverse" -> "system:facing"
+            "facing.food", "facing.randomize", "facing.reverse", "facing.set" -> "system:facing"
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
         }
@@ -138,7 +138,11 @@ internal class EngineRegistry {
             "size.set" -> "将角色大小调整为指定倍率，受大小阈值限制。"
             "size.reset" -> "恢复软件默认大小倍率，不是撤销上一次变化。"
             "facing.reverse" -> "反转角色当前朝向。"
-            "size.add" -> "在当前大小倍率上增加指定数值，受指定上限限制。"
+            "size.add" -> "在当前大小倍率上增加指定数值，受角色大小设置约束。"
+            "size.multiply" -> "将当前大小乘以指定倍率，结果受角色大小设置约束。"
+            "size.modify" -> "设置、增加、减少、按倍率缩放或恢复默认大小。实际大小受角色设置约束。"
+            "facing.modify" -> "设置角色朝左、朝右，或随机、反转当前朝向。"
+            "facing.set" -> "将角色朝向设置为指定方向。"
             "food.lure.start" -> "让角色进入指定食物的吸引状态，需要提供食物对象。"
             "movement.forage" -> "让角色向指定食物进行觅食移动，需要提供有效食物对象。"
             "physics.leap" -> "让角色向指定目标飞跃。"
@@ -264,7 +268,9 @@ internal class EngineRegistry {
             Capability("size.set", "设置角色大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
             Capability("size.reset", "恢复默认大小", listOf("role"), "size"),
             Capability("facing.reverse", "反转朝向", listOf("role"), "facing"),
-            Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "number", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
+            Capability("size.add", "增加大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.multiply", "按倍率缩放", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("facing.set", "设置朝向", listOf("role"), "facing", parameters = listOf(Parameter("direction", "enum", choices = listOf("left", "right")))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("movement.forage", "开始觅食", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall"), null))),
@@ -398,6 +404,26 @@ internal class FunctionContext(
             val key = raw.substring(1, raw.length - 1)
             val local = bound(key)
             return if (local.first) local.second else if (key.startsWith("event.")) payload[key.removePrefix("event.")] else registered(key).second
+        }
+        if (raw is JSONObject && raw.has("random")) {
+            val range = raw.optJSONObject("random") ?: return null
+            fun bound(key: String): Double? {
+                val operand = range.opt(key)
+                if (operand !is Number && !(operand is String && operand.startsWith("[") && operand.endsWith("]"))) return null
+                return number(operand)
+            }
+            val min = bound("min") ?: return null
+            val max = bound("max") ?: return null
+            if (min > max) return null
+            if (range.optBoolean("integer")) {
+                val low = kotlin.math.ceil(min)
+                val high = kotlin.math.floor(max)
+                if (low > high || low < -9007199254740991.0 || high > 9007199254740991.0) return null
+                return kotlin.random.Random.nextLong(low.toLong(), high.toLong() + 1)
+            }
+            if (min == max) return min
+            val t = kotlin.random.Random.nextDouble()
+            return (min * (1.0 - t) + max * t).takeIf { it.isFinite() }
         }
         // Only a bounded multiply of one existing numeric variable and a constant is
         // required by the current drag thresholds. Never evaluate arbitrary code.
