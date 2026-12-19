@@ -4857,7 +4857,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             drawConditions(); drawActions()
-            addDetailSection(form, conditions); addDetailSection(form, actions)
+            addDetailSection(form, conditions)
+            val continuationCard = dialogSection()
+            fun drawContinuation() {
+                continuationCard.removeAllViews()
+                continuationCard.addView(detailSectionHeader("持续动画条件", fn.optJSONObject("continuation")?.let(::v2ConditionLabel) ?: "未设置") {
+                    v2EditCondition(fn.optJSONObject("continuation") ?: JSONObject().put("all", JSONArray()), scope()) {
+                        fn.put("continuation", it); drawContinuation()
+                    }
+                })
+                if (fn.has("continuation")) continuationCard.addView(button("移除持续条件") { fn.remove("continuation"); drawContinuation() })
+            }
+            drawContinuation(); addDetailSection(form, continuationCard)
+            addDetailSection(form, actions)
             form.addView(button("查看关联条件组合规则") { v2Rules(fn.optJSONObject("conditions")) })
             ({
                 val title = name.text.toString().trim(); require(title.isNotBlank()) { "请输入功能名称" }
