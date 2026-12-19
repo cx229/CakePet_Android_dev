@@ -4949,16 +4949,22 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val previousText=if(previousValue is JSONObject && previousValue.has("expression")) previousValue.optString("expression") else a?.optString(2) ?: "true"
                         val rhs = entry(content,"比较值",previousText,helper="填写数值或文字，也可以从下方选择")
                         val booleanKeys = (defs.filter { it.type == "boolean" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "boolean" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "boolean" }.map { "[event.${it.id}]" }).toSet()
-                        val booleanValue = v2Select(content,"状态",listOf("true","false"),listOf("是","否"),previousText)
+                        val booleanValue = v2Select(content,"状态",listOf("true","false","reference"),listOf("是","否","与其他变量比较"),if(previousText.startsWith("[")) "reference" else previousText)
                         val booleanRow = content.getChildAt(content.childCount-1)
                         val rhsRow = content.getChildAt(content.childCount-2)
+                        val numericKeys = (defs.filter { it.type == "number" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "number" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "number" }.map { "[event.${it.id}]" }).toSet()
                         fun updateValueControl() {
                             val isBoolean = lhs() in booleanKeys
+                            rhs.inputType = if (lhs() in numericKeys && !rhs.text.toString().startsWith("[")) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_TEXT
                             booleanRow.visibility = if (isBoolean) View.VISIBLE else View.GONE
-                            rhsRow.visibility = if (isBoolean) View.GONE else View.VISIBLE
+                            rhsRow.visibility = if (isBoolean && booleanValue() != "reference") View.GONE else View.VISIBLE
                         }
                         updateValueControl()
                         val lhsSpinner = (content.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
+                        (booleanRow as LinearLayout).getChildAt(1).let { it as Spinner }.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                            override fun onNothingSelected(parent: AdapterView<*>?) {}
+                            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateValueControl() }
+                        }
                         lhsSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                             override fun onNothingSelected(parent: AdapterView<*>?) {}
                             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateValueControl() }
@@ -4969,7 +4975,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                         })
                         content.addView(button("选择变量") { optionsDialog("选择变量",allLabels.ifEmpty { allKeys }) { i -> rhs.setText(allKeys[i]) } })
-                        collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(op()).put(if(lhs() in booleanKeys && !(previousValue is String && previousValue.startsWith("["))) booleanValue()=="true" else if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
+                        collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(op()).put(if(lhs() in booleanKeys && booleanValue() != "reference") booleanValue()=="true" else if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
                     }
                     else -> {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()

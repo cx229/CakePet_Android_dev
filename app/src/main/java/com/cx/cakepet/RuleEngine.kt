@@ -31,9 +31,10 @@ internal object RuleEngine {
     }
     fun sameScene(a: JSONObject, b: JSONObject): Boolean = atoms(a) == atoms(b)
     fun effective(matched: List<JSONObject>): List<JSONObject> {
-        val keys = matched.map { atoms(it.getJSONObject("conditions")) }
         return matched.filterIndexed { i, _ ->
-            keys.indices.none { j -> j != i && keys[j].size > keys[i].size && keys[j].containsAll(keys[i]) }
+            matched.indices.none { j -> j != i &&
+                sceneMatches(matched[i].getJSONObject("conditions"), matched[j].getJSONObject("conditions")) &&
+                !sceneMatches(matched[j].getJSONObject("conditions"), matched[i].getJSONObject("conditions")) }
         }
     }
     fun select(eligible: List<String>, rules: List<JSONObject>, random: Random): List<String> {
