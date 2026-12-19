@@ -4754,7 +4754,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 "条件组合规则" -> v2Rules()
                 "变量管理" -> v2Variables()
                 "检查功能配置" -> v2InspectFunctions()
-                "功能说明" -> v2Help("功能", "条件决定功能何时触发，行为决定触发后做什么。多个功能同时满足时，由条件组合规则决定执行关系。")
+                "功能说明" -> v2Help("功能", "例如制作摸头反应：添加双击条件，再添加设置动画行为。若希望开心和生气两种反应随机出现，可创建两个功能，并在条件组合规则中设置随机选择。")
             }
         }
     }
@@ -4774,15 +4774,40 @@ open class RolePackEditorActivity : AppCompatActivity() {
             ({})
         }
     }
+    private fun v2HelpIcon(title: String, explanation: String): TextView = text("ⓘ", 14f).apply {
+        gravity = Gravity.CENTER
+        setTextColor(getColor(R.color.cp_note))
+        contentDescription = "$title 说明"
+        setOnClickListener { v2Help(title, explanation) }
+    }
+    private fun v2TitleWithHelp(title: String, explanation: String, size: Float): LinearLayout =
+        LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, size), LinearLayout.LayoutParams(-2, -2).apply { weight = 0f })
+            addView(v2HelpIcon(title, explanation), LinearLayout.LayoutParams(px(28), px(32)))
+        }
     private fun v2HelpRow(title: String, info: String, explanation: String, click: () -> Unit): LinearLayout {
         val row = detailSectionHeader(title, info, click)
-        row.addView(text("ⓘ", 15f).apply {
-            gravity = Gravity.CENTER
-            setTextColor(getColor(R.color.cp_note))
-            contentDescription = "$title 说明"
-            setOnClickListener { v2Help(title, explanation) }
-        }, 1, LinearLayout.LayoutParams(px(32), px(36)))
+        row.removeViewAt(0)
+        row.addView(v2TitleWithHelp(title, explanation, 15f), 0, LinearLayout.LayoutParams(0, -2, 1f))
         return row
+    }
+    private fun v2ConditionTree(node: JSONObject, edit: () -> Unit, menu: (() -> Unit)? = null, depth: Int = 0): LinearLayout {
+        val kind = listOf("all", "any", "not").firstOrNull { node.has(it) }
+        if (kind == null) return v2EditRow(v2ConditionLabel(node), edit = edit, menu = menu)
+        val children = if (kind == "not") listOfNotNull(node.optJSONObject("not")) else EngineRegistry.objects(node.optJSONArray(kind))
+        val box = dialogSection()
+        val title = when (kind) { "all" -> "同时满足"; "any" -> "任一满足"; else -> "不满足" }
+        val header = v2EditRow(title, edit = edit, menu = menu)
+        header.background = null
+        box.addView(header)
+        children.forEach { child ->
+            box.addView(v2ConditionTree(child, edit, depth = depth + 1), LinearLayout.LayoutParams(-1, -2).apply {
+                leftMargin = if (depth < 3) px(8) else 0
+                topMargin = px(5)
+            })
+        }
+        return box
     }
     private fun v2Functions() {
         val previousScroll=if(screen=="functions") scroll.scrollY else 0
@@ -4947,7 +4972,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
-                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "同一组合中的条件需要同时满足；不同组合满足任意一组即可。事件表示发生的事情，状态表示当前情况。") {
+                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "想让角色在吸附时被双击后播放特殊动画，可以在同一组合中添加「双击」和「吸附状态 = 是」。事件发生时，引擎会检查组合中的其他条件。若普通状态也需要不同反应，可以另建一个功能。") {
                     conditionsOpen = !conditionsOpen; drawConditions()
                 })
                 if (!conditionsOpen) {
@@ -4966,7 +4991,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     fun saveBranch(updated: JSONObject) = saveBranches(branches.mapIndexed { i, b -> if (i == index) updated else b })
                     val facts = if (branch.has("all")) EngineRegistry.objects(branch.optJSONArray("all")) else listOf(branch)
                     fun saveFacts(items: List<JSONObject>) = saveBranch(if (items.size == 1) items.first() else JSONObject().put("all", v2Array(items)))
-                    block.addView(v2EditRow(if (branches.size == 1) "同时满足" else "条件组合 ${index + 1} · 同时满足",
+                    val groupHeader = v2EditRow(if (branches.size == 1) "同时满足" else "条件组合 ${index + 1} · 同时满足",
                         "查看执行关系", { v2Rules(branch) }) {
                         optionsDialog("条件组合", listOf("编辑逻辑组合", "复制组合", "删除组合")) { option ->
                             when (option) {
@@ -4976,9 +5001,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                     else saveBranch(JSONObject().put("all", JSONArray()))
                             }
                         }
-                    })
+                    }
+                    groupHeader.background = null
+                    block.addView(groupHeader)
                     facts.forEachIndexed { i, fact ->
-                        val row = v2EditRow(v2ConditionLabel(fact), edit = {
+                        val row = v2ConditionTree(fact, edit = {
                             v2EditCondition(fact, scope()) { updated -> saveFacts(facts.mapIndexed { n, f -> if (n == i) updated else f }) }
                         }, menu = {
                             optionsDialog("条件", listOf("替换条件", "复制", "删除")) { option ->
@@ -4989,11 +5016,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 }
                             }
                         })
-                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6); leftMargin = px(12) })
                     }
                     block.addView(detailSectionHeader("＋ 添加条件", "") {
                         v2ChooseCondition(scope(), context = branch) { added -> saveFacts(facts + added) }
-                    })
+                    }, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12) })
                     addDetailSection(conditions, block)
                 }
                 conditions.addView(detailSectionHeader("＋ 添加其他条件组合", "") {
@@ -5002,11 +5029,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "功能触发后执行这里的行为。可以为单个行为增加额外执行条件；多个功能的执行关系在条件组合规则中设置。") {
-                    v2ChooseAction(scope(), fn.optJSONObject("conditions")) { chosen ->
-                        v2EditAction(chosen, scope(), v2QueryOutputs(fn.optJSONObject("conditions")), fn.optJSONObject("conditions")) { a ->
-                            fn.getJSONArray("actions").put(a); drawActions()
-                        }
+                actions.addView(v2HelpRow("行为", "添加", "想让角色被双击后既播放开心动画又说一句话，可以在同一个功能中添加设置动画和设置碎碎念。若只希望在特定情况下说话，可为碎碎念行为单独设置执行条件。") {
+                    v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
+                        fn.getJSONArray("actions").put(a); drawActions()
                     }
                 })
                 EngineRegistry.items(fn.optJSONArray("actions")).forEachIndexed { index, item ->
@@ -5099,33 +5124,62 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun v2GroupedPicker(title: String, groups: Map<String, List<Pair<String, JSONObject>>>, choose: (JSONObject) -> Unit) {
+    private fun v2GroupedPicker(title: String, groups: Map<String, List<Pair<String, JSONObject>>>,
+                                direct: Set<String> = emptySet(), choose: (JSONObject, () -> Unit) -> Unit) {
         lateinit var dialog: android.app.Dialog
         dialog = editor(title, readOnly = true) { form ->
-            var opened: String? = null
-            fun select(node: JSONObject) { dialog.dismiss(); choose(node) }
+            val opened = mutableSetOf<String>()
+            fun select(node: JSONObject) { choose(node) { dialog.dismiss() } }
+            fun item(name: String, node: JSONObject): LinearLayout {
+                val row = v2EditRow(name, edit = { select(node) })
+                val body = row.getChildAt(0) as LinearLayout
+                body.removeViewAt(0)
+                body.addView(v2TitleWithHelp(name, v2PickerHelp(node), 13f), 0)
+                return row
+            }
             fun redraw() {
                 form.removeAllViews()
                 groups.filterValues { it.isNotEmpty() }.forEach { (group, items) ->
-                    val section = dialogSection()
-                    if (group == "当前事件参数" || group == "食物属性" || group == "角色表现") {
-                        section.addView(text(group, 14f))
-                        items.forEach { (name, node) -> section.addView(v2EditRow(name, edit = { select(node) })) }
+                    if (group in direct) {
+                        items.forEach { (name, node) -> form.addView(item(name, node)) }
                     } else {
-                        section.addView(detailSectionHeader(group, if (opened == group) "收起" else "${items.size} 项") {
-                            if (items.size == 1) select(items.first().second)
-                            else { opened = if (opened == group) null else group; redraw() }
+                        val section = dialogSection()
+                        section.addView(detailSectionHeader(group, if (group in opened) "收起" else "${items.size} 项") {
+                            if (!opened.add(group)) opened.remove(group)
+                            redraw()
                         })
-                        if (opened != group && items.size > 1) section.addView(text(v2CompactList(items.map { it.first }, 2), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                        if (opened == group) items.forEach { (name, node) -> section.addView(v2EditRow(name, edit = { select(node) })) }
+                        if (group !in opened) section.addView(text(v2CompactList(items.map { it.first }, 3), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                        else items.forEach { (name, node) -> section.addView(item(name, node)) }
+                        addDetailSection(form, section)
                     }
-                    addDetailSection(form, section)
                 }
             }
             redraw()
             ({})
         }
     }
+    private fun v2PickerHelp(node: JSONObject): String {
+        val catalog = EngineRegistry.Catalog
+        if (node.has("event")) return catalog.help(node.optString("event"))
+        if (node.has("type")) return catalog.help(node.optString("type"))
+        if (node.has("all")) return "组合中的所有条件都满足时，组合才满足。"
+        if (node.has("any")) return "组合中至少有一个条件满足时，组合即满足。"
+        if (node.has("not")) return "对所包含条件的判断结果取反。"
+        if (node.has("query")) return "根据指定条件寻找食物，将找到的目标提供给后续条件或行为。查询本身不会让角色移动。"
+        if (node.optBoolean("newUserVariable") || node.optBoolean("new")) return "创建素材包中的变量定义。不同角色实例分别保存自己的值，可用于记录心情、次数或目标。"
+        val id = node.optJSONArray("compare")?.optString(0)?.removeSurrounding("[", "]") ?: node.optString("id")
+        if (id.startsWith("self.vars.")) {
+            val parts = id.removePrefix("self.vars.").split(".")
+            if (parts.size > 1) return catalog.help("property." + parts.drop(1).joinToString("."))
+            val variable = root.optJSONObject("variables")?.optJSONObject(parts.first())
+            return "读取当前角色的「${variable?.optString("name") ?: parts.first()}」变量值。初始值：${v2DisplayValue(variable?.opt("default"))}。"
+        }
+        if (id.startsWith("event.")) return catalog.help(id)
+        if (id in catalog.variableDefinitions) return catalog.help(id)
+        return catalog.help("property." + id.substringAfter("."))
+    }
+    private fun v2OrderedGroups(groups: Map<String, List<Pair<String, JSONObject>>>, order: List<String>): Map<String, List<Pair<String, JSONObject>>> =
+        (order + groups.keys.filter { it !in order }).distinct().mapNotNull { key -> groups[key]?.let { key to it } }.toMap(linkedMapOf())
 
     private fun v2ChooseCondition(scope: String, queryAlias: String? = null, context: JSONObject? = null, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
@@ -5177,12 +5231,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         add("逻辑组合", "同时满足", JSONObject().put("all", JSONArray()))
         add("逻辑组合", "任一满足", JSONObject().put("any", JSONArray()))
         add("逻辑组合", "不满足", JSONObject().put("not", JSONObject()))
-        val groups = choices
-        v2GroupedPicker("添加条件", groups) { node ->
+        val groups = v2OrderedGroups(choices, listOf("逻辑组合", "自定义变量", "交互事件", "角色状态", "角色设置", "角色属性", "移动与物理事件", "食物事件", "对象与查询", "食物属性", "对象属性", "其他引擎事件", "当前事件参数", "其他事件参数"))
+        v2GroupedPicker("添加条件", groups) { node, finish ->
+            val accept: (JSONObject) -> Unit = { done(it); finish() }
             if (node.optBoolean("newUserVariable")) v2CreateVariable { id ->
                 val variable = root.optJSONObject("variables")?.optJSONObject(id)
-                v2EditCondition(compare("self.vars.$id", variable?.optString("type") ?: "number"), scope, queryAlias, done)
-            } else if (node.has("event")) done(node) else v2EditCondition(node, scope, queryAlias, done)
+                v2EditCondition(compare("self.vars.$id", variable?.optString("type") ?: "number"), scope, queryAlias, accept)
+            } else if (node.has("event")) accept(node) else v2EditCondition(node, scope, queryAlias, accept)
         }
     }
 
@@ -5192,18 +5247,24 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = when (c.id) {
-                "animation.set", "thinking.set" -> "角色表现"
+                "animation.set" -> "设置动画"
+                "thinking.set" -> "设置碎碎念"
+                "movement.forage", "movement.forageStop", "facing.food" -> "食物与交互"
                 else -> when (c.category) {
                     "physics", "movement", "velocity" -> "移动与物理"
                     "food" -> "食物与交互"
-                    "size", "facing", "vibration" -> "角色属性与反馈"
+                    "size", "facing" -> "角色属性"
+                    "vibration" -> "振动与反馈"
                     "variable" -> "自定义变量"
                     else -> "其他行为"
                 }
             }
             groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
         }
-        v2GroupedPicker("添加行为", groups, done)
+        val ordered = v2OrderedGroups(groups, listOf("设置动画", "设置碎碎念", "自定义变量", "角色属性", "移动与物理", "食物与交互", "振动与反馈", "其他行为"))
+        v2GroupedPicker("添加行为", ordered, setOf("设置动画", "设置碎碎念")) { node, finish ->
+            v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
+        }
     }
 
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
@@ -5229,14 +5290,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         fun refresh() {
                             content.removeAllViews()
                             children.forEachIndexed { i, child ->
-                                content.addView(v2EditRow(v2ConditionLabel(child), edit = {
+                                content.addView(v2ConditionTree(child, edit = {
                                     v2EditCondition(child, scope, queryAlias) { children[i] = it; refresh() }
                                 }, menu = {
                                     optionsDialog("条件", listOf("替换条件", "删除")) { option ->
                                         if (option == 0) v2ChooseCondition(scope, queryAlias) { children[i] = it; refresh() }
                                         else { children.removeAt(i); refresh() }
                                     }
-                                }))
+                                }), LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12); topMargin = px(5) })
                             }
                             if (kind != "not" || children.isEmpty()) content.addView(button("添加条件") {
                                 v2ChooseCondition(scope, queryAlias) { children.add(it); refresh() }
@@ -5413,9 +5474,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val newType = when(expected) { "number", "boolean", "string", "object" -> expected; "edge" -> "number"; else -> null }
         groups.getOrPut("自定义变量") { mutableListOf() }.add("＋ 新建变量" to JSONObject().put("new", true))
-        v2GroupedPicker("使用变量的值", groups) { selected ->
-            if (selected.optBoolean("new")) v2CreateVariable(newType) { done("[self.vars.$it]") }
-            else done("[${selected.optString("id")}]")
+        v2GroupedPicker("使用变量的值", groups) { selected, finish ->
+            if (selected.optBoolean("new")) v2CreateVariable(newType) { done("[self.vars.$it]"); finish() }
+            else { done("[${selected.optString("id")}]"); finish() }
         }
     }
     private fun v2QueryOutputs(node: JSONObject?): List<String> {
@@ -5441,6 +5502,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             card.addView(detailSectionHeader("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
                 v2EditCondition(a.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray()), scope) { a.put("conditions", it); draw() }
             })
+            a.optJSONObject("conditions")?.let { condition -> card.addView(v2ConditionTree(condition, { v2EditCondition(condition, scope) { a.put("conditions", it); draw() } }), LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(8) }) }
             if (a.has("conditions")) card.addView(button("移除执行条件") { a.remove("conditions"); draw() })
         }
         draw(); return card
