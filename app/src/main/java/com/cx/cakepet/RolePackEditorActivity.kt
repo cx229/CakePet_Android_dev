@@ -4776,8 +4776,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val groupCard=dialogSection()
             fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(detailSectionHeader("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups() } }) }
             redrawGroups(); addDetailSection(form,groupCard)
-            val scope = v2Select(form, "适用对象", listOf("role","preview","food","roleLifecycle"),
-                listOf("桌面角色","首页预览","食物","角色计时与对象"), fn.optString("scope","role"))
+            val scope = v2Select(form, "适用对象", listOf("role","preview","food"),
+                listOf("桌面角色","首页预览","食物"), fn.optString("scope","role"))
             val probability = entry(form, "触发概率（%）", if (fn.opt("probability") is String) fn.optString("probability") else (fn.optDouble("probability",1.0)*100).toString())
             form.addView(button("选择概率变量") {
                 val options=EngineRegistry.Catalog.variableDefinitions.values.filter { scope() in it.scopes && it.type=="number" }.map { it.id to it.name }+

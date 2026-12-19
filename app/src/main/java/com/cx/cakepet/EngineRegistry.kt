@@ -92,9 +92,6 @@ internal class EngineRegistry {
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
             Capability("object.created", "对象创建", listOf("food"), "object", "", listOf()),
-            Capability("timer.foodExpire", "食物过期", listOf("food"), "timer", "", listOf()),
-            Capability("timer.foodSpawn", "食物刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
-            Capability("menu.feed", "菜单投食", listOf("roleLifecycle"), "menu", "", listOf()),
             Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
@@ -124,10 +121,6 @@ internal class EngineRegistry {
             Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf()),
             Capability("self.config.bounceVibrate", "反弹振动", listOf("role"), "self", "boolean", listOf()),
             Capability("self", "自身", listOf("food"), "self", "object", listOf()),
-            Capability("self.foodCount", "食物数量", listOf("roleLifecycle"), "self", "number", listOf()),
-            Capability("self.foodSpawning", "刷新运行中", listOf("roleLifecycle"), "self", "boolean", listOf()),
-            Capability("self.config.feedingEnabled", "自动刷新", listOf("roleLifecycle"), "self", "boolean", listOf()),
-            Capability("self.config.feedingMaxCount", "数量上限", listOf("roleLifecycle"), "self", "number", listOf()),
             Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
             Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf())
         ).associateBy { it.id }
@@ -155,11 +148,8 @@ internal class EngineRegistry {
             Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), "30"))),
             Capability("vibration.bounce", "反弹振动", listOf("role"), "vibration", "", listOf(Parameter("speed", "number", true, listOf(), null))),
             Capability("food.consume", "消耗食物", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
-            Capability("object.remove", "移除对象", listOf("food"), "object", "", listOf(Parameter("target", "object", true, listOf(), null))),
-            Capability("object.create", "创建食物", listOf("roleLifecycle"), "object", "", listOf(Parameter("objectType", "enum", true, listOf("food"), null))),
-            Capability("timer.foodSpawnReset", "重置刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
-            Capability("variable.set", "保存变量", listOf("role", "preview", "food", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
-            Capability("variable.clear", "清除变量", listOf("role", "preview", "food", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
+            Capability("variable.set", "保存变量", listOf("role", "preview", "food"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
+            Capability("variable.clear", "清除变量", listOf("role", "preview", "food"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
         ).associateBy { it.id }
         val foodProperties = listOf(Parameter("object", "object"), Parameter("x", "number"),
             Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"),

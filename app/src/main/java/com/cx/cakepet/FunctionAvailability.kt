@@ -68,9 +68,9 @@ internal object FunctionAvailability {
                 "standby" -> eq("self.idle",true) || event("role.initialized","role.reset","state.resume")
                 "touch" -> event("input.dragStart","input.dragEnd","physics.throwEnded","physics.rollEntered") || ref("self.dragging","self.throwing","self.config.throwEnabled") || action("physics.throw","physics.roll","movement.drag")
                 "snap" -> event("physics.snapEntered") || ref("self.snapped","self.snapIdle") || action("physics.attach","physics.detach")
-                "feed" -> event("food.consumed","food.lureLost","timer.foodSpawn","timer.foodExpire","menu.feed") || action("food.lure.start","food.consume","object.create","size.add")
+                "feed" -> event("food.consumed","food.lureLost") || action("food.lure.start","food.consume","size.add") || f.scope=="food"
                 "climb" -> action("physics.climb","physics.climbExit","physics.leap","movement.forage") || ref("self.config.wallClimb","self.config.leapEnabled","self.config.autoForage","self.config.forageEnabled")
-                "menu" -> f.scope=="preview" || event("menu.feed","menu.actionSelected")
+                "menu" -> f.scope=="preview" || event("menu.actionSelected")
                 "pat_head" -> event("input.doubleTap","input.tap")
                 else -> false
             }

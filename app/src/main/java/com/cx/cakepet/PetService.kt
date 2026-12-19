@@ -97,7 +97,6 @@ class PetService : Service() {
         var randomJob: Job? = null,
         var tiltStrength: Float = 3000f,  // 本角色「重力强度」，体感按角色独立量化
         // 投喂（支鱼）：完全按角色独立（各自刷出循环 / 频率 / 数量 / 倍率 / 透明度，互不干扰）
-        var foodLifecycleEngine: FunctionEngine? = null,
         var fishSpawning: Boolean = false,
         var fishSpawnRunnable: Runnable? = null,
         var lastFeedingEnabled: Boolean = ConfigDefaults.FEEDING_ENABLED,
@@ -1636,11 +1635,10 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
-    private fun configuredFoodEngine(roleId: String, iv: ImageView, onRemove: () -> Unit, onMode: (String) -> Unit): FunctionEngine? {
+    private fun configuredFoodEngine(roleId: String, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
         val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
         registry.event("object.created")
-        registry.event("timer.foodExpire")
         registry.variable("self") { iv }
         registry.bindAnimation { modes, _, _ ->
             val manager = modeAssetsForRole(roleId)
@@ -1649,37 +1647,26 @@ class PetService : Service() {
                 onMode(selected)
             }
         }
-        registry.action("object.remove") { a, c ->
-            if (c.value(a.opt("target")) === iv) onRemove()
-        }
         return FunctionEngine(root, registry, "food")
     }
 
     private fun expireFish(layer: FishLayer) {
         val current = fishLayers.firstOrNull { it.iv === layer.iv } ?: return
         current.expireRunnable = null
-        val engine = fishFunctionEngines[current.iv]
-        if (engine == null) { removeFish(current); return }
-        engine.dispatch("timer.foodExpire")
+        removeFish(current)
     }
 
     private fun spawnFish(c: PetConfigData, roleId: String) {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
         var initialMode: String? = null
-        var creationCancelled = false
-        val engine = configuredFoodEngine(roleId, iv, onRemove = {
-            creationCancelled = true
-            fishLayers.firstOrNull { it.iv === iv }?.let(::removeFish)
-        }) { selected ->
+        val engine = configuredFoodEngine(roleId, iv) { selected ->
             initialMode = selected
             fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
                 applyFoodMode(layer, selected)
             }
         }
         engine?.dispatch("object.created")
-        // Removal during creation must prevent the window from being attached.
-        if (creationCancelled) return
         val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
         val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
@@ -1869,28 +1856,6 @@ class PetService : Service() {
     }
 
     // 随机刷出循环：【每个角色独立】一个循环，周期在 [频率下限, 频率上限] 秒之间随机（参数取自该角色自身配置）。
-    private fun dispatchFoodLifecycle(rt: RoleRuntime, event: String): Boolean {
-        val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig ?: return false
-        val engine = rt.foodLifecycleEngine ?: run {
-        val registry = EngineRegistry()
-        registry.event("timer.foodSpawn")
-        registry.event("menu.feed")
-        registry.variable("self.foodCount") { fishLayers.count { it.roleId == rt.roleId } }
-        registry.variable("self.foodSpawning") { rt.fishSpawning }
-        registry.variable("self.config.feedingEnabled") { rt.config.getBlocking().feedingEnabled }
-        registry.variable("self.config.feedingMaxCount") { rt.config.getBlocking().feedingMaxCount }
-        registry.action("object.create") { a, _ ->
-            if (a.optString("objectType") == "food") spawnFish(rt.config.getBlocking(), rt.roleId)
-        }
-        registry.action("timer.foodSpawnReset") { _, _ ->
-            scheduleFishSpawn(rt)
-        }
-        FunctionEngine(root, registry, "roleLifecycle").also { rt.foodLifecycleEngine = it }
-        }
-        engine.dispatch(event)
-        return true
-    }
-
     private fun scheduleFishSpawn(rt: RoleRuntime) {
         rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
         rt.fishSpawnRunnable = null
@@ -1903,11 +1868,10 @@ class PetService : Service() {
             rt.fishSpawnRunnable = null
             if (!rt.fishSpawning) return@Runnable
             val cc = rt.config.getBlocking()
-            if (!dispatchFoodLifecycle(rt, "timer.foodSpawn") && cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
+            if (cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
                 spawnFish(cc, rt.roleId)
             }
-            // A configured reset may already have scheduled the next tick.
-            if (rt.fishSpawnRunnable == null) scheduleFishSpawn(rt)
+            scheduleFishSpawn(rt)
         }
         mainHandler.postDelayed(rt.fishSpawnRunnable!!, period * 1000L)
     }
@@ -1922,7 +1886,6 @@ class PetService : Service() {
     fun feedNow(roleId: String? = null) {
         val rt = roleId?.let { engines[it] } ?: return
         val c = rt.config.getBlocking()
-        if (dispatchFoodLifecycle(rt, "menu.feed")) return
         if (fishLayers.count { it.roleId == rt.roleId } < c.feedingMaxCount) {
             spawnFish(c, rt.roleId)
         }
@@ -4277,19 +4240,13 @@ class PetService : Service() {
 
     private fun reloadFoodEngines(rt: RoleRuntime, resetNamespace: Boolean = false) {
         if (resetNamespace) {
-            rt.foodLifecycleEngine = null
-
             fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
         }
         val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig
         if (root == null) {
-            rt.foodLifecycleEngine = null
-
             fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
             return
         }
-        rt.foodLifecycleEngine?.reload(root)
-
         fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
     }
 
