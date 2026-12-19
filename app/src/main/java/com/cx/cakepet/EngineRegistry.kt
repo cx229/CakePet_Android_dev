@@ -23,6 +23,7 @@ internal class EngineRegistry {
             if (scope == "role") registry.bindFoodQuery { emptyList() }
             val condition = fn.optJSONObject("conditions")
             if (condition == null || !ConditionEvaluator.valid(condition, registry)) issues.add("条件结构或引用不受支持")
+            if (fn.has("continuation") && fn.optJSONObject("continuation")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("持续动画条件不受支持")
             val actions = fn.optJSONArray("actions")
             if (actions == null || actions.length() == 0) issues.add("未配置行为")
             EngineRegistry.items(actions).forEachIndexed { index, item ->
@@ -30,6 +31,7 @@ internal class EngineRegistry {
                 val def = action?.let { actionDefinitions[it.optString("type")] }
                 if (action == null || def == null || scope !in def.scopes) issues.add("行为 ${index + 1} 不适用于当前对象")
                 else {
+                    if (action.has("conditions") && action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("${def.name}：执行条件不受支持")
                     val absent = def.parameters.filter { it.required && (!action.has(it.id) || action.isNull(it.id)) }
                     if (absent.isNotEmpty()) issues.add("${def.name}：缺少 " + absent.joinToString("、") { parameterLabel(it.id) })
                     if (action.optString("type") in setOf("variable.set", "variable.clear") &&
