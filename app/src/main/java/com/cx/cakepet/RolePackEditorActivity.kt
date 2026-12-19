@@ -5055,6 +5055,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
             }
+            val guardCard = dialogSection()
+            fun drawGuard() {
+                guardCard.removeAllViews()
+                guardCard.addView(detailSectionHeader("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
+                    v2EditCondition(a.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray()), scope) {
+                        a.put("conditions", it); drawGuard()
+                    }
+                })
+                if (a.has("conditions")) guardCard.addView(button("移除执行条件") { a.remove("conditions"); drawGuard() })
+            }
+            drawGuard(); addDetailSection(form, guardCard)
             ({ saves.forEach { it() }; require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
         }
     }

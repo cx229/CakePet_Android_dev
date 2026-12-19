@@ -2256,27 +2256,6 @@
               "==",
               true
             ]
-          },
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
           }
         ]
       },
@@ -2329,6 +2308,18 @@
               "min": 500,
               "max": 4000
             }
+          }
+        },
+        {
+          "type": "size.add",
+          "value": "[event.foodOwner.config.feedGrowFactor]",
+          "limit": "[self.bounds.scaleMax]",
+          "conditions": {
+            "compare": [
+              "[event.foodOwner.config.feedGrowEnabled]",
+              "==",
+              true
+            ]
           }
         }
       ]
@@ -2693,27 +2684,6 @@
               "==",
               false
             ]
-          },
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
           }
         ]
       },
@@ -2766,6 +2736,18 @@
               "min": 500,
               "max": 4000
             }
+          }
+        },
+        {
+          "type": "size.add",
+          "value": "[event.foodOwner.config.feedGrowFactor]",
+          "limit": "[self.bounds.scaleMax]",
+          "conditions": {
+            "compare": [
+              "[event.foodOwner.config.feedGrowEnabled]",
+              "==",
+              true
+            ]
           }
         }
       ]
@@ -3526,33 +3508,6 @@
         {
           "type": "physics.climb",
           "side": "[event.landingSide]"
-        }
-      ]
-    },
-    "f034": {
-      "name": "投食变大",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "food.consumed"
-          },
-          {
-            "compare": [
-              "[event.foodOwner.config.feedGrowEnabled]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "size.add",
-          "value": "[event.foodOwner.config.feedGrowFactor]",
-          "limit": "[self.bounds.scaleMax]"
         }
       ]
     },

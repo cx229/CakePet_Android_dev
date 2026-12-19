@@ -74,7 +74,8 @@ internal class FunctionEngine(
                 val actions = EngineRegistry.objects(arr)
                 if (!ConditionEvaluator.valid(condition, registry) ||
                     actions.size != arr.length() || actions.isEmpty() ||
-                    !actions.all(registry::supportsAction)) {
+                    !actions.all { action -> registry.supportsAction(action) &&
+                        (!action.has("conditions") || action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry) } == true) }) {
                     android.util.Log.w("FunctionEngine", "Unsupported function: $id")
                     continue
                 }
@@ -150,7 +151,10 @@ internal class FunctionEngine(
                         if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
                     }
                     for (action in definitions.getValue(function).actions) {
-                        registry.actions.getValue(action.getString("type")).execute(action, context)
+                        val guard = action.optJSONObject("conditions")
+                        if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
+                            registry.actions.getValue(action.getString("type")).execute(action, context)
+                        }
                     }
                 }
             }
