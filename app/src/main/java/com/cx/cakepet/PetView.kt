@@ -142,6 +142,9 @@ class PetView @JvmOverloads constructor(
                     configuredLureSnap = physics.isSnapped
                     imageManager.forageSelected = false
                     pendingLeapMode = null
+                    val x = (target["relativeX"] as? Number)?.toFloat()
+                    val y = (target["relativeY"] as? Number)?.toFloat()
+                    if (x != null && y != null) faceFoodLure(x, y)
                 }
             }
             registry.action("facing.foodLure") { a, c ->
@@ -162,7 +165,10 @@ class PetView @JvmOverloads constructor(
                 }
             }
             registry.variable("self.relativeVx") { if (width > 0) physics.vx.toDouble() / width else 0.0 }
-            registry.variable("self.idle") { !physics.isDragging && !physics.isThrowing && !flying && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
+            registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
+            registry.variable("self.interactionReady") { canTriggerInteraction() }
+            registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
+            registry.variable("self.config.forageEnabled") { wallClimb && autoForage && !useStaticPool }
             registry.variable("self.vx") { physics.vx }
             registry.variable("self.viewWidth") { width }
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
@@ -209,8 +215,10 @@ class PetView @JvmOverloads constructor(
                 val vx = c.number(a.opt("vx"))
                 val vy = c.number(a.opt("vy"))
                 val coefficient = c.number(a.opt("coefficient"))
-                if (vx != null && vy != null && coefficient != null)
+                if (vx != null && vy != null && coefficient != null) {
                     physics.throwWith((vx * coefficient).toFloat(), (vy * coefficient).toFloat())
+                    enterTiltRoll(force = true)
+                }
             }
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
             registry.action("animation.reselect") { _, _ -> dispatchFunctionEvent("state.resume") }
@@ -1639,8 +1647,12 @@ class PetView @JvmOverloads constructor(
     fun endFoodLure(resume: Boolean = true) {
         if (usesFunctionEngine) {
             val active = configuredLureSnap != null
+            val target = configuredLureTarget
             configuredLureSnap = null
             configuredLureTarget = null
+            if (target != null) runtimeVariables.values.entries.forEach { entry ->
+                if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
+            }
             if (active && resume) dispatchFunctionEvent("state.resume")
             return
         }

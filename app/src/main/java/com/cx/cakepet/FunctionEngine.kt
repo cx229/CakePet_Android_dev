@@ -146,7 +146,7 @@ internal class FunctionEngine(
                     val presentation = it.actions.all { action ->
                         registry.isPresentation(action.optString("type"))
                     }
-                    val trigger = if (stateScan) local.matchedEvent || state && !prior
+                    val trigger = if (stateScan) (condition && local.matchedEvent) || (state && !prior)
                         else condition && (local.matchedEvent || (refresh && state && (presentation || !prior)))
                     trigger && random.nextDouble() < (contexts.getValue(it.id).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }

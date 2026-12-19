@@ -1266,42 +1266,10 @@
         "吸附"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
-          }
+        "compare": [
+          "[self.snapIdle]",
+          "==",
+          true
         ]
       },
       "actions": [
@@ -1511,23 +1479,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           }
         ]
@@ -1615,23 +1569,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           }
         ]
@@ -1716,23 +1656,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -1770,10 +1696,6 @@
       "actions": [
         {
           "type": "food.lure.start",
-          "target": "[food]"
-        },
-        {
-          "type": "facing.foodLure",
           "target": "[food]"
         },
         {
@@ -1906,23 +1828,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -1935,14 +1843,6 @@
         ]
       },
       "actions": [
-        {
-          "type": "variable.clear",
-          "variable": "lureTarget"
-        },
-        {
-          "type": "food.lure.stop",
-          "resume": false
-        },
         {
           "type": "animation.set",
           "modes": [
@@ -2138,23 +2038,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -2165,31 +2051,11 @@
             ]
           },
           {
-            "not": {
-              "all": [
-                {
-                  "compare": [
-                    "[self.config.wallClimb]",
-                    "==",
-                    true
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.config.autoForage]",
-                    "==",
-                    true
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.config.moveEnabled]",
-                    "==",
-                    true
-                  ]
-                }
-              ]
-            }
+            "compare": [
+              "[self.config.forageEnabled]",
+              "==",
+              false
+            ]
           },
           {
             "query": {
@@ -2219,10 +2085,6 @@
       "actions": [
         {
           "type": "food.lure.start",
-          "target": "[food]"
-        },
-        {
-          "type": "facing.foodLure",
           "target": "[food]"
         },
         {
@@ -2355,23 +2217,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -2384,14 +2232,6 @@
         ]
       },
       "actions": [
-        {
-          "type": "variable.clear",
-          "variable": "lureTarget"
-        },
-        {
-          "type": "food.lure.stop",
-          "resume": false
-        },
         {
           "type": "animation.set",
           "modes": [
@@ -2584,44 +2424,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.idle]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -2862,23 +2667,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.interactionReady]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -2890,21 +2681,7 @@
           },
           {
             "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.wallClimb]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.autoForage]",
+              "[self.config.forageEnabled]",
               "==",
               true
             ]
@@ -3237,9 +3014,6 @@
           "vx": "[event.vx]",
           "vy": "[event.vy]",
           "coefficient": "[self.config.throwCoeff]"
-        },
-        {
-          "type": "physics.roll"
         }
       ]
     },

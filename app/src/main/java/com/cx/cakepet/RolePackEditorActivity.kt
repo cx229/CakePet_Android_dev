@@ -4549,6 +4549,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 ?: root.optJSONObject("variables")?.optJSONObject(raw.removePrefix("self.vars."))?.optString("name") ?: raw
             val value = when (val rawValue=a.opt(2)) { true -> "是"; false -> "否"; JSONObject.NULL -> "无"; is JSONObject -> rawValue.optString("expression",rawValue.toString()); else -> a.optString(2) }
             val op=when(a.optString(1)) { "=="->"等于"; "!="->"不等于"; ">"->"大于"; ">="->"大于等于"; "<"->"小于"; "<="->"小于等于"; else->a.optString(1) }
+            if (a.opt(2) is Boolean && a.optString(1) in listOf("==", "!=")) {
+                val positive = (a.optBoolean(2) == (a.optString(1) == "=="))
+                return if (positive) label else "非 $label"
+            }
             return "$label $op $value"
         }
         node.optJSONObject("query")?.let { return "寻找食物 · " + if (it.optString("select") == "nearest") "最近" else "沿墙最近" }
@@ -4945,17 +4949,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val lhs = v2Select(content,"变量",allKeys,allLabels.ifEmpty { allKeys },old)
                         val ops = listOf("==","!=",">",">=","<","<=")
                         val op = v2Select(content,"比较",ops,listOf("等于","不等于","大于","大于等于","小于","小于等于"),a?.optString(1) ?: "==")
+                        val opRow = content.getChildAt(content.childCount-1)
                         val previousValue=a?.opt(2)
                         val previousText=if(previousValue is JSONObject && previousValue.has("expression")) previousValue.optString("expression") else a?.optString(2) ?: "true"
                         val rhs = entry(content,"比较值",previousText,helper="填写数值或文字，也可以从下方选择")
                         val booleanKeys = (defs.filter { it.type == "boolean" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "boolean" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "boolean" }.map { "[event.${it.id}]" }).toSet()
-                        val booleanValue = v2Select(content,"状态",listOf("true","false","reference"),listOf("是","否","与其他变量比较"),if(previousText.startsWith("[")) "reference" else previousText)
+                        val booleanValue = v2Select(content,"状态",listOf("true","false","reference"),listOf("是","否","与其他变量比较"),if(previousText.startsWith("[") || (previousValue != null && previousValue !is Boolean)) "reference" else if(a?.optString(1)=="!=" && previousValue is Boolean) (!previousValue).toString() else previousText)
                         val booleanRow = content.getChildAt(content.childCount-1)
                         val rhsRow = content.getChildAt(content.childCount-2)
                         val numericKeys = (defs.filter { it.type == "number" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "number" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "number" }.map { "[event.${it.id}]" }).toSet()
                         fun updateValueControl() {
                             val isBoolean = lhs() in booleanKeys
                             rhs.inputType = if (lhs() in numericKeys && !rhs.text.toString().startsWith("[")) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_TEXT
+                            opRow.visibility = if (isBoolean && booleanValue() != "reference") View.GONE else View.VISIBLE
                             booleanRow.visibility = if (isBoolean) View.VISIBLE else View.GONE
                             rhsRow.visibility = if (isBoolean && booleanValue() != "reference") View.GONE else View.VISIBLE
                         }
@@ -4975,7 +4981,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                         })
                         content.addView(button("选择变量") { optionsDialog("选择变量",allLabels.ifEmpty { allKeys }) { i -> rhs.setText(allKeys[i]) } })
-                        collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(op()).put(if(lhs() in booleanKeys && booleanValue() != "reference") booleanValue()=="true" else if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
+                        collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(if(lhs() in booleanKeys && booleanValue() != "reference") "==" else op()).put(if(lhs() in booleanKeys && booleanValue() != "reference") booleanValue()=="true" else if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
                     }
                     else -> {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()
