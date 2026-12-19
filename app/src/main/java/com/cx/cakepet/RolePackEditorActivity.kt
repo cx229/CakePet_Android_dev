@@ -4547,11 +4547,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val raw = a.optString(0).removeSurrounding("[", "]")
             val label = EngineRegistry.Catalog.variableDefinitions[raw]?.name
                 ?: root.optJSONObject("variables")?.optJSONObject(raw.removePrefix("self.vars."))?.optString("name") ?: raw
-            val value = when (val rawValue=a.opt(2)) { true -> "是"; false -> "否"; JSONObject.NULL -> "无"; is JSONObject -> rawValue.optString("expression",rawValue.toString()); else -> a.optString(2) }
-            val op=when(a.optString(1)) { "=="->"等于"; "!="->"不等于"; ">"->"大于"; ">="->"大于等于"; "<"->"小于"; "<="->"小于等于"; else->a.optString(1) }
+            val value = when (val rawValue=a.opt(2)) { is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue); JSONObject.NULL -> "无"; is JSONObject -> rawValue.optString("expression",rawValue.toString()); else -> a.optString(2) }
+            val op=when(a.optString(1)) { "=="->"="; "!="->"≠"; ">="->"≥"; "<="->"≤"; else->a.optString(1) }
             if (a.opt(2) is Boolean && a.optString(1) in listOf("==", "!=")) {
                 val positive = (a.optBoolean(2) == (a.optString(1) == "=="))
-                return if (positive) label else "非 $label"
+                return "$label = ${EngineRegistry.Catalog.booleanValueLabel(raw, positive)}"
             }
             return "$label $op $value"
         }
@@ -4948,15 +4948,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val allLabels = labels + listOf(old).filter { it.isNotBlank() && it !in keys }
                         val lhs = v2Select(content,"变量",allKeys,allLabels.ifEmpty { allKeys },old)
                         val ops = listOf("==","!=",">",">=","<","<=")
-                        val op = v2Select(content,"比较",ops,listOf("等于","不等于","大于","大于等于","小于","小于等于"),a?.optString(1) ?: "==")
+                        val op = v2Select(content,"比较",ops,listOf("=","≠",">","≥","<","≤"),a?.optString(1) ?: "==")
                         val opRow = content.getChildAt(content.childCount-1)
                         val previousValue=a?.opt(2)
                         val previousText=if(previousValue is JSONObject && previousValue.has("expression")) previousValue.optString("expression") else a?.optString(2) ?: "true"
                         val rhs = entry(content,"比较值",previousText,helper="填写数值或文字，也可以从下方选择")
-                        val booleanKeys = (defs.filter { it.type == "boolean" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "boolean" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "boolean" }.map { "[event.${it.id}]" }).toSet()
-                        val booleanValue = v2Select(content,"状态",listOf("true","false","reference"),listOf("是","否","与其他变量比较"),if(previousText.startsWith("[") || (previousValue != null && previousValue !is Boolean)) "reference" else if(a?.optString(1)=="!=" && previousValue is Boolean) (!previousValue).toString() else previousText)
+                        val booleanKeys = (defs.filter { it.type == "boolean" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "boolean" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "boolean" }.map { "[event.${it.id}]" } + objectProperties.filter { property -> EngineRegistry.Catalog.foodProperties.any { it.id == property.third && it.type == "boolean" } }.map { "[self.vars.${it.first}.${it.third}]" } + properties.filter { it.type == "boolean" }.map { "[$queryAlias.${it.id}]" }).toSet()
+                        fun booleanLabels() = listOf(EngineRegistry.Catalog.booleanValueLabel(lhs(), true), EngineRegistry.Catalog.booleanValueLabel(lhs(), false), "与其他变量比较")
+                        val booleanValue = v2Select(content,"值",listOf("true","false","reference"),booleanLabels(),if(previousText.startsWith("[") || (previousValue != null && previousValue !is Boolean)) "reference" else if(a?.optString(1)=="!=" && previousValue is Boolean) (!previousValue).toString() else previousText)
                         val booleanRow = content.getChildAt(content.childCount-1)
                         val rhsRow = content.getChildAt(content.childCount-2)
+                        val booleanSpinner = (booleanRow as LinearLayout).getChildAt(1) as Spinner
+                        var displayedBooleanLabels = booleanLabels()
+                        val lhsSpinner = (content.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
                         val numericKeys = (defs.filter { it.type == "number" }.map { "[${it.id}]" } + custom.filter { it.second.optString("type") == "number" }.map { "[self.vars.${it.first}]" } + eventFields.filter { it.type == "number" }.map { "[event.${it.id}]" }).toSet()
                         fun updateValueControl() {
                             val isBoolean = lhs() in booleanKeys
@@ -4965,18 +4969,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             booleanRow.visibility = if (isBoolean) View.VISIBLE else View.GONE
                             rhsRow.visibility = if (isBoolean && booleanValue() != "reference") View.GONE else View.VISIBLE
                         }
+                        fun refreshBooleanLabels() {
+                            val labels = booleanLabels()
+                            if (labels != displayedBooleanLabels) {
+                                val selected = booleanSpinner.selectedItemPosition
+                                displayedBooleanLabels = labels
+                                SettingsSpinnerBinder.bind(booleanSpinner, labels, selected) { updateValueControl() }
+                            }
+                            updateValueControl()
+                        }
                         updateValueControl()
-                        val lhsSpinner = (content.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
-                        (booleanRow as LinearLayout).getChildAt(1).let { it as Spinner }.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                        booleanSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                             override fun onNothingSelected(parent: AdapterView<*>?) {}
                             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateValueControl() }
                         }
                         lhsSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                             override fun onNothingSelected(parent: AdapterView<*>?) {}
-                            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { updateValueControl() }
+                            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refreshBooleanLabels() }
                         }
                         content.addView(button("选择常用值") {
-                            optionsDialog("比较值", listOf("是", "否", "无")) { i ->
+                            optionsDialog("比较值", booleanLabels().take(2) + "无") { i ->
                                 rhs.setText(listOf("true", "false", "null")[i])
                             }
                         })

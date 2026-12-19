@@ -13,8 +13,13 @@ internal class EngineRegistry {
                          val choices: List<String> = emptyList(), val defaultValue: String? = null)
     data class Capability(val id: String, val name: String, val scopes: List<String>,
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList(),
-                          val dispatchPolicy: String = "event")
+                          val dispatchPolicy: String = "event", val switchValue: Boolean = false)
     object Catalog {
+        fun booleanValueLabel(id: String, value: Boolean): String =
+            if (variableDefinitions[id.removeSurrounding("[", "]")]?.switchValue == true) {
+                if (value) "开" else "关"
+            } else if (value) "是" else "否"
+
         val presentationActions = setOf("animation.set", "thinking.set")
         val resourceLabels = linkedMapOf("animation" to "动画", "thinking" to "碎碎念",
             "system:size" to "角色大小", "system:velocity" to "移动速度", "system:facing" to "朝向")
@@ -98,7 +103,7 @@ internal class EngineRegistry {
         val variableDefinitions = listOf(
             Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
             Capability("self.visible", "可见", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.autoForage", "自动觅食", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.autoForage", "自动觅食", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.relativeVx", "横向速度（角色宽度/秒）", listOf("role"), "self", "number", listOf()),
             Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.interactionReady", "可交互状态", listOf("role"), "self", "boolean", listOf()),
@@ -109,20 +114,20 @@ internal class EngineRegistry {
             Capability("self.foodLureActive", "吸引状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.forageTravelActive", "觅食状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.forageAvailable", "存在觅食目标", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.leapEnabled", "飞跃开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.leapEnabled", "飞跃开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.config.leapProbability", "飞跃概率", listOf("role"), "self", "number", listOf()),
             Capability("self.snapped", "吸附状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.dragging", "拖动状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.throwing", "抛掷状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.flying", "飞跃状态", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.moveEnabled", "移动开关", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.throwEnabled", "抛掷开关", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.moveEnabled", "移动开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
+            Capability("self.config.throwEnabled", "抛掷开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.config.throwCoeff", "抛掷系数", listOf("role"), "self", "number", listOf()),
-            Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.bounceVibrate", "反弹振动", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
+            Capability("self.config.bounceVibrate", "反弹振动", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self", "自身", listOf("food"), "self", "object", listOf()),
             Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
-            Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf())
+            Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf(), switchValue = true)
         ).associateBy { it.id }
         val actionDefinitions = listOf(
             Capability("physics.detach", "退出吸附", listOf("role"), "physics", "", listOf()),
