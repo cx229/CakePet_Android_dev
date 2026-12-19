@@ -245,6 +245,14 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
     }
     private fun enterRandomText() {
         if (thinkingQueue.isNotEmpty()) effectiveThinking = thinkingQueue.removeFirst()
+        if (effectiveThinking.policy == "off") {
+            resetPhase(null, nextEmptyMs())
+            showingText = false
+            textView.text = ""
+            textView.visibility = android.view.View.INVISIBLE
+            if (thinkingQueue.isNotEmpty()) advanceWhenDue()
+            return
+        }
         val options = effectiveThinking.pool.filter { thinkingTexts[it]?.isNotBlank() == true }
         if (options.isEmpty()) {
             // Empty material pools are silent. Keep the rest timeline alive
