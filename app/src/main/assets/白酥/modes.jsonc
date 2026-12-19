@@ -2200,12 +2200,8 @@
       },
       "actions": [
         {
-          "type": "variable.clear",
-          "variable": "lureTarget"
-        },
-        {
-          "type": "food.lure.stop",
-          "resume": false
+          "type": "food.consume",
+          "target": "[event.food]"
         },
         {
           "type": "facing.food",
@@ -2653,12 +2649,8 @@
       },
       "actions": [
         {
-          "type": "variable.clear",
-          "variable": "lureTarget"
-        },
-        {
-          "type": "food.lure.stop",
-          "resume": false
+          "type": "food.consume",
+          "target": "[event.food]"
         },
         {
           "type": "facing.food",
@@ -3510,67 +3502,54 @@
         "投食"
       ],
       "conditions": {
-        "all": [
+        "any": [
           {
-            "any": [
+            "all": [
               {
-                "all": [
-                  {
-                    "event": "timer.foodSpawn"
-                  },
-                  {
-                    "compare": [
-                      "[self.config.feedingEnabled]",
-                      "==",
-                      true
-                    ]
-                  }
-                ]
+                "event": "timer.foodSpawn"
               },
               {
-                "event": "menu.feed"
+                "compare": [
+                  "[self.config.feedingEnabled]",
+                  "==",
+                  true
+                ]
               }
             ]
           },
           {
-            "compare": [
-              "[self.foodCount]",
-              "<",
-              "[self.config.feedingMaxCount]"
-            ]
+            "event": "menu.feed"
           }
         ]
       },
       "actions": [
         {
           "type": "object.create",
-          "objectType": "food"
-        }
-      ],
-      "scope": "roleLifecycle"
-    },
-    "f036": {
-      "name": "手动投食重置计时",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "menu.feed"
-          },
-          {
+          "objectType": "food",
+          "conditions": {
             "compare": [
-              "[self.foodSpawning]",
-              "==",
-              true
+              "[self.foodCount]",
+              "<",
+              "[self.config.feedingMaxCount]"
             ]
           }
-        ]
-      },
-      "actions": [
+        },
         {
-          "type": "timer.foodSpawnReset"
+          "type": "timer.foodSpawnReset",
+          "conditions": {
+            "all": [
+              {
+                "event": "menu.feed"
+              },
+              {
+                "compare": [
+                  "[self.foodSpawning]",
+                  "==",
+                  true
+                ]
+              }
+            ]
+          }
         }
       ],
       "scope": "roleLifecycle"
@@ -3590,29 +3569,6 @@
           "target": "[self]"
         }
       ]
-    },
-    "f038": {
-      "name": "食物命中消耗",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "any": [
-          {
-            "event": "food.dropHit"
-          },
-          {
-            "event": "food.forageHit"
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "food.consume",
-          "target": "[event.food]"
-        }
-      ],
-      "scope": "foodHit"
     },
     "f039": {
       "name": "边界反弹振动",

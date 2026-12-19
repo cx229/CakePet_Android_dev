@@ -151,8 +151,6 @@ class PetService : Service() {
     )
     private val fishLayers = mutableListOf<FishLayer>()
     private val fishFunctionEngines = mutableMapOf<ImageView, FunctionEngine>()
-    private val foodHitEngines = java.util.WeakHashMap<PetView, FunctionEngine>()
-    private var hitConsumed = false
     // Stable window identities, independent of FishLayer.copy() and of other fingers.
     private val heldFish = mutableSetOf<View>()
     private data class FoodLure(val fish: View, val snapped: Boolean)
@@ -323,11 +321,10 @@ class PetService : Service() {
                     if (fishDroppedOnPet(e.rawX, e.rawY)) {
                         val inst = findPetAt(e.rawX, e.rawY) ?: return@OnTouchListener true
                         // 先记录角色：食物属于谁（系数来源）、谁吃下（放大对象），removeFish 后 layer 仍可取字段
-                        if (!consumeFoodFromHit(inst, layer, "food.dropHit")) return@OnTouchListener true
                         val foodRoleId = layer.roleId
                         val eatRoleId = inst.roleId
                         val wasLured = foodLures.remove(inst.view) != null
-                        removeFish(layer)
+                        if (!inst.view.usesFunctionEngine) removeFish(layer)
                         // 投喂成功：用鱼首次进入宠物判定区（振动点）相对宠物中心的左右决定镜像；
                         // 未记录到进入点（理论不会，因投喂必经 MOVE 进入）则用松手点兜底。
                         val ix = layer.lp.x + layer.lp.width / 2f
@@ -336,7 +333,7 @@ class PetService : Service() {
                         val (relX, relY) = if (dlp != null) {
                             (ix - (dlp.x + dlp.width / 2f)) to (iy - (dlp.y + dlp.height / 2f))
                         } else (0f to 0f)
-                        triggerFeedAction(inst, relX, relY, wasLured, foodRoleId)
+                        triggerFeedAction(inst, relX, relY, wasLured, foodRoleId, layer)
                         // 谁吃谁变大；倍率/开关取决于【被吃食物】的角色（吃什么用什么倍率）
                         if (!inst.view.usesFunctionEngine) growPetOnFeed(eatRoleId, foodRoleId)
                     }
@@ -788,13 +785,12 @@ class PetService : Service() {
                         continue
                     }
                     v.setForage(true, x, y)
-                    if (findPetAt(x, y) == inst && target.iv !in heldFish &&
-                        consumeFoodFromHit(inst, target, "food.forageHit")) {
-                        removeFish(target)
+                    if (findPetAt(x, y) == inst && target.iv !in heldFish) {
+                        if (!v.usesFunctionEngine) removeFish(target)
                         val lp = inst.displayLp
                         triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
-                            y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId)
-                        v.clearConfiguredForage()
+                            y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId, food = target)
+                        if (!v.usesFunctionEngine) v.clearConfiguredForage()
                     }
                     continue
                 }
@@ -1217,7 +1213,7 @@ class PetService : Service() {
             try { inst.petMsg.destroy() } catch (_: Exception) {}
             foodLures.remove(inst.view)
             forageFoodByView.remove(inst.view)
-            foodHitEngines.remove(inst.view)
+
         pets.remove(inst)
         }
         // 少补：该角色末尾追加新实例，index 用真实 rolePets.size（createPetInstance 依 index 做水平错开）。
@@ -1545,32 +1541,13 @@ class PetService : Service() {
      * Rg 由 Fg 旋转得到，故脚朝左/右/上时自动按宠物自身左右适配。死区内沿用当前朝向。
      * 投食结束【不还原】镜像，下一动作沿用该朝向。
      */
-    private fun consumeFoodFromHit(inst: PetInstance, layer: FishLayer, event: String): Boolean {
-        val root = modeAssetsForRole(inst.roleId).currentPack.functionConfig ?: return true
-        val engine = foodHitEngines.getOrPut(inst.view) {
-            val registry = EngineRegistry()
-            registry.event("food.dropHit")
-            registry.event("food.forageHit")
-            registry.action("food.consume") { a, c ->
-                if (c.value(a.opt("target")) === c.payload["food"]) {
-                    hitConsumed = true
-                }
-            }
-            FunctionEngine(root, registry, "foodHit", variableStore = inst.view.runtimeVariables)
-        }
-        // A hit result is per dispatch, not persistent state.
-        hitConsumed = false
-        engine.dispatch(event, mapOf("food" to layer.iv))
-        return hitConsumed
-    }
-
-    private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false, foodRoleId: String? = null) {
+    private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false, foodRoleId: String? = null, food: FishLayer? = null) {
         if (inst == null) return
         val view = inst.view
         // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
         // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
         val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
-        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f)) return
+        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.iv, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")
@@ -4233,7 +4210,7 @@ class PetService : Service() {
             forageFoodByView.remove(inst.view)
             foodLures.remove(inst.view)
         }
-        removed.forEach { foodHitEngines.remove(it.view) }
+
         pets.removeAll(removed)
         engines.remove(roleId)
         imeShiftY.remove(roleId)
@@ -4299,18 +4276,18 @@ class PetService : Service() {
     private fun reloadFoodEngines(rt: RoleRuntime, resetNamespace: Boolean = false) {
         if (resetNamespace) {
             rt.foodLifecycleEngine = null
-            pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines.remove(it.view) }
+
             fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
         }
         val root = modeAssetsForRole(rt.roleId).currentPack.functionConfig
         if (root == null) {
             rt.foodLifecycleEngine = null
-            pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines.remove(it.view) }
+
             fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines.remove(it.iv) }
             return
         }
         rt.foodLifecycleEngine?.reload(root)
-        pets.filter { it.roleId == rt.roleId }.forEach { foodHitEngines[it.view]?.reload(root) }
+
         fishLayers.filter { it.roleId == rt.roleId }.forEach { fishFunctionEngines[it.iv]?.reload(root) }
     }
 
@@ -4437,7 +4414,7 @@ class PetService : Service() {
             try { windowManager.removeView(inst.view) } catch (_: Exception) {}
             try { inst.petMsg.destroy() } catch (_: Exception) {}
         }
-        foodHitEngines.clear()
+
         fishFunctionEngines.clear()
         pets.clear()
         foodLures.clear()

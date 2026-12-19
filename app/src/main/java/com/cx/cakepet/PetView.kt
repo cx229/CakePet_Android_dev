@@ -64,11 +64,9 @@ class PetView @JvmOverloads constructor(
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
     internal var configuredGrowth: ((Float, Float) -> Unit)? = null
     internal var configuredScaleMax: (() -> Float)? = null
-    internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float): Boolean {
+    internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
-        endFoodLure(false)
-        clearConfiguredForage()
-        dispatchFunctionEvent("food.consumed", mapOf("relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        dispatchFunctionEvent("food.consumed", mapOf("food" to food, "consume" to consume, "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
     private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
@@ -101,6 +99,15 @@ class PetView @JvmOverloads constructor(
             registry.event("state.resume")
             registry.event("config.movementChanged")
             registry.event("food.consumed")
+            registry.action("food.consume") { a, c ->
+                if (c.value(a.opt("target")) === c.payload["food"]) {
+                    (c.payload["consume"] as? Function0<*>)?.invoke()
+                    endFoodLure(false)
+                    clearConfiguredForage()
+                    runtimeVariables.values["lureTarget"] = null
+                    runtimeVariables.values["forageTarget"] = null
+                }
+            }
             registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
             registry.action("size.add") { a, c ->
                 val value = c.number(a.opt("value"))?.toFloat()
