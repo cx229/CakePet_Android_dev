@@ -93,19 +93,9 @@ class PetView @JvmOverloads constructor(
             }
             registry.action("movement.forageStop") { _, _ -> clearConfiguredForage() }
             registry.action("movement.drag") { a, _ ->
-                val enabled = a.optBoolean("enabled")
-                if (enabled) {
-                    imageManager.interruptConfiguredPlayback()
-                    detachForDrag()
-                    restoreBaseGravity()
-                    flying = false; pendingLeapMode = null
-                    physics.inLeapFlight = false; physics.suppressBounce = false
-                    imageManager.isFlying = false
-                    clearConfiguredForage()
-                    endFoodLure(false)
-                    physics.isThrowing = false
-                }
-                physics.isDragging = enabled
+                if (a.optBoolean("enabled")) {
+                    if (!physics.isDragging) beginPhysicalDrag()
+                } else physics.isDragging = false
             }
             registry.event("state.scan")
             registry.event("animation.selection")
@@ -212,8 +202,7 @@ class PetView @JvmOverloads constructor(
                 val vy = c.number(a.opt("vy"))
                 val coefficient = c.number(a.opt("coefficient"))
                 if (vx != null && vy != null && coefficient != null) {
-                    physics.throwWith((vx * coefficient).toFloat(), (vy * coefficient).toFloat())
-                    enterTiltRoll(force = true)
+                    startPhysicalThrow(vx.toFloat(), vy.toFloat(), coefficient.toFloat())
                 }
             }
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
@@ -712,6 +701,7 @@ class PetView @JvmOverloads constructor(
 
         // 边界反弹振动：仅当开关开启时触发，振幅随反弹速度强度变化（方位不支持，仅强度近似）。
         physics.onBounce = { side, speed ->
+            if (bounceVibrateEnabled) vibrateBounce(speed)
             dispatchFunctionEvent("physics.bounce", mapOf("side" to side, "speed" to speed))
         }
         // 体感翻滚：仅【进入】时切 ROLL（物理层已置 isThrowing 复用抛掷生命周期）。
@@ -2167,6 +2157,31 @@ class PetView @JvmOverloads constructor(
         }
     }
 
+    /** Physical input is complete even when the pack contains no input functions. */
+    private fun beginPhysicalDrag() {
+        imageManager.interruptConfiguredPlayback()
+        detachForDrag()
+        snapStateEntered = false
+        restoreBaseGravity()
+        flying = false
+        pendingLeapMode = null
+        physics.inLeapFlight = false
+        physics.suppressBounce = false
+        imageManager.isFlying = false
+        clearConfiguredForage()
+        endFoodLure(false)
+        physics.isThrowing = false
+        physics.vx = 0f
+        physics.vy = 0f
+        physics.isDragging = true
+        if (!usesFunctionEngine) imageManager.resumeState(null)
+    }
+
+    private fun startPhysicalThrow(vx: Float, vy: Float, coefficient: Float) {
+        physics.throwWith(vx * coefficient, vy * coefficient)
+        enterTiltRoll(force = true)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         // 像素级命中：透明区域恒定不可点击，直接放行穿透（return false 且不进入任何消费逻辑）。
         // 必须放在最前，避免 gestureDetector 或其它分支对透明区 DOWN 也产生消费。
@@ -2238,16 +2253,8 @@ class PetView @JvmOverloads constructor(
                         onDragStateChanged?.invoke(true)  // 提起开始
                         // 真正进入拖拽：退出飞跃/攀岩态（仅清状态位，全局重力自始未被攀岩改动）。
                         // 仅在此时退出，避免“按下准备双击/单击”就误清攀爬态导致掉墙。
-                        if (usesFunctionEngine) dispatchFunctionEvent("input.dragStart")
-                        else {
-                            flying = false
-                            physics.isThrowing = false
-                            endFoodLure(resume = false)
-                            imageManager.resumeState(null)
-                            physics.inLeapFlight = false
-                            physics.suppressBounce = false
-                            if (climbWall >= 0) restoreBaseGravity()
-                        }
+                        beginPhysicalDrag()
+                        dispatchFunctionEvent("input.dragStart")
                     }
                     dragging = true
                     if (!usesFunctionEngine) imageManager.forageSelected = false
@@ -2273,10 +2280,6 @@ class PetView @JvmOverloads constructor(
                 lastMoveY = event.rawY
                 lastMoveTime = now
                 if (dragging) {
-                    if (!usesFunctionEngine) {
-                        physics.isDragging = true
-                        detachForDrag()
-                    }
                     // 锚点跟随手指（保持抓取点相对图片不变）：锚点 = 手指 + 抓取偏移
                     val ax = event.rawX + grabOffsetX
                     val ay = event.rawY + grabOffsetY
@@ -2301,14 +2304,38 @@ class PetView @JvmOverloads constructor(
                     val lp = layoutParams as android.view.WindowManager.LayoutParams
                     val fx = lp.x + event.x
                     val fy = lp.y + event.y
-                    val canSnap = physics.shouldSnap(fx, fy)
+                    val releasedVx = physics.vx
+                    val releasedVy = physics.vy
+                    val cancelled = event.action == MotionEvent.ACTION_CANCEL
+                    val snapSide = physics.nearestSnapSide(fx, fy)
+                    val canSnap = !cancelled && physics.shouldSnap(fx, fy)
+                    dragging = false
+                    activeDragFunction = null
+                    // Settings and physics own the normal release. Events describe its
+                    // result; the payload retains the measured release velocity.
+                    when {
+                        canSnap && snapSide in 0..3 -> physics.snapTo(snapSide)
+                        !cancelled && !useStaticPool && physics.throwEnabled ->
+                            startPhysicalThrow(releasedVx, releasedVy, physics.throwCoeff)
+                        else -> {
+                            physics.vx = 0f
+                            physics.vy = 0f
+                            physics.isThrowing = false
+                        }
+                    }
+                    val before = imageManager.configuredPlaybackSerial
                     dispatchFunctionEvent("input.dragEnd", mapOf(
                         "canSnap" to canSnap,
-                        "snapSide" to physics.nearestSnapSide(fx, fy),
-                        "vx" to physics.vx, "vy" to physics.vy
+                        "snapSide" to snapSide,
+                        "vx" to releasedVx, "vy" to releasedVy
                     ))
-                    dragging = false
-                    activeDragFunction = null   // 下次拖动重新识别速度/方向条件
+                    if (!physics.isSnapped && !physics.isThrowing && !physics.isDragging &&
+                        !flying && imageManager.configuredPlaybackSerial == before) {
+                        if (usesFunctionEngine) {
+                            imageManager.setActiveStateFunction(null)
+                            dispatchFunctionEvent("state.resume")
+                        } else imageManager.resumeState(null)
+                    }
                 } else if (longPressTriggered) {
                     // 有效长按且松手时未明显移动 -> 打开菜单（需求：振动后若未取消则打开）
                     longPressTriggered = false

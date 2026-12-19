@@ -4694,6 +4694,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2ActionSummary(a: JSONObject): String = when(a.optString("type")) {
+        "variable.set" -> v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars.")) + " = " + v2DisplayValue(a.opt("value"))
+        "variable.clear" -> v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars."))
         "animation.set" -> v2CompactList(jsonStrings(a.optJSONArray("modes"))).ifBlank { "未选择动画" }
         "thinking.set" -> (when(a.optString("policy","cycle")) { "off" -> "不播放"; "hold" -> "持续"; else -> "轮播" }) +
             " · ${thinkingPoolJson(a).size} 条"
@@ -4908,8 +4910,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             drawProbability()
             val conditions = dialogSection()
             val actions = dialogSection()
-            var conditionsOpen = key == null || fn.optJSONObject("conditions")?.has("any") != true
-            val expandedActions = mutableSetOf<JSONObject>()
+            var conditionsOpen = key == null
             fun drawConditions() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
@@ -4985,7 +4986,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         }); addDetailSection(actions,actionCard); return@forEachIndexed
                     }
                     fun updateAction(updated: JSONObject) {
-                        if (expandedActions.remove(a)) expandedActions.add(updated)
                         fn.getJSONArray("actions").put(index, updated); drawActions()
                     }
                     fun editParameters() {
@@ -4993,53 +4993,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             v2EditAction(a, scope(), v2QueryOutputs(fn.optJSONObject("conditions")), fn.optJSONObject("conditions")) { updateAction(it) }
                         else Toast.makeText(this, "当前版本不支持该行为，原配置已保留", Toast.LENGTH_LONG).show()
                     }
-                    val isPresentation = a.optString("type") in setOf("animation.set", "thinking.set")
-                    val summary = listOfNotNull(v2ActionSummary(a), a.optJSONObject("conditions")?.let { "执行条件 · " + v2ConditionSummary(it) }, if (isPresentation) (if (a in expandedActions) "收起" else "展开配置") else null).joinToString("\n")
-                    actionCard.addView(v2EditRow(v2ActionLabel(a), summary, {
-                        if (isPresentation) {
-                            if (!expandedActions.add(a)) expandedActions.remove(a)
-                            drawActions()
-                        } else editParameters()
-                    }) {
-                        optionsDialog(v2ActionLabel(a), listOf("详细配置", "上移", "下移", "复制", "删除")) { option ->
+                    val summary = listOfNotNull(v2ActionSummary(a), a.optJSONObject("conditions")?.let { "执行条件 · " + v2ConditionSummary(it) }).joinToString("\n")
+                    actionCard.addView(v2EditRow(v2ActionLabel(a), summary, { editParameters() }) {
+                        optionsDialog(v2ActionLabel(a), listOf("上移", "下移", "复制", "删除")) { option ->
                             val list = EngineRegistry.items(fn.optJSONArray("actions")).toMutableList()
                             when (option) {
-                                0 -> { editParameters(); return@optionsDialog }
-                                1, 2 -> { val other = index + if (option == 1) -1 else 1
+                                0, 1 -> { val other = index + if (option == 0) -1 else 1
                                     if (other in list.indices) java.util.Collections.swap(list, index, other) }
-                                3 -> list.add(index + 1, JSONObject(a.toString()))
-                                4 -> { list.removeAt(index); expandedActions.remove(a) }
+                                2 -> list.add(index + 1, JSONObject(a.toString()))
+                                3 -> list.removeAt(index)
                             }
                             fn.put("actions", v2Array(list)); drawActions()
                         }
-                    })
-                    if (a in expandedActions) when (a.optString("type")) {
-                        "animation.set" -> {
-                            actionCard.addView(detailSectionHeader("选择动画", "${jsonStrings(a.optJSONArray("modes")).size} 项") {
-                                chooseModes(false, jsonStrings(a.optJSONArray("modes"))) { updateAction(JSONObject(a.toString()).put("modes", v2Array(it))) }
-                            })
-                            actionCard.addView(Switch(this).apply {
-                                text = "打断当前动画"; isChecked = a.optBoolean("interrupt")
-                                setOnCheckedChangeListener { _, checked -> a.put("interrupt", checked) }
-                            })
-                        }
-                        "thinking.set" -> {
-                            actionCard.addView(detailSectionHeader("播放策略", EngineRegistry.Catalog.choiceLabel(a.optString("policy", "cycle"))) {
-                                val policies = listOf("cycle", "hold", "off")
-                                optionsDialog("播放策略", policies.map(EngineRegistry.Catalog::choiceLabel)) { i ->
-                                    updateAction(JSONObject(a.toString()).put("policy", policies[i]))
-                                }
-                            })
-                            if (a.optString("policy", "cycle") != "off") actionCard.addView(detailSectionHeader("选择碎碎念", "${thinkingPoolJson(a).size} 条") {
-                                chooseThinkingPool(thinkingPoolJson(a), v2ActionLabel(a)) { selected ->
-                                    val pool = JSONObject()
-                                    selected.forEach { (id, t) -> pool.put(id, JSONObject().put("min", t.first).put("max", t.second)) }
-                                    updateAction(JSONObject(a.toString()).put("pool", pool))
-                                }
-                            })
-                        }
                     }
-                    if (a in expandedActions) actionCard.addView(detailSectionHeader("详细配置", "") { editParameters() })
                     addDetailSection(actions,actionCard)
                 }
             }
@@ -5110,7 +5076,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 form.removeAllViews()
                 groups.filterValues { it.isNotEmpty() }.forEach { (group, items) ->
                     val section = dialogSection()
-                    if (group == "素材包常用" || group == "当前事件参数" || group == "食物属性") {
+                    if (group == "当前事件参数" || group == "食物属性" || group == "角色表现") {
                         section.addView(text(group, 14f))
                         items.forEach { (name, node) -> section.addView(v2EditRow(name, edit = { select(node) })) }
                     } else {
@@ -5160,6 +5126,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 add("对象属性", v.optString("name", id) + " · " + v2FoodPropertyLabel(p.id), compare("self.vars.$id.${p.id}", p.type))
             }
         }
+        add("自定义变量", "＋ 新建变量", JSONObject().put("newUserVariable", true))
         if (queryAlias == null) {
             events.filter { it.id in selectedEvents }.flatMap { it.parameters }.distinctBy { it.id }.forEach {
                 add("当前事件参数", catalog.parameterLabel(it.id), compare("event.${it.id}", it.type))
@@ -5173,23 +5140,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
         add("逻辑组合", "同时满足", JSONObject().put("all", JSONArray()))
         add("逻辑组合", "任一满足", JSONObject().put("any", JSONArray()))
         add("逻辑组合", "不满足", JSONObject().put("not", JSONObject()))
-        val frequency = v2Entries().filter { scope == "all" || it.second.optString("scope", "role") == scope }
-            .flatMap { it.second.optJSONObject("conditions")?.let(::v2Facts).orEmpty() }
-            .groupingBy { it.optString("event").ifBlank { it.optJSONArray("compare")?.optString(0).orEmpty() } }.eachCount()
-        val common = choices.filterKeys { it in setOf("事件", "角色状态", "角色设置", "角色属性") }.values.flatten()
-            .filter { (_, n) -> (frequency[n.optString("event").ifBlank { n.optJSONArray("compare")?.optString(0).orEmpty() }] ?: 0) > 0 }
-            .sortedByDescending { (_, n) -> frequency[n.optString("event").ifBlank { n.optJSONArray("compare")?.optString(0).orEmpty() }] ?: 0 }.take(5)
-        val groups = linkedMapOf<String, List<Pair<String, JSONObject>>>()
-        if (queryAlias == null && common.isNotEmpty()) groups["素材包常用"] = common
-        groups.putAll(choices)
+        val groups = choices
         v2GroupedPicker("添加条件", groups) { node ->
-            if (node.has("event")) done(node) else v2EditCondition(node, scope, queryAlias, done)
+            if (node.optBoolean("newUserVariable")) v2CreateVariable { id ->
+                val variable = root.optJSONObject("variables")?.optJSONObject(id)
+                v2EditCondition(compare("self.vars.$id", variable?.optString("type") ?: "number"), scope, queryAlias, done)
+            } else if (node.has("event")) done(node) else v2EditCondition(node, scope, queryAlias, done)
         }
     }
 
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
-        val events = v2EventIds(context)
         val choices = catalog.actionDefinitions.values.filter { scope in it.scopes }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
@@ -5205,14 +5166,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
         }
-        val usage = v2Entries().filter { it.second.optString("scope", "role") == scope }
-            .sortedByDescending { (_, f) -> v2EventIds(f.optJSONObject("conditions")).intersect(events).size }
-            .flatMap { (_, f) -> v2Actions(f).map { it.optString("type") } }
-        val common = (listOf("animation.set", "thinking.set") + usage).distinct().mapNotNull { id -> choices.firstOrNull { it.id == id } }.take(4)
-        val ordered = linkedMapOf<String, List<Pair<String, JSONObject>>>()
-        if (common.isNotEmpty()) ordered["素材包常用"] = common.map { it.name to JSONObject().put("type", it.id) }
-        ordered.putAll(groups)
-        v2GroupedPicker("添加行为", ordered, done)
+        v2GroupedPicker("添加行为", groups, done)
     }
 
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
@@ -5323,12 +5277,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             if (lhs() == "[self.previewSource]") optionsDialog("预览来源", v2PreviewSources.values.toList()) { i -> rhs.setText(v2PreviewSources.keys.elementAt(i)) }
                             else optionsDialog("比较值", listOf("无")) { rhs.setText("null") }
                         }
-                        val chooseReference = button("选择变量") { optionsDialog("选择变量",allLabels.ifEmpty { allKeys }) { i -> rhs.setText(allKeys[i]) } }
-                        content.addView(commonValues); content.addView(chooseReference)
+                        val chooseReference = button("使用其他变量的值") {
+                            val expected = when (lhs()) {
+                                in booleanKeys -> "boolean"
+                                in numericKeys -> "number"
+                                else -> "value"
+                            }
+                            v2ChooseValueSource(scope, listOfNotNull(queryAlias), null, expected) { ref ->
+                                rhs.setText(ref); refreshExtras()
+                            }
+                        }
+                        val fixedValue = button("改用固定值") { rhs.setText(""); refreshExtras() }
+                        content.addView(commonValues); content.addView(chooseReference); content.addView(fixedValue)
                         refreshExtras = {
                             val literalBoolean = lhs() in booleanKeys && booleanValue() != "reference"
-                            commonValues.visibility = if (!literalBoolean && (lhs() == "[self.previewSource]" || lhs() !in numericKeys && lhs() !in booleanKeys)) View.VISIBLE else View.GONE
+                            val raw = rhs.text.toString()
+                            val reference = raw.startsWith("[") && raw.endsWith("]") && !raw.contains(" * ")
+                            rhsRow.visibility = if (literalBoolean || reference) View.GONE else View.VISIBLE
+                            commonValues.visibility = if (!literalBoolean && !reference && (lhs() == "[self.previewSource]" || lhs() !in numericKeys && lhs() !in booleanKeys)) View.VISIBLE else View.GONE
                             chooseReference.visibility = if (literalBoolean) View.GONE else View.VISIBLE
+                            chooseReference.text = if (reference) "使用 · " + v2DisplayValue(raw) else "使用其他变量的值"
+                            fixedValue.visibility = if (reference && !literalBoolean) View.VISIBLE else View.GONE
                         }
                         refreshExtras()
                         collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(if(lhs() in booleanKeys && booleanValue() != "reference") "==" else op()).put(if(lhs() in booleanKeys && booleanValue() != "reference") booleanValue()=="true" else if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
@@ -5336,14 +5305,21 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     else -> {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()
                         val selector = v2Select(content,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select"))
-                        val vars = listOf("") + v2Entries(field="variables").filter { it.second.optString("type")=="object" }.map { it.first }
-                        val saved = v2Select(content,"保存为",vars,vars.map { if(it.isEmpty()) "仅本次使用" else root.getJSONObject("variables").getJSONObject(it).optString("name",it) },q.optString("saveAs"))
+                        var saved = q.optString("saveAs")
+                        val saveCard = dialogSection()
+                        fun drawSaved() {
+                            saveCard.removeAllViews()
+                            saveCard.addView(detailSectionHeader("保存结果", if (saved.isBlank()) "仅本次使用" else v2ReferenceLabel("self.vars.$saved")) {
+                                v2ChooseUserVariable("object", allowNone = true) { saved = it; drawSaved() }
+                            })
+                        }
+                        drawSaved(); addDetailSection(content, saveCard)
                         var where = q.optJSONObject("where") ?: JSONObject().put("compare",JSONArray().put("[candidate.held]").put("==").put(true))
                         val filter = text(v2ConditionLabel(where),12f)
                         content.addView(filter)
                         content.addView(button("编辑筛选条件") { v2EditCondition(where,scope,q.optString("as","candidate")) { where=it; filter.text=v2ConditionLabel(it) } })
                         collect = { JSONObject().put("query",q.put("source","food").put("as",q.optString("as","candidate")).put("output",q.optString("output","food")).put("where",where).put("select",selector()).apply {
-                            if(saved().isBlank()) remove("saveAs") else put("saveAs",saved())
+                            if(saved.isBlank()) remove("saveAs") else put("saveAs",saved)
                         }) }
                     }
                 }
@@ -5368,9 +5344,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ReferenceOptions(scope: String, local: List<String> = emptyList(), context: JSONObject? = null, expected: String = "value"): List<Pair<String,String>> {
         val catalog = EngineRegistry.Catalog
         fun compatible(type: String) = expected == "value" || type == expected || (expected == "edge" && type == "number")
-        val system = catalog.variableDefinitions.values.filter { scope in it.scopes && compatible(it.type) }.map { it.id to it.name }
+        val system = catalog.variableDefinitions.values.filter { (scope == "all" || scope in it.scopes) && compatible(it.type) }.map { it.id to it.name }
         val eventIds = v2EventIds(context)
-        val eventDefinitions = catalog.eventDefinitions.values.filter { scope in it.scopes }.sortedByDescending { it.id in eventIds }
+        val eventDefinitions = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }.sortedByDescending { it.id in eventIds }
         val eventFields = eventDefinitions.flatMap { d -> d.parameters.map { d.id to it } }.filter { compatible(it.second.type) }.distinctBy { it.second.id }
         val events = eventFields.map { (id, p) -> "event." + p.id to ((if (id in eventIds) "当前事件 · " else "其他事件 · ") + catalog.parameterLabel(p.id)) }
         val custom = v2Entries(field = "variables").flatMap { (id, v) ->
@@ -5385,6 +5361,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val current = events.filter { it.second.startsWith("当前事件") }
         return (current + locals + system + custom + events).distinctBy { it.first }
+    }
+    private fun v2ChooseValueSource(scope: String, locals: List<String>, context: JSONObject?, expected: String, done: (String) -> Unit) {
+        val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
+        v2ReferenceOptions(scope, locals, context, expected).forEach { (id, label) ->
+            val group = when {
+                label.startsWith("当前事件") -> "当前事件参数"
+                id.startsWith("event.") -> "其他事件参数"
+                id.startsWith("self.vars.") -> "自定义变量"
+                id.startsWith("self") -> "系统变量"
+                else -> "查询结果"
+            }
+            groups.getOrPut(group) { mutableListOf() }.add(label to JSONObject().put("id", id))
+        }
+        val newType = when(expected) { "number", "boolean", "string", "object" -> expected; "edge" -> "number"; else -> null }
+        groups.getOrPut("自定义变量") { mutableListOf() }.add("＋ 新建变量" to JSONObject().put("new", true))
+        v2GroupedPicker("使用变量的值", groups) { selected ->
+            if (selected.optBoolean("new")) v2CreateVariable(newType) { done("[self.vars.$it]") }
+            else done("[${selected.optString("id")}]")
+        }
     }
     private fun v2QueryOutputs(node: JSONObject?): List<String> {
         if(node==null) return emptyList()
@@ -5402,7 +5397,96 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val value = raw.trim()
         return when(value) { "true","是" -> true; "false","否" -> false; "null","无" -> JSONObject.NULL; else -> value.toDoubleOrNull() ?: value }
     }
+    private fun v2ActionGuardCard(a: JSONObject, scope: String): LinearLayout {
+        val card = dialogSection()
+        fun draw() {
+            card.removeAllViews()
+            card.addView(detailSectionHeader("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
+                v2EditCondition(a.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray()), scope) { a.put("conditions", it); draw() }
+            })
+            if (a.has("conditions")) card.addView(button("移除执行条件") { a.remove("conditions"); draw() })
+        }
+        draw(); return card
+    }
+
+    private fun v2EditVariableAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
+        val action = JSONObject(original.toString())
+        val clearing = action.optString("type") == "variable.clear"
+        var id = action.optString("variable").removePrefix("self.vars.")
+        var value: Any? = action.opt("value")
+        var captureValue: () -> Unit = {}
+        editor(if (clearing) "清除变量" else "修改变量", compact = true) { form ->
+            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            form.addView(content)
+            fun draw() {
+                content.removeAllViews()
+                captureValue = {}
+                val variable = root.optJSONObject("variables")?.optJSONObject(id)
+                val type = variable?.optString("type").orEmpty()
+                content.addView(detailSectionHeader("变量", if (id.isBlank()) "请选择" else variable?.optString("name", id) ?: id) {
+                    v2ChooseUserVariable { selected ->
+                        if (id != selected) { id = selected; value = null; draw() }
+                    }
+                })
+                if (clearing || variable == null) return
+                val ref = value is JSONObject || (value as? String)?.let { it.startsWith("[") && it.endsWith("]") } == true
+                if (ref || type == "object") {
+                    content.addView(detailSectionHeader("设置为", if (value == null) "请选择对象" else v2DisplayValue(value)) {
+                        v2ChooseValueSource(scope, locals, context, type) { value = it; draw() }
+                    })
+                    if (type != "object") content.addView(detailSectionHeader("改用固定值", "") { value = null; draw() })
+                } else {
+                    when (type) {
+                        "boolean" -> {
+                            val selected = v2Select(content, "设置为", listOf("true", "false"), listOf("是", "否"), (value as? Boolean ?: false).toString())
+                            captureValue = { value = selected() == "true" }
+                        }
+                        "number" -> {
+                            val input = entry(content, "设置为", (value as? Number)?.toString() ?: "0")
+                            input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                            captureValue = { value = input.text.toString().toDoubleOrNull() ?: error("请输入有效数值") }
+                        }
+                        "string" -> {
+                            val input = entry(content, "设置为", value?.takeUnless { it == JSONObject.NULL }?.toString().orEmpty())
+                            captureValue = { value = input.text.toString() }
+                        }
+                    }
+                    content.addView(detailSectionHeader("使用其他变量的值", "") {
+                        v2ChooseValueSource(scope, locals, context, type) { value = it; draw() }
+                    })
+                }
+                if (type == "number") content.addView(detailSectionHeader("表达式", if (value is JSONObject) v2DisplayValue(value) else "可选") {
+                    editor("数值表达式", compact = true) { box ->
+                        val input = entry(box, "表达式", (value as? JSONObject)?.optString("expression").orEmpty(), helper = "支持变量乘以数值")
+                        box.addView(button("选择变量") { v2ChooseValueSource(scope, locals, context, "number") { input.setText("$it * 1") } })
+                        ({
+                            val parsed = v2Value(input.text.toString(), value)
+                            require(parsed is JSONObject || parsed is Number || parsed is String && parsed.startsWith("[") && parsed.endsWith("]")) { "请输入有效数值表达式" }
+                            value = parsed; draw()
+                        })
+                    }
+                })
+            }
+            draw()
+            addDetailSection(form, v2ActionGuardCard(action, scope))
+            ({
+                require(root.optJSONObject("variables")?.optJSONObject(id) != null) { "请选择自定义变量" }
+                if (!clearing) {
+                    captureValue()
+                    require(value != null && value != JSONObject.NULL) { "请选择或填写设置值" }
+                    action.put("value", value)
+                }
+                action.put("variable", id)
+                done(action)
+            })
+        }
+    }
+
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
+        if (original.optString("type") in setOf("variable.set", "variable.clear")) {
+            v2EditVariableAction(original, scope, locals, context, done)
+            return
+        }
         val a = JSONObject(original.toString())
         val d = EngineRegistry.Catalog.actionDefinitions[a.optString("type")] ?: return
         editor(d.name, compact = true) { form ->
@@ -5452,7 +5536,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val previous=a.opt(key)
                         var value: Any? = previous ?: parameter.defaultValue?.let { v2Value(it) }
                         val parameterCard = dialogSection()
-                        val vars = v2ReferenceOptions(scope, locals, context, parameter.type)
                         fun drawParameter() {
                             parameterCard.removeAllViews()
                             val display = value?.let {
@@ -5462,33 +5545,44 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             parameterCard.addView(detailSectionHeader(v2ParamLabel(key), display) {
                                 editor(v2ParamLabel(key), compact = true) { box ->
                                     var draft = value
-                                    val literal = entry(box, "固定值或表达式", if (draft is JSONObject) (draft as JSONObject).optString("expression") else draft?.toString().orEmpty())
-                                    val selected = text(display, 12f)
-                                    box.addView(selected)
+                                    var useSource = draft is JSONObject || (draft as? String)?.let { it.startsWith("[") && it.endsWith("]") } == true
+                                    val literal = entry(box, "固定值或表达式", if (useSource) "" else draft?.toString().orEmpty())
+                                    val sourceRow = dialogSection()
+                                    fun refreshSource() {
+                                        sourceRow.removeAllViews()
+                                        formFieldOf(literal).visibility = if (useSource) View.GONE else View.VISIBLE
+                                        sourceRow.addView(detailSectionHeader("使用变量的值", if (useSource) v2DisplayValue(draft) else "选择") {
+                                            v2ChooseValueSource(scope, locals, context, parameter.type) { draft = it; useSource = true; refreshSource() }
+                                        })
+                                        if (useSource) sourceRow.addView(detailSectionHeader("改用固定值", "") { useSource = false; literal.setText(""); refreshSource() })
+                                    }
+                                    refreshSource(); addDetailSection(box, sourceRow)
                                     if (parameter.type == "edge") box.addView(button("选择边缘") {
                                         optionsDialog("边缘", listOf("下边", "左边", "右边", "上边")) { i ->
-                                            draft = i; literal.setText(i.toString()); selected.text = listOf("下边", "左边", "右边", "上边")[i]
+                                            draft = i; useSource = false; literal.setText(i.toString()); refreshSource()
                                         }
                                     })
-                                    if (vars.isNotEmpty()) box.addView(button("引用变量") {
-                                        optionsDialog("引用变量", vars.map { it.second }) { i ->
-                                            draft = "[${vars[i].first}]"; literal.setText(draft.toString()); selected.text = vars[i].second
+                                    if (parameter.type in setOf("number", "value")) box.addView(detailSectionHeader("表达式", "可选") {
+                                        editor("表达式", compact = true) { field ->
+                                            val input = entry(field, "表达式", (draft as? JSONObject)?.optString("expression").orEmpty())
+                                            field.addView(button("选择变量") { v2ChooseValueSource(scope, locals, context, "number") { input.setText("$it * 1") } })
+                                            ({
+                                                val parsed = v2Value(input.text.toString(), draft)
+                                                require(parsed is JSONObject || parsed is Number || parsed is String && parsed.startsWith("[") && parsed.endsWith("]")) { "请输入有效数值表达式" }
+                                                draft = parsed; useSource = true; refreshSource()
+                                            })
                                         }
                                     })
                                     ({
                                         val raw = literal.text.toString().trim()
-                                        val parsed = if (raw.isBlank()) null else v2Value(raw, draft)
+                                        val parsed = if (useSource) draft else if (raw.isBlank()) null else v2Value(raw, draft)
                                         if (parsed != null && parameter.type in setOf("number", "edge"))
                                             require(parsed is Number || parsed is JSONObject || parsed is String && parsed.startsWith("[") && parsed.endsWith("]")) { "请输入有效数值或选择变量" }
                                         value = parsed; drawParameter()
                                     })
                                 }
                             })
-                            if (value == null && vars.isNotEmpty()) {
-                                parameterCard.addView(detailSectionHeader("引用变量", "") {
-                                    optionsDialog("引用变量", vars.map { it.second }) { i -> value = "[${vars[i].first}]"; drawParameter() }
-                                })
-                            }
+
                         }
                         drawParameter(); addDetailSection(form, parameterCard)
                         saves.add {
@@ -5498,57 +5592,92 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
             }
-            val guardCard = dialogSection()
-            fun drawGuard() {
-                guardCard.removeAllViews()
-                guardCard.addView(detailSectionHeader("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
-                    v2EditCondition(a.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray()), scope) {
-                        a.put("conditions", it); drawGuard()
-                    }
-                })
-                if (a.has("conditions")) guardCard.addView(button("移除执行条件") { a.remove("conditions"); drawGuard() })
-            }
-            drawGuard(); addDetailSection(form, guardCard)
+            addDetailSection(form, v2ActionGuardCard(a, scope))
             ({ saves.forEach { it() }; require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
+        }
+    }
+    private fun v2ShowVariableUses(name: String, uses: List<Triple<String,String,String>>) {
+        editor("使用关系 · $name", readOnly = true) { form ->
+            if (uses.isEmpty()) form.addView(text("尚未被功能或规则使用", 13f))
+            uses.forEach { (field, id, how) ->
+                form.addView(v2EditRow(if (field == "functions") v2Name(id) else "条件组合规则", how, {
+                    if (field == "functions") v2FunctionEditor(id) else v2RuleEditor(id, null)
+                }))
+            }
+            ({})
+        }
+    }
+    private fun v2CreateVariable(type: String? = null, done: (String) -> Unit) {
+        val id = v2Id("v")
+        v2VariableEditor(null, newKey = id, initialType = type ?: "number", fixedType = type != null) { done(id) }
+    }
+    private fun v2ChooseUserVariable(type: String? = null, allowNone: Boolean = false, done: (String) -> Unit) {
+        val choices = v2Entries(field = "variables").filter { (_, v) -> type == null || v.optString("type") == type }
+        val names = (if (allowNone) listOf("仅本次使用") else emptyList()) +
+            choices.map { (id, v) -> v.optString("name", id) + " · " + v2TypeLabel(v.optString("type")) } + "＋ 新建变量"
+        optionsDialog("选择自定义变量", names) { i ->
+            val index = i - if (allowNone) 1 else 0
+            when {
+                index < 0 -> done("")
+                index == choices.size -> v2CreateVariable(type, done)
+                else -> done(choices[index].first)
+            }
         }
     }
     private fun v2Variables() {
         editor("变量管理", readOnly = true) { form ->
             fun draw() {
-            form.removeAllViews()
-            form.addView(button("新建变量") { v2VariableEditor(null) { draw() } })
-            for ((key,v) in v2Entries(field="variables")) {
-                val card=dialogSection()
-                val refs=v2VariableUses(key)
-                card.addView(detailSectionHeader(v.optString("name",key),"${refs.size} 处引用") { v2VariableEditor(key) { draw() } })
-                card.addView(text(v2TypeLabel(v.optString("type"))+" · 初始值："+v.optString("default","无").replace("null","无"),12f))
-                card.addView(text(refs.joinToString(" · ") { if(it.first=="functions") v2Name(it.second) else "规则" }.ifBlank { "未被引用" },12f).apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END; setTextColor(getColor(R.color.cp_note)) })
-                addDetailSection(form,card)
-            }
-            form.addView(text("系统变量",15f))
-            EngineRegistry.Catalog.variableDefinitions.values.forEach { d ->
-                form.addView(detailSectionHeader(d.name,d.type) {
-                    editor(d.name,readOnly=true) { detail ->
-                        detail.addView(text("使用该变量的功能",14f))
-                        v2VariableUses(d.id,true).forEach { (field,key,how) ->
-                            detail.addView(detailSectionHeader(if(field=="functions") v2Name(key) else "条件组合规则",how) { if(field=="functions") v2FunctionEditor(key) else v2RuleEditor(key,null) })
+                form.removeAllViews()
+                form.addView(detailSectionHeader("自定义变量", "新建") { v2CreateVariable { draw() } })
+                val entries = v2Entries(field = "variables")
+                if (entries.isEmpty()) form.addView(text("暂无自定义变量。可用于记录状态、数值或对象。", 12f))
+                entries.forEach { (key, v) ->
+                    val refs = v2VariableUses(key)
+                    val summary = v2TypeLabel(v.optString("type")) + " · 初始值 " + v2DisplayValue(v.opt("default")) + "\n" + "${refs.size} 处使用"
+                    val card = dialogSection()
+                    card.addView(v2EditRow(v.optString("name", key), summary, { v2VariableEditor(key) { draw() } }) {
+                        optionsDialog(v.optString("name", key), listOf("使用关系", "删除")) { option ->
+                            if (option == 0) v2ShowVariableUses(v.optString("name", key), v2VariableUses(key))
+                            else if (v2VariableUses(key).isNotEmpty()) Toast.makeText(this, "请先移除使用该变量的条件或行为", Toast.LENGTH_LONG).show()
+                            else showConfirmDialog(title="删除变量", bodyHtml="删除该变量定义。", positiveText="删除") {
+                                change { it.getJSONObject("variables").remove(key) }; draw()
+                            }
+                        }
+                    })
+                    addDetailSection(form, card)
+                }
+                val system = dialogSection()
+                system.addView(detailSectionHeader("系统变量", "${EngineRegistry.Catalog.variableDefinitions.size} 项") {
+                    editor("系统变量", readOnly = true) { box ->
+                        EngineRegistry.Catalog.variableDefinitions.values.groupBy { d ->
+                            when {
+                                d.switchValue || d.id.startsWith("self.config.") -> "角色设置"
+                                d.type == "boolean" -> "角色状态"
+                                else -> "角色属性"
+                            }
+                        }.forEach { (category, definitions) ->
+                            val section = dialogSection()
+                            section.addView(text(category, 14f))
+                            definitions.forEach { d -> section.addView(v2EditRow(d.name, v2TypeLabel(d.type), { v2ShowVariableUses(d.name, v2VariableUses(d.id, true)) })) }
+                            addDetailSection(box, section)
                         }
                         ({})
                     }
                 })
-            }
+                addDetailSection(form, system)
             }
             draw()
             ({})
         }
     }
     private fun v2TypeLabel(type:String):String=when(type) { "number"->"数值"; "boolean"->"是 / 否"; "string"->"文本"; "object"->"对象"; else->type }
-    private fun v2VariableEditor(key: String?, onSaved: () -> Unit = {}) {
+    private fun v2VariableEditor(key: String?, newKey: String? = null, initialType: String = "number", fixedType: Boolean = false, onSaved: () -> Unit = {}) {
         val old=key?.let { root.optJSONObject("variables")?.optJSONObject(it) } ?: JSONObject()
         editor(if(key==null) "新建变量" else "变量 · ${old.optString("name")}") { form ->
             val name=entry(form,"名称",old.optString("name"))
-            val type=v2Select(form,"类型",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","对象"),old.optString("type","number"))
-            val initial=entry(form,"初始值",old.optString("default","0"))
+            val type=v2Select(form,"类型",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","对象"),old.optString("type",initialType))
+            if (fixedType) ((form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner).isEnabled = false
+            val initial=entry(form,"初始值",old.optString("default",if(initialType=="number") "0" else ""))
             val initialRow=formFieldOf(initial)
             val boolInitial=v2Select(form,"初始状态",listOf("true","false"),listOf("是","否"),old.optString("default","false"))
             val boolRow=form.getChildAt(form.childCount-1)
@@ -5563,11 +5692,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refreshInitial() }
             }
             if(key!=null) {
-                form.addView(text("使用关系",14f))
-                v2VariableUses(key).forEach { (field,id,how) ->
-                    form.addView(detailSectionHeader(if(field=="functions") v2Name(id) else "条件组合规则",how) { if(field=="functions") v2FunctionEditor(id) else v2RuleEditor(id,null) })
-                }
-                form.addView(text("可用于条件判断、行为参数及变量修改；对象变量还可保存查询结果。",12f))
+                form.addView(detailSectionHeader("使用关系", "${v2VariableUses(key).size} 处") {
+                    v2ShowVariableUses(v2ReferenceLabel("self.vars.$key"), v2VariableUses(key))
+                })
                 form.addView(button("删除变量") {
                     val uses=v2VariableUses(key)
                     if(uses.isNotEmpty()) Toast.makeText(this,"请先解除 ${uses.size} 处功能或规则引用",Toast.LENGTH_LONG).show()
@@ -5576,10 +5703,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 })
             }
-            ({ require(name.text.toString().isNotBlank()); val t=type()
-                val value:Any = when(t) { "object" -> JSONObject.NULL; "number" -> initial.text.toString().toDoubleOrNull() ?: error("请输入数值"); "boolean" -> boolInitial()=="true"; else -> initial.text.toString() }
+            ({ require(name.text.toString().trim().isNotBlank()) { "请输入变量名称" }; val t=type()
+                val value:Any = when(t) { "object" -> JSONObject.NULL; "number" -> initial.text.toString().ifBlank { "0" }.toDoubleOrNull() ?: error("请输入数值"); "boolean" -> boolInitial()=="true"; else -> initial.text.toString() }
                 change { j -> val vars=j.optJSONObject("variables") ?: JSONObject().also { j.put("variables",it) }
-                    vars.put(key ?: v2Id("v"),JSONObject(old.toString()).put("name",name.text.toString()).put("type",t).put("default",value)) }; onSaved()
+                    vars.put(key ?: newKey ?: v2Id("v"),JSONObject(old.toString()).put("name",name.text.toString()).put("type",t).put("default",value)) }; onSaved()
             })
         }
     }
