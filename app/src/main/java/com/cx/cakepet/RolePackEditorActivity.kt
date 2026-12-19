@@ -5743,7 +5743,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
                 fun functionRow(id: String, group: JSONObject? = null, position: Int = -1): LinearLayout {
-                    val fn = byId[id]
+                    val fn = byId[id]?.second
                     val notes = mutableListOf<String>()
                     if (group != null && group.optString("type") == "random") {
                         val member = EngineRegistry.items(group.optJSONArray("functions")).filterIsInstance<JSONObject>().firstOrNull { it.optString("id") == id }
