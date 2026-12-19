@@ -12,7 +12,7 @@ internal class FunctionEngine(
     private val variableStore: RuntimeVariableStore = RuntimeVariableStore()
 ) {
     private data class Definition(val id: String, val conditions: JSONObject,
-                                  val actions: List<JSONObject>, val probability: Any?)
+                                  val actions: List<JSONObject>, val probability: Any?, val continuation: JSONObject?)
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
@@ -79,7 +79,7 @@ internal class FunctionEngine(
                     android.util.Log.w("FunctionEngine", "Unsupported function: $id")
                     continue
                 }
-                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0)
+                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("continuation")?.takeIf { ConditionEvaluator.valid(it, registry) })
                 if (previousDefinitions[id]?.conditions?.toString() == condition.toString()) activeConditions[id] = previousActive[id] == true
             }
         }
@@ -127,8 +127,14 @@ internal class FunctionEngine(
                 val stateScan = id == "state.scan"
                 val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
                 val contexts = mutableMapOf<String, FunctionContext>()
+                val continuing = mutableSetOf<String>()
                 val eligible = definitions.values.filter {
                     val local = ctx.fork()
+                    if (id == "animation.selection" && it.continuation?.let { guard -> ConditionEvaluator.matches(guard, local) } == true) {
+                        contexts[it.id] = local
+                        continuing.add(it.id)
+                        return@filter true
+                    }
                     val stateLocal = stateContext.fork()
                     val condition = ConditionEvaluator.matches(it.conditions, local)
                     val state = ConditionEvaluator.matches(it.conditions, stateLocal)
@@ -151,6 +157,7 @@ internal class FunctionEngine(
                         if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
                     }
                     for (action in definitions.getValue(function).actions) {
+                        if (function in continuing && action.optString("type") !in setOf("animation.set", "thinking.set")) continue
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
                             registry.actions.getValue(action.getString("type")).execute(action, context)

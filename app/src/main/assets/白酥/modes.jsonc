@@ -61,44 +61,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.idle]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -380,44 +345,9 @@
           },
           {
             "compare": [
-              "[self.dragging]",
+              "[self.idle]",
               "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              false
+              true
             ]
           },
           {
@@ -672,20 +602,16 @@
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               ">",
-              {
-                "expression": "[self.viewWidth] * -1.5"
-              }
+              -1.5
             ]
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               "<",
-              {
-                "expression": "[self.viewWidth] * 1.5"
-              }
+              1.5
             ]
           }
         ]
@@ -768,20 +694,16 @@
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               ">",
-              {
-                "expression": "[self.viewWidth] * -3.5"
-              }
+              -3.5
             ]
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               "<=",
-              {
-                "expression": "[self.viewWidth] * -1.5"
-              }
+              -1.5
             ]
           }
         ]
@@ -864,11 +786,9 @@
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               "<=",
-              {
-                "expression": "[self.viewWidth] * -3.5"
-              }
+              -3.5
             ]
           }
         ]
@@ -951,20 +871,16 @@
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               ">=",
-              {
-                "expression": "[self.viewWidth] * 1.5"
-              }
+              1.5
             ]
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               "<",
-              {
-                "expression": "[self.viewWidth] * 3.5"
-              }
+              3.5
             ]
           }
         ]
@@ -1047,11 +963,9 @@
           },
           {
             "compare": [
-              "[self.vx]",
+              "[self.relativeVx]",
               ">=",
-              {
-                "expression": "[self.viewWidth] * 3.5"
-              }
+              3.5
             ]
           }
         ]
@@ -2083,7 +1997,32 @@
             }
           }
         }
-      ]
+      ],
+      "continuation": {
+        "all": [
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vars.lureTarget.held]",
+              "==",
+              true
+            ]
+          }
+        ]
+      }
     },
     "f014": {
       "name": "吸附吸引落空",
@@ -2511,7 +2450,32 @@
             }
           }
         }
-      ]
+      ],
+      "continuation": {
+        "all": [
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.vars.lureTarget.held]",
+              "==",
+              true
+            ]
+          }
+        ]
+      }
     },
     "f021": {
       "name": "普通吸引落空",
@@ -2939,7 +2903,18 @@
           "type": "physics.leap",
           "target": "randomOtherWall"
         }
-      ]
+      ],
+      "continuation": {
+        "all": [
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              true
+            ]
+          }
+        ]
+      }
     },
     "f017": {
       "name": "飞跃落地",
@@ -3145,7 +3120,25 @@
             }
           }
         }
-      ]
+      ],
+      "continuation": {
+        "all": [
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
     },
     "f022": {
       "name": "食物展示",
@@ -3647,421 +3640,6 @@
         }
       ]
     },
-    "f040": {
-      "name": "飞跃持续动画",
-      "groups": [
-        "攀岩及移动"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "animation.selection"
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "跳起"
-          ]
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t036": {
-              "min": 500,
-              "max": 4000
-            },
-            "t035": {
-              "min": 500,
-              "max": 4000
-            },
-            "t034": {
-              "min": 500,
-              "max": 4000
-            },
-            "t032": {
-              "min": 500,
-              "max": 4000
-            },
-            "t031": {
-              "min": 500,
-              "max": 4000
-            },
-            "t030": {
-              "min": 500,
-              "max": 4000
-            },
-            "t029": {
-              "min": 500,
-              "max": 4000
-            },
-            "t028": {
-              "min": 500,
-              "max": 4000
-            },
-            "t027": {
-              "min": 500,
-              "max": 4000
-            },
-            "t026": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t024": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t020": {
-              "min": 500,
-              "max": 4000
-            },
-            "t019": {
-              "min": 500,
-              "max": 4000
-            },
-            "t018": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f041": {
-      "name": "吸附吸引持续动画",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "animation.selection"
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.vars.lureTarget.held]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "吸引-探头"
-          ]
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t018": {
-              "min": 500,
-              "max": 4000
-            },
-            "t019": {
-              "min": 500,
-              "max": 4000
-            },
-            "t020": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t026": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f042": {
-      "name": "普通吸引持续动画",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "animation.selection"
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.vars.lureTarget.held]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "吸引"
-          ]
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t018": {
-              "min": 500,
-              "max": 4000
-            },
-            "t019": {
-              "min": 500,
-              "max": 4000
-            },
-            "t020": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t026": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f043": {
-      "name": "持续觅食动画",
-      "groups": [
-        "攀岩及移动"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "animation.selection"
-          },
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "走路"
-          ]
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "t002": {
-              "min": 500,
-              "max": 4000
-            },
-            "t004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t039": {
-              "min": 500,
-              "max": 4000
-            },
-            "t048": {
-              "min": 500,
-              "max": 4000
-            },
-            "t050": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
     "f044": {
       "name": "觅食条件失效",
       "groups": [
@@ -4141,7 +3719,6 @@
         {
           "type": "priority",
           "functions": [
-            "f043",
             "f018",
             "f016",
             "f001"

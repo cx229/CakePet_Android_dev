@@ -85,6 +85,8 @@ internal class EngineRegistry {
             Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
             Capability("self.visible", "可见", listOf("role"), "self", "boolean", listOf()),
             Capability("self.config.autoForage", "自动觅食", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.relativeVx", "横向速度（角色宽度/秒）", listOf("role"), "self", "number", listOf()),
+            Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.vx", "横向速度", listOf("role"), "self", "number", listOf()),
             Capability("self.viewWidth", "显示宽度", listOf("role"), "self", "number", listOf()),
             Capability("self.foodLureActive", "吸引状态", listOf("role"), "self", "boolean", listOf()),

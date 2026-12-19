@@ -138,6 +138,8 @@ class PetView @JvmOverloads constructor(
                     imageManager.forageSelected = configuredForageTarget != null
                 }
             }
+            registry.variable("self.relativeVx") { if (width > 0) physics.vx.toDouble() / width else 0.0 }
+            registry.variable("self.idle") { !physics.isDragging && !physics.isThrowing && !flying && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.vx") { physics.vx }
             registry.variable("self.viewWidth") { width }
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
