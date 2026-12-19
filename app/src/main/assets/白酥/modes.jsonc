@@ -3129,6 +3129,47 @@
           "speed": "[event.speed]"
         }
       ]
+    },
+    "f040": {
+      "name": "菜单动作",
+      "groups": [
+        "其他"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "menu.actionSelected"
+          },
+          {
+            "compare": [
+              "[self.interactionReady]",
+              "==",
+              true
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "宕机",
+            "摇头",
+            "趴着",
+            "扒鱼",
+            "走路",
+            "蠕动",
+            "滚动",
+            "高兴"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off"
+        }
+      ]
     }
   },
   "rules": {
@@ -3149,28 +3190,10 @@
     },
     "r004": {
       "conditions": {
-        "any": [
-          {
-            "event": "role.initialized"
-          },
-          {
-            "event": "role.reset"
-          },
-          {
-            "event": "animation.selection"
-          },
-          {
-            "event": "state.resume"
-          },
-          {
-            "event": "config.movementChanged"
-          },
-          {
-            "event": "state.scan"
-          },
-          {
-            "event": "physics.rollEntered"
-          }
+        "compare": [
+          "[self.interactionReady]",
+          "==",
+          true
         ]
       },
       "selection": [

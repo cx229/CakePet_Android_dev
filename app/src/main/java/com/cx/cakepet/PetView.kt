@@ -82,6 +82,7 @@ class PetView @JvmOverloads constructor(
         configuredEngine = imageManager.functionConfig?.let { root ->
             val registry = EngineRegistry()
             registry.event("input.doubleTap")
+            registry.event("menu.actionSelected")
             registry.event("input.dragStart")
             registry.action("physics.detach") { _, _ -> detachForDrag() }
             registry.action("physics.climbExit") { _, _ -> restoreBaseGravity() }
@@ -145,12 +146,6 @@ class PetView @JvmOverloads constructor(
                     val y = (target["relativeY"] as? Number)?.toFloat()
                     if (x != null && y != null) faceFoodLure(x, y)
                 }
-            }
-            registry.action("facing.foodLure") { a, c ->
-                val target = c.value(a.opt("target")) as? Map<*, *>
-                val x = (target?.get("relativeX") as? Number)?.toFloat()
-                val y = (target?.get("relativeY") as? Number)?.toFloat()
-                if (x != null && y != null) faceFoodLure(x, y)
             }
             registry.action("movement.forage") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
@@ -1622,7 +1617,15 @@ class PetView @JvmOverloads constructor(
         dispatchFunctionEvent("input.doubleTap")
     }
 
-    fun triggerMenuMode(name: String) {
+    fun triggerMenuMode(name: String, functionId: String? = null) {
+        val root = imageManager.functionConfig
+        if (root != null) {
+            val selected = FunctionAvailability.menuActions(root).firstOrNull {
+                it.second == name && (functionId == null || it.first == functionId)
+            } ?: return
+            configuredEngine?.dispatch("menu.actionSelected", mapOf("mode" to name), onlyFunction = selected.first)
+            return
+        }
         if (!canTriggerInteraction() || name !in imageManager.leavesOf("menu", "pool")) return
         playOnce(name, listOf("menu", "pool"))
     }

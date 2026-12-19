@@ -14,10 +14,15 @@ internal object RuleEngine {
         else -> value.toString()
     }
     private fun fact(node: JSONObject): String {
-        val compare = node.optJSONArray("compare")
+        val negated = node.optJSONObject("not")
+        val compare = (negated ?: node).optJSONArray("compare")
         if (compare != null && compare.length() == 3 && compare.opt(2) is Boolean && compare.optString(1) in setOf("==", "!=")) {
-            val value = compare.optBoolean(2) == (compare.optString(1) == "==")
+            val value = (compare.optBoolean(2) == (compare.optString(1) == "==")) != (negated != null)
             return canonical(JSONObject().put("compare", org.json.JSONArray().put(compare.opt(0)).put("==").put(value)))
+        }
+        if (negated != null) return "{\"not\":" + fact(negated) + "}"
+        for (kind in listOf("all", "any")) node.optJSONArray(kind)?.let { children ->
+            return "{\"" + kind + "\":[" + EngineRegistry.objects(children).map(::fact).distinct().sorted().joinToString(",") + "]}"
         }
         return canonical(node)
     }

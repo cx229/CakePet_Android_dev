@@ -4050,11 +4050,11 @@ class PetService : Service() {
      * 所选 Mode 自行控制循环与 nextMode；菜单触发只负责启动交互。
      * 不通过 loop 属性猜测用户想要的功能生命周期。
      */
-    fun performMenuMode(roleId: String, mode: String?, target: PetView?) {
+    fun performMenuMode(roleId: String, mode: String?, target: PetView?, functionId: String? = null) {
         if (mode.isNullOrEmpty()) return
         val tv = target ?: pets.firstOrNull { it.roleId == roleId }?.view ?: return
         // Menu playback is independent of the physical snap environment.
-        tv.triggerMenuMode(mode)
+        tv.triggerMenuMode(mode, functionId)
     }
 
     /** 彻底退出：持久化退出意图，释放资源，停止服务并结束整个应用进程。 */

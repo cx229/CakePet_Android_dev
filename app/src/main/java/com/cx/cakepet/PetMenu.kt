@@ -197,7 +197,8 @@ class PetMenu(
         }
         val container = v.findViewById<LinearLayout>(R.id.act_container)
         val pack = service.spritePackForRole(roleId)
-        val items = pack.functions[listOf("menu", "pool")].orEmpty()
+        val items: List<Pair<String?, String>> = pack.functionConfig?.let(FunctionAvailability::menuActions)
+            ?: pack.functions[listOf("menu", "pool")].orEmpty().map { null to it }
         if (items.isEmpty()) return v
 
         // 每行三列，逐行构建；末行不足三列时用等宽占位补齐，保证网格整齐
@@ -214,12 +215,12 @@ class PetMenu(
                 }
                 container.addView(row)
             }
-            val mode = items[i]
+            val (functionId, mode) = items[i]
             val cell = LayoutInflater.from(ctx)
                 .inflate(R.layout.item_menu_action, row, false) as android.widget.TextView
             cell.text = mode
             cell.setOnClickListener {
-                service.performMenuMode(roleId, mode, petView)
+                service.performMenuMode(roleId, mode, petView, functionId)
                 dismiss()
             }
             row?.addView(cell)

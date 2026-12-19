@@ -40,7 +40,8 @@ internal class FunctionEngine(
     private fun resolve(value: Any?): Any? =
         if (value is RuntimeVariableStore.ObjectRef) (registry.queries[value.source] ?: variableStore.queries[value.source])?.read()?.firstOrNull { it["object"] === value.identity }
         else value
-    private val pending = java.util.ArrayDeque<Pair<String, Map<String, Any?>>>()
+    private data class Dispatch(val event: String, val payload: Map<String, Any?>, val onlyFunction: String?)
+    private val pending = java.util.ArrayDeque<Dispatch>()
     private var dispatching = false
 
     fun reload(root: JSONObject) {
@@ -107,15 +108,15 @@ internal class FunctionEngine(
         reload(root)
     }
 
-    fun dispatch(event: String, payload: Map<String, Any?> = emptyMap()) {
+    fun dispatch(event: String, payload: Map<String, Any?> = emptyMap(), onlyFunction: String? = null) {
         require(event in registry.events) { "Unregistered event: $event" }
-        pending.addLast(event to payload.toMap())
+        pending.addLast(Dispatch(event, payload.toMap(), onlyFunction))
         if (dispatching) return
         dispatching = true
         try {
             var budget = 128
             while (pending.isNotEmpty() && budget-- > 0) {
-                val (id, data) = pending.removeFirst()
+                val (id, data, requestedFunction) = pending.removeFirst()
                 val snapshot = registry.variables.mapValues { it.value.read() }
                 val querySnapshot = registry.queries.mapValues { (_, source) ->
                     val objects = source.read()
@@ -131,6 +132,7 @@ internal class FunctionEngine(
                 val contexts = mutableMapOf<String, FunctionContext>()
                 val continuing = mutableSetOf<String>()
                 val eligible = definitions.values.filter {
+                    if (requestedFunction != null && it.id != requestedFunction) return@filter false
                     val local = ctx.fork()
                     if (policy == "selection" && it.continuation?.let { guard -> ConditionEvaluator.matches(guard, local) } == true) {
                         contexts[it.id] = local
@@ -176,7 +178,7 @@ internal class FunctionEngine(
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
                             if (resource == "animation" && animationStarted && registry.appendAnimation != null) {
-                                registry.appendAnimation?.invoke(EngineRegistry.strings(action.optJSONArray("modes")), action.optBoolean("interrupt"), action.optBoolean("avoidCurrent"))
+                                registry.appendAnimation?.invoke(EngineRegistry.animationModes(action, context), action.optBoolean("interrupt"), action.optBoolean("avoidCurrent"))
                             } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
                                 registry.appendThinking?.invoke(action)
                             } else {

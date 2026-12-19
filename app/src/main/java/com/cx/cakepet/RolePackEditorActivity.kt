@@ -4776,8 +4776,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val groupCard=dialogSection()
             fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(detailSectionHeader("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups() } }) }
             redrawGroups(); addDetailSection(form,groupCard)
-            val scope = v2Select(form, "适用对象", listOf("role","preview","food","roleLifecycle","foodHit"),
-                listOf("桌面角色","首页预览","食物","角色计时与对象","食物命中"), fn.optString("scope","role"))
+            val scope = v2Select(form, "适用对象", listOf("role","preview","food","roleLifecycle"),
+                listOf("桌面角色","首页预览","食物","角色计时与对象"), fn.optString("scope","role"))
             val probability = entry(form, "触发概率（%）", if (fn.opt("probability") is String) fn.optString("probability") else (fn.optDouble("probability",1.0)*100).toString())
             form.addView(button("选择概率变量") {
                 val options=EngineRegistry.Catalog.variableDefinitions.values.filter { scope() in it.scopes && it.type=="number" }.map { it.id to it.name }+
@@ -5336,7 +5336,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val resources=dialogSection()
                 resources.addView(text("同类行为的执行关系",15f))
                 resources.addView(text("勾选后，仅执行排序最靠前的功能中对应的行为，其他行为仍可执行。",12f))
-                val resourceLabels=linkedMapOf("animation" to "动画", "thinking" to "碎碎念")
+                val candidateResources=candidates.flatMap { (_,fn) -> v2Actions(fn).mapNotNull(EngineRegistry.Catalog::resource) }.toSet() + exclusiveResources
+                val resourceLabels=EngineRegistry.Catalog.resourceLabels.filterKeys { it in candidateResources || it in setOf("animation","thinking") }.toMutableMap()
                 v2Entries(field="variables").forEach { (id,v) -> resourceLabels["variable:$id"]=v.optString("name",id) }
                 resourceLabels.forEach { (id,name) -> resources.addView(CheckBox(this).apply {
                     text="$name · 独占"; isChecked=id in exclusiveResources

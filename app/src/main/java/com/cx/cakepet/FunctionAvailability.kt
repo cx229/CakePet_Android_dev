@@ -30,6 +30,10 @@ internal object FunctionAvailability {
         if(a!=null && a.optString(0)=="[$key]" && a.optString(1)=="==" && a.opt(2)==value) return true
         return listOf("all","any").any { field -> EngineRegistry.objects(node.optJSONArray(field)).any { comparison(it,key,value) } }
     }
+    private fun containsEvent(node: JSONObject, event: String): Boolean =
+        node.optString("event") == event || listOf("all","any").any { key ->
+            EngineRegistry.objects(node.optJSONArray(key)).any { containsEvent(it,event) }
+        }
     private fun matches(f: Facts, path: String): Boolean {
         fun event(vararg ids: String)=ids.any { it in f.events }
         fun action(vararg ids: String)=ids.any { it in f.actions }
@@ -38,13 +42,13 @@ internal object FunctionAvailability {
         fun snapped(value:Boolean)=eq("self.snapped",value)
         val animation=action("animation.set")
         return when(path) {
-            "standby/pool" -> f.scope=="role" && animation && event("role.initialized") && eq("self.config.moveEnabled",true)
-            "standby/static_pool" -> f.scope=="role" && animation && event("role.initialized") && eq("self.config.moveEnabled",false)
-            "touch/roll" -> event("physics.rollEntered") || action("physics.throw","physics.roll")
+            "standby/pool" -> f.scope=="role" && animation && (eq("self.idle",true) || event("role.initialized")) && !eq("self.config.moveEnabled",false)
+            "standby/static_pool" -> f.scope=="role" && animation && (eq("self.idle",true) || event("role.initialized")) && !eq("self.config.moveEnabled",true)
+            "touch/roll" -> animation && (event("physics.rollEntered") || eq("self.throwing",true))
             "touch/jump_down" -> event("physics.throwEnded")
             "touch/lift_up" -> eq("self.dragging",true)
             "snap/snap_head" -> event("physics.snapEntered")
-            "snap/pool" -> animation && snapped(true) && event("animation.selection","state.resume") && !ref("self.vars.lureTarget.held")
+            "snap/pool" -> animation && (eq("self.snapIdle",true) || snapped(true) && event("animation.selection","state.resume"))
             "snap/pat_head/pat_head" -> event("input.doubleTap") && snapped(true)
             "pat_head/pat_head" -> event("input.doubleTap") && !snapped(true)
             "snap/feed/lure" -> snapped(true) && action("food.lure.start")
@@ -59,14 +63,14 @@ internal object FunctionAvailability {
             "climb/forage/move" -> action("movement.forage") || eq("self.forageTravelActive",true)
             "menu/preview" -> f.scope=="preview" && eq("self.previewSource","preview")
             "menu/summoned" -> f.scope=="preview" && eq("self.previewSource","summoned")
-            "menu/pool" -> event("menu.opened")
-            else -> when(path.substringBefore('/')) {
-                "standby" -> event("role.initialized","role.reset","state.resume")
+            "menu/pool" -> f.scope=="role" && animation && containsEvent(f.condition,"menu.actionSelected")
+            else -> if(path.startsWith("touch/lift_up/")) eq("self.dragging",true) && animation else when(path.substringBefore('/')) {
+                "standby" -> eq("self.idle",true) || event("role.initialized","role.reset","state.resume")
                 "touch" -> event("input.dragStart","input.dragEnd","physics.throwEnded","physics.rollEntered") || ref("self.dragging","self.throwing","self.config.throwEnabled") || action("physics.throw","physics.roll","movement.drag")
-                "snap" -> event("physics.snapEntered") || ref("self.snapped") || action("physics.attach","physics.detach")
-                "feed" -> event("food.consumed","food.lureLost","food.dropHit","food.forageHit","timer.foodSpawn","timer.foodExpire","menu.feed") || action("food.lure.start","food.consume","object.create","size.add")
-                "climb" -> action("physics.climb","physics.climbExit","physics.leap","movement.forage") || ref("self.config.wallClimb","self.config.leapEnabled","self.config.autoForage")
-                "menu" -> f.scope=="preview" || event("menu.feed")
+                "snap" -> event("physics.snapEntered") || ref("self.snapped","self.snapIdle") || action("physics.attach","physics.detach")
+                "feed" -> event("food.consumed","food.lureLost","timer.foodSpawn","timer.foodExpire","menu.feed") || action("food.lure.start","food.consume","object.create","size.add")
+                "climb" -> action("physics.climb","physics.climbExit","physics.leap","movement.forage") || ref("self.config.wallClimb","self.config.leapEnabled","self.config.autoForage","self.config.forageEnabled")
+                "menu" -> f.scope=="preview" || event("menu.feed","menu.actionSelected")
                 "pat_head" -> event("input.doubleTap","input.tap")
                 else -> false
             }
@@ -80,7 +84,7 @@ internal object FunctionAvailability {
             paths.isEmpty() || paths.any { matches(f,it) }
         }.toList()
     }
-    private val legacyPaths=listOf("standby/pool","standby/static_pool","touch/roll","touch/jump_down","touch/lift_up/slow","touch/lift_up/left_medium","touch/lift_up/left_fast","touch/lift_up/right_medium","touch/lift_up/right_fast","snap/snap_head","snap/pool","snap/pat_head/pat_head","pat_head/pat_head","snap/feed/lure","feed/lure","snap/feed/lure_fail","feed/lure_fail","snap/feed/eat","feed/eat","feed/food","climb/leap/leap","climb/leap/landing","climb/forage/move","menu/preview","menu/summoned")
+    private val legacyPaths=listOf("standby/pool","standby/static_pool","touch/roll","touch/jump_down","touch/lift_up/slow","touch/lift_up/left_medium","touch/lift_up/left_fast","touch/lift_up/right_medium","touch/lift_up/right_fast","snap/snap_head","snap/pool","snap/pat_head/pat_head","pat_head/pat_head","snap/feed/lure","feed/lure","snap/feed/lure_fail","feed/lure_fail","snap/feed/eat","feed/eat","feed/food","climb/leap/leap","climb/leap/landing","climb/forage/move","menu/preview","menu/summoned","menu/pool")
     fun project(root: JSONObject): Map<List<String>, List<String>> {
         val functions=root.optJSONObject("functions") ?: return emptyMap()
         return legacyPaths.associate { path ->
@@ -91,8 +95,23 @@ internal object FunctionAvailability {
             }.distinct()
         }.filterValues { it.isNotEmpty() }
     }
+    /** Menu items retain their authoring function ID even when modes are shared. */
+    fun menuActions(root: JSONObject): List<Pair<String,String>> {
+        val functions = root.optJSONObject("functions") ?: return emptyList()
+        return related(root,listOf("menu/pool")).flatMap { id ->
+            EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
+                .filter { it.optString("type") == "animation.set" }
+                .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.distinct().map { id to it }
+        }
+    }
     fun initialModes(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
+        val normal = related(root,listOf("standby/pool")).flatMap { id ->
+            EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
+                .filter { it.optString("type") == "animation.set" }
+                .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
+        }.distinct()
+        if (normal.isNotEmpty()) return normal
         fun containsStart(node: JSONObject): Boolean =
             node.optString("event") == "role.initialized" ||
                 listOf("all", "any").any { key -> EngineRegistry.objects(node.optJSONArray(key)).any(::containsStart) }

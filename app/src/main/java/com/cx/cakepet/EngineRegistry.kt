@@ -16,9 +16,14 @@ internal class EngineRegistry {
                           val dispatchPolicy: String = "event")
     object Catalog {
         val presentationActions = setOf("animation.set", "thinking.set")
+        val resourceLabels = linkedMapOf("animation" to "动画", "thinking" to "碎碎念",
+            "system:size" to "角色大小", "system:velocity" to "移动速度", "system:facing" to "朝向")
         fun resource(action: JSONObject): String? = when (action.optString("type")) {
             "animation.set" -> "animation"
             "thinking.set" -> "thinking"
+            "size.add" -> "system:size"
+            "velocity.set" -> "system:velocity"
+            "facing.food", "facing.randomize" -> "system:facing"
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
         }
@@ -58,7 +63,7 @@ internal class EngineRegistry {
             else -> id
         }
         fun parameterLabel(id: String): String = when(id) {
-            "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
+            "mode" -> "所选动画"; "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
@@ -69,6 +74,7 @@ internal class EngineRegistry {
     
         val eventDefinitions = listOf(
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
+            Capability("menu.actionSelected", "选择菜单动作", listOf("role"), "menu", "", listOf(Parameter("mode", "string", true, listOf(), null))),
             Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
             Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
             Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
@@ -85,8 +91,6 @@ internal class EngineRegistry {
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
-            Capability("food.dropHit", "手动投食命中", listOf("foodHit"), "food", "", listOf(Parameter("food", "object", true, listOf(), null))),
-            Capability("food.forageHit", "觅食命中", listOf("foodHit"), "food", "", listOf(Parameter("food", "object", true, listOf(), null))),
             Capability("object.created", "对象创建", listOf("food"), "object", "", listOf()),
             Capability("timer.foodExpire", "食物过期", listOf("food"), "timer", "", listOf()),
             Capability("timer.foodSpawn", "食物刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
@@ -135,7 +139,6 @@ internal class EngineRegistry {
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
             Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "number", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
-            Capability("facing.foodLure", "吸引朝向", listOf("role"), "facing", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("movement.forage", "觅食导航", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall"), null))),
             Capability("food.lure.stop", "停止吸引", listOf("role"), "food", "", listOf(Parameter("resume", "boolean", false, listOf(), "false"))),
@@ -151,12 +154,12 @@ internal class EngineRegistry {
             Capability("facing.randomize", "随机朝向", listOf("role"), "facing", "", listOf()),
             Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), "30"))),
             Capability("vibration.bounce", "反弹振动", listOf("role"), "vibration", "", listOf(Parameter("speed", "number", true, listOf(), null))),
-            Capability("food.consume", "消耗食物", listOf("role", "foodHit"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("food.consume", "消耗食物", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("object.remove", "移除对象", listOf("food"), "object", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("object.create", "创建食物", listOf("roleLifecycle"), "object", "", listOf(Parameter("objectType", "enum", true, listOf("food"), null))),
             Capability("timer.foodSpawnReset", "重置刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
-            Capability("variable.set", "保存变量", listOf("role", "preview", "food", "foodHit", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
-            Capability("variable.clear", "清除变量", listOf("role", "preview", "food", "foodHit", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
+            Capability("variable.set", "保存变量", listOf("role", "preview", "food", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
+            Capability("variable.clear", "清除变量", listOf("role", "preview", "food", "roleLifecycle"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
         ).associateBy { it.id }
         val foodProperties = listOf(Parameter("object", "object"), Parameter("x", "number"),
             Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"),
@@ -204,11 +207,17 @@ internal class EngineRegistry {
     internal var appendThinking: ((JSONObject) -> Unit)? = null
     internal var appendAnimation: ((List<String>, Boolean, Boolean) -> Unit)? = null
     fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {
-        action("animation.set") { a, _ ->
-            play(strings(a.optJSONArray("modes")), a.optBoolean("interrupt", false), a.optBoolean("avoidCurrent", false))
+        action("animation.set") { a, context ->
+            play(animationModes(a, context), a.optBoolean("interrupt", false), a.optBoolean("avoidCurrent", false))
         }
     }
     companion object {
+        /** A manual menu choice narrows an authored pool, not the other actions of its function. */
+        fun animationModes(action: JSONObject, context: FunctionContext): List<String> {
+            val modes = strings(action.optJSONArray("modes"))
+            val chosen = if (context.event == "menu.actionSelected") context.payload["mode"] as? String else null
+            return if (chosen != null && chosen in modes) listOf(chosen) else modes
+        }
         fun items(a: JSONArray?): List<Any?> =
             if (a == null) emptyList() else (0 until a.length()).map { a.opt(it) }
         fun objects(a: JSONArray?): List<JSONObject> = items(a).filterIsInstance<JSONObject>()
