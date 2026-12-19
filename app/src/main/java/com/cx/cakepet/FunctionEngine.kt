@@ -75,7 +75,7 @@ internal class FunctionEngine(
                 if (!ConditionEvaluator.valid(condition, registry) ||
                     actions.size != arr.length() || actions.isEmpty() ||
                     !actions.all { action -> registry.supportsAction(action) &&
-                        (!action.has("conditions") || action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry) } == true) }) {
+                        (!action.has("conditions") || action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry, ConditionEvaluator.queryOutputs(condition)) } == true) }) {
                     android.util.Log.w("FunctionEngine", "Unsupported function: $id")
                     continue
                 }
@@ -140,7 +140,7 @@ internal class FunctionEngine(
                     val stateLocal = stateContext.fork()
                     val condition = ConditionEvaluator.matches(it.conditions, local)
                     val state = ConditionEvaluator.matches(it.conditions, stateLocal)
-                    contexts[it.id] = if (stateScan && !local.matchedEvent) stateLocal else local
+                    contexts[it.id] = if (condition && local.matchedEvent) local else if (state) stateLocal else local
                     val prior = activeConditions[it.id] == true
                     if (stateScan || refresh) activeConditions[it.id] = state
                     val presentation = it.actions.all { action ->

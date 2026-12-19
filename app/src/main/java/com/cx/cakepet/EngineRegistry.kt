@@ -41,7 +41,7 @@ internal class EngineRegistry {
                 val def = action?.let { actionDefinitions[it.optString("type")] }
                 if (action == null || def == null || scope !in def.scopes) issues.add("行为 ${index + 1} 不适用于当前对象")
                 else {
-                    if (action.has("conditions") && action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("${def.name}：执行条件不受支持")
+                    if (action.has("conditions") && action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry, condition?.let(ConditionEvaluator::queryOutputs).orEmpty()) } != true) issues.add("${def.name}：执行条件不受支持")
                     val absent = def.parameters.filter { it.required && (!action.has(it.id) || action.isNull(it.id)) }
                     if (absent.isNotEmpty()) issues.add("${def.name}：缺少 " + absent.joinToString("、") { parameterLabel(it.id) })
                     if (action.optString("type") in setOf("variable.set", "variable.clear") &&
@@ -344,6 +344,15 @@ internal object ConditionEvaluator {
             else -> false
         }
     }
+    fun queryOutputs(node: JSONObject): Set<String> {
+        node.optJSONObject("query")?.let { return setOf(it.optString("output")).filter { id -> id.isNotBlank() }.toSet() }
+        if (node.has("all")) return EngineRegistry.objects(node.optJSONArray("all")).flatMap { queryOutputs(it) }.toSet()
+        if (node.has("any")) {
+            val branches = EngineRegistry.objects(node.optJSONArray("any")).map { queryOutputs(it) }
+            return branches.reduceOrNull { a, b -> a intersect b }.orEmpty()
+        }
+        return emptySet()
+    }
     fun valid(node: JSONObject, registry: EngineRegistry, locals: Set<String> = emptySet()): Boolean {
         if (node.length() != 1) return false
         fun operand(value: Any?): Boolean {
@@ -362,7 +371,13 @@ internal object ConditionEvaluator {
             node.has("event") -> node.optString("event") in registry.events
             node.has("all") || node.has("any") -> {
                 val arr = node.optJSONArray(if (node.has("all")) "all" else "any") ?: return false
-                EngineRegistry.items(arr).all { it is JSONObject && valid(it, registry, locals) }
+                if (node.has("all")) {
+                    val available = locals.toMutableSet()
+                    EngineRegistry.items(arr).all { child ->
+                        if (child !is JSONObject || !valid(child, registry, available)) false
+                        else { available.addAll(queryOutputs(child)); true }
+                    }
+                } else EngineRegistry.items(arr).all { it is JSONObject && valid(it, registry, locals) }
             }
             node.has("not") -> node.optJSONObject("not")?.let { valid(it, registry, locals) } ?: false
             node.has("query") -> {

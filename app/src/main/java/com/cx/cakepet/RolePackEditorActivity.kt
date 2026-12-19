@@ -5026,7 +5026,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2QueryOutputs(node: JSONObject?): List<String> {
         if(node==null) return emptyList()
         node.optJSONObject("query")?.let { return listOf(it.optString("output")).filter { id -> id.isNotBlank() } }
-        return listOf("all","any").flatMap { field -> EngineRegistry.objects(node.optJSONArray(field)).flatMap { v2QueryOutputs(it) } }.distinct()
+        return ConditionEvaluator.queryOutputs(node).toList()
     }
     private fun v2Value(raw: String, previous: Any? = null): Any {
         if(previous is JSONObject && previous.optString("expression")==raw.trim()) return previous
@@ -5248,6 +5248,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val row=detailListRow()
                     val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
                     labels.addView(text(fn.optString("name",id),13f))
+                    fn.optJSONObject("conditions")?.let { labels.addView(text(v2ConditionLabel(it),11f).apply { setTextColor(getColor(R.color.cp_note)) }) }
                     if(id !in matchingIds) labels.addView(text("当前场景未完整匹配 · 保留已有配置",11f).apply { setTextColor(getColor(R.color.cp_note)) })
                     labels.addView(text(v2Actions(fn).map(::v2ActionLabel).distinct().joinToString(" · "),10f).apply { setTextColor(getColor(R.color.cp_note)); maxLines=2; ellipsize=TextUtils.TruncateAt.END })
                     row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
@@ -5343,7 +5344,23 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }) }
                 addDetailSection(content,resources)
             }
-            form.addView(button("编辑条件组合") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
+            form.addView(button("选择场景条件") {
+                val current = rule.getJSONObject("conditions")
+                val facts = if (current.has("all")) EngineRegistry.objects(current.optJSONArray("all")) else listOf(current)
+                val options = (facts + v2FilterOptions().values).distinctBy { it.toString() }
+                editor("选择场景条件", compact = true) { box ->
+                    val chosen = facts.map { it.toString() }.toMutableSet()
+                    options.forEach { node -> box.addView(CheckBox(this).apply {
+                        text = v2ConditionLabel(node); isChecked = node.toString() in chosen
+                        setOnCheckedChangeListener { _, on -> if (on) chosen.add(node.toString()) else chosen.remove(node.toString()) }
+                    }) }
+                    ({ val selected = options.filter { it.toString() in chosen }
+                        val scene = if (selected.size == 1) selected.first() else JSONObject().put("all", v2Array(selected))
+                        rule.put("conditions", scene); label.text = v2ConditionLabel(scene); draw()
+                    })
+                }
+            })
+            form.addView(button("编辑逻辑组合") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
             form.addView(content); draw()
             if(key!=null) form.addView(button("恢复继承") { change { it.getJSONObject("rules").remove(key) }; onSaved(); navigationDialogs.lastOrNull()?.dismiss() })
             ({ rule.put("exclude",v2Array(excluded)).put("selection",v2Array(selection)).put("order",v2Array(order)).put("exclusiveResources",v2Array(exclusiveResources))

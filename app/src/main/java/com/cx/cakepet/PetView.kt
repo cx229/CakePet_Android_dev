@@ -41,7 +41,11 @@ class PetView @JvmOverloads constructor(
     internal var configuredForageTarget: Any? = null
         private set
     internal fun clearConfiguredForage() {
+        val target = configuredForageTarget
         configuredForageTarget = null
+        if (target != null) runtimeVariables.values.entries.forEach { entry ->
+            if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
+        }
         forageActive = false
         imageManager.forageActive = false
         imageManager.forageSelected = false
@@ -90,11 +94,6 @@ class PetView @JvmOverloads constructor(
             registry.action("movement.drag") { a, _ ->
                 val enabled = a.optBoolean("enabled")
                 if (enabled) {
-                    val targets = listOfNotNull(configuredLureTarget, configuredForageTarget)
-                    runtimeVariables.values.entries.forEach { entry ->
-                        val identity = (entry.value as? RuntimeVariableStore.ObjectRef)?.identity
-                        if (targets.any { it === identity }) entry.setValue(null)
-                    }
                     detachForDrag()
                     restoreBaseGravity()
                     flying = false; pendingLeapMode = null
@@ -952,16 +951,12 @@ class PetView @JvmOverloads constructor(
             dispatchFunctionEvent("role.initialized")
         }
         updateAnimByState()
+        if (usesFunctionEngine) refreshConfiguredLure()
         if (usesFunctionEngine && configuredForageTarget != null && (!wallClimb || !autoForage || useStaticPool)) {
-            val target = configuredForageTarget
             clearConfiguredForage()
-            runtimeVariables.values.entries.forEach { entry ->
-                if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
-            }
             dispatchFunctionEvent("animation.selection")
         }
         dispatchFunctionEvent("state.scan")
-        if (usesFunctionEngine) refreshConfiguredLure()
         // Treat the previous animation chain as finished and ask the existing
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
