@@ -38,9 +38,9 @@ internal class EngineRegistry {
         fun resource(action: JSONObject): String? = when (action.optString("type")) {
             "animation.set" -> "animation"
             "thinking.set" -> "thinking"
-            "size.add" -> "system:size"
+            "size.add", "size.subtract", "size.set", "size.reset" -> "system:size"
             "velocity.set" -> "system:velocity"
-            "facing.food", "facing.randomize" -> "system:facing"
+            "facing.food", "facing.randomize", "facing.reverse" -> "system:facing"
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
         }
@@ -92,11 +92,11 @@ internal class EngineRegistry {
         val eventDefinitions = listOf(
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("menu.actionSelected", "选择菜单动作", listOf("role"), "menu", "", listOf(Parameter("mode", "string", true, listOf(), null))),
-            Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
+            Capability("input.dragStart", "开始拖动", listOf("role"), "input", "", listOf()),
             Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
             Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
             Capability("physics.rollEntered", "开始抛掷", listOf("role"), "physics", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("role.initialized", "初始化", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("role.initialized", "角色初始化", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("role.reset", "复位", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
@@ -111,14 +111,17 @@ internal class EngineRegistry {
             Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
-            Capability("object.created", "对象创建", listOf("food"), "object", "", listOf()),
-            Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("object.created", "食物创建", listOf("food"), "object", "", listOf()),
+            Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
         val variableDefinitions = listOf(
+            Capability("self.scale", "当前大小", listOf("role"), "self", "number"),
+            Capability("self.climbing", "攀岩状态", listOf("role"), "self", "boolean"),
+            Capability("self.vy", "纵向速度", listOf("role"), "self", "number"),
             Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
             Capability("self.visible", "可见", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.config.autoForage", "自动觅食", listOf("role"), "self", "boolean", listOf(), switchValue = true),
+            Capability("self.config.autoForage", "自动觅食开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.relativeVx", "横向速度（角色宽度/秒）", listOf("role"), "self", "number", listOf()),
             Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.interactionReady", "可交互状态", listOf("role"), "self", "boolean", listOf()),
@@ -139,7 +142,7 @@ internal class EngineRegistry {
             Capability("self.config.throwEnabled", "抛掷开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.config.throwCoeff", "抛掷系数", listOf("role"), "self", "number", listOf()),
             Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
-            Capability("self.config.bounceVibrate", "反弹振动", listOf("role"), "self", "boolean", listOf(), switchValue = true),
+            Capability("self.config.bounceVibrate", "反弹振动开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self", "自身", listOf("food"), "self", "object", listOf()),
             Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
             Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf(), switchValue = true)
@@ -150,14 +153,18 @@ internal class EngineRegistry {
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
+            Capability("size.subtract", "缩小角色", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.set", "设置角色大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.reset", "恢复默认大小", listOf("role"), "size"),
+            Capability("facing.reverse", "反转朝向", listOf("role"), "facing"),
             Capability("size.add", "增加大小", listOf("role"), "size", "", listOf(Parameter("value", "number", true, listOf(), null), Parameter("limit", "number", true, listOf(), null))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
-            Capability("movement.forage", "觅食导航", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
+            Capability("movement.forage", "开始觅食", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall"), null))),
             Capability("food.lure.stop", "停止吸引", listOf("role"), "food", "", listOf(Parameter("resume", "boolean", false, listOf(), "false"))),
             Capability("facing.food", "朝向食物", listOf("role"), "facing", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
-            Capability("animation.set", "更新动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
-            Capability("thinking.set", "更新碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("cycle", "hold", "off"), "cycle"), Parameter("pool", "thinkingPool", false, listOf(), null))),
+            Capability("animation.set", "设置动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
+            Capability("thinking.set", "设置碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("cycle", "hold", "off"), "cycle"), Parameter("pool", "thinkingPool", false, listOf(), null))),
             Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
             Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", true, listOf(), null))),
             Capability("physics.roll", "翻滚", listOf("role"), "physics", "", listOf()),

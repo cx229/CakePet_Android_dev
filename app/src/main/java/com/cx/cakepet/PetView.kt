@@ -90,6 +90,7 @@ class PetView @JvmOverloads constructor(
     internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
     internal var configuredGrowth: ((Float, Float) -> Unit)? = null
+    internal var configuredSizeChange: ((String, Float) -> Unit)? = null
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
@@ -142,6 +143,15 @@ class PetView @JvmOverloads constructor(
                         if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === c.payload["food"]) entry.setValue(null)
                     }
                 }
+            }
+            registry.variable("self.scale") { getScale() }
+            registry.variable("self.climbing") { physics.isClimbing }
+            registry.variable("self.vy") { physics.vy }
+            registry.action("size.subtract") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("subtract", it) } }
+            registry.action("size.set") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("set", it) } }
+            registry.action("size.reset") { _, _ -> configuredSizeChange?.invoke("reset", 0f) }
+            registry.action("facing.reverse") { _, _ ->
+                when { flying -> flipX = !flipX; physics.isClimbing -> climbFlipX = !climbFlipX; physics.isSnapped -> snapFlipX = !snapFlipX; else -> flipX = !flipX }
             }
             registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
             registry.action("size.add") { a, c ->

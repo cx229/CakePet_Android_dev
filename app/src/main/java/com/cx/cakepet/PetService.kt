@@ -1058,6 +1058,7 @@ class PetService : Service() {
         view.configuredFaceFood = { x, y -> faceFood(view, x, y) }
         view.configuredScaleMax = { foodGrowthLimit(roleId) }
         view.configuredGrowth = { value, limit -> applyFoodGrowth(roleId, value, limit) }
+        view.configuredSizeChange = { operation, value -> changeConfiguredSize(roleId, operation, value) }
         view.onSizeChanged = { recalcBounds() }
         // 拖拽拉出吸附态：PetView 归零残留朝向后会回调，按非吸附态重算活动范围（minX/maxX 等）
         view.onSnapExit = { recalcBounds() }
@@ -1592,6 +1593,25 @@ class PetService : Service() {
     private fun foodGrowthLimit(roleId: String): Float =
         engines[roleId]?.bounds?.getBlocking(SettingsPage.MAIN)?.sliders
             ?.firstOrNull { it.key == "scale" }?.to ?: ConfigDefaults.FEED_GROW_MAX_SCALE
+
+    private fun changeConfiguredSize(roleId: String, operation: String, value: Float) {
+        if (!value.isFinite()) return
+        val rt = engines[roleId] ?: return
+        val bounds = rt.bounds.getBlocking(SettingsPage.MAIN).sliders.firstOrNull { it.key == "scale" }
+        val low = bounds?.from ?: 0.1f
+        val high = bounds?.to ?: ConfigDefaults.FEED_GROW_MAX_SCALE
+        scope.launch {
+            rt.config.update { old ->
+                val next = when (operation) {
+                    "subtract" -> old.scale - value.coerceAtLeast(0f)
+                    "set" -> value
+                    "reset" -> ConfigDefaults.SCALE
+                    else -> old.scale
+                }.coerceIn(low, high.coerceAtLeast(low))
+                old.copy(scale = next)
+            }
+        }
+    }
 
     private fun applyFoodGrowth(roleId: String, value: Float, limit: Float) {
         val rt = engines[roleId] ?: return

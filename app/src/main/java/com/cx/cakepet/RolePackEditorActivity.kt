@@ -823,6 +823,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         titleText = findViewById(R.id.tv_title)
         subtitleText = findViewById(R.id.tv_title_sub)
         findViewById<TextView>(R.id.tv_mode_more).setOnClickListener { anchor ->
+            if (screen == "functions") { v2PageMenu(anchor); return@setOnClickListener }
             if (screen != "mode") return@setOnClickListener
             val current = modeId
             UnifiedOptionMenu.show(anchor, listOf("重命名", "动画组"), emptySet()) { choice ->
@@ -1067,7 +1068,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         panel.removeAllViews()
         titleText.text = title
         findViewById<View>(R.id.tv_mode_more).visibility =
-            if (dest == "mode") View.VISIBLE else View.GONE
+            if (dest == "mode" || dest == "functions") View.VISIBLE else View.GONE
         subtitleText.text = root.optString("name")
         if (pageChanged && !restoringPage) {
             scroll.clearFocus()
@@ -4584,10 +4585,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     /** Card body edits directly; secondary operations have a separate hit target. */
     private fun v2EditRow(title: String, summary: String = "", edit: () -> Unit, menu: (() -> Unit)? = null): LinearLayout {
-        val row = detailListRow()
+        val row = detailListRow().apply {
+            selectionSurface(this)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) }
+            setPadding(px(8), 0, px(4), 0)
+        }
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(px(4), px(9), px(4), px(9))
+            setPadding(px(3), px(5), px(3), px(5))
             addView(text(title, 13f))
             if (summary.isNotBlank()) addView(text(summary, 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             rippleClick(this) { edit() }
@@ -4597,7 +4602,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             contentDescription = if (menu == null) "编辑" else "更多操作"
             setOnClickListener { (menu ?: edit)() }
-        }, LinearLayout.LayoutParams(px(38), px(44)))
+        }, LinearLayout.LayoutParams(px(36), px(40)))
         return row
     }
 
@@ -4741,12 +4746,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
             ({})
         }
     }
-    private fun v2Functions() {
-        val previousScroll=if(screen=="functions") scroll.scrollY else 0
-        section("功能", "functions")
-        actionPair("条件组合规则", { v2Rules() }, "变量", { v2Variables() })
-        action("检查功能配置") { v2InspectFunctions() }
-        actionPair("新建功能", { v2FunctionEditor(null) }, "新建分组", {
+    private fun v2PageMenu(anchor: View) {
+        UnifiedOptionMenu.show(anchor, listOf("新建功能", "新建分组", "条件组合规则", "变量管理", "检查功能配置", "功能说明"), emptySet()) { choice ->
+            when (choice) {
+                "新建功能" -> v2FunctionEditor(null)
+                "新建分组" -> v2NewGroup()
+                "条件组合规则" -> v2Rules()
+                "变量管理" -> v2Variables()
+                "检查功能配置" -> v2InspectFunctions()
+                "功能说明" -> v2Help("功能", "条件决定功能何时触发，行为决定触发后做什么。多个功能同时满足时，由条件组合规则决定执行关系。")
+            }
+        }
+    }
+    private fun v2NewGroup() {
             editor("新建分组", compact = true) { form ->
                 val name = entry(form, "分组名称", "")
                 ({ val value = name.text.toString().trim(); require(value.isNotBlank() && value!="未分组" && value !in v2Groups()) { "分组名称无效或已存在" }
@@ -4754,7 +4766,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         j.put("functionGroups", v2Array((a + value).distinct())) }
                     v2Expanded.add(value); v2Functions() })
             }
-        })
+
+    }
+    private fun v2Help(title: String, message: String) {
+        editor(title, compact = true, readOnly = true) { form ->
+            form.addView(text(message, 14f))
+            ({})
+        }
+    }
+    private fun v2HelpRow(title: String, info: String, explanation: String, click: () -> Unit): LinearLayout {
+        val row = detailSectionHeader(title, info, click)
+        row.addView(text("ⓘ", 15f).apply {
+            gravity = Gravity.CENTER
+            setTextColor(getColor(R.color.cp_note))
+            contentDescription = "$title 说明"
+            setOnClickListener { v2Help(title, explanation) }
+        }, 1, LinearLayout.LayoutParams(px(32), px(36)))
+        return row
+    }
+    private fun v2Functions() {
+        val previousScroll=if(screen=="functions") scroll.scrollY else 0
+        section("功能", "functions")
         val filterOptions=v2FilterOptions()
         v2Filters.retainAll(filterOptions.keys)
         functionItem(panel,"条件筛选",if(v2Filters.isEmpty()) "全部功能" else v2Filters.mapNotNull { filterOptions[it] }.joinToString(" · ",transform=::v2ConditionLabel),0) {
@@ -4915,7 +4947,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
-                conditions.addView(detailSectionHeader("条件", if (conditionsOpen) "收起" else "$count 项 · 展开") {
+                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "同一组合中的条件需要同时满足；不同组合满足任意一组即可。事件表示发生的事情，状态表示当前情况。") {
                     conditionsOpen = !conditionsOpen; drawConditions()
                 })
                 if (!conditionsOpen) {
@@ -4957,7 +4989,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 }
                             }
                         })
-                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
+                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
                     }
                     block.addView(detailSectionHeader("＋ 添加条件", "") {
                         v2ChooseCondition(scope(), context = branch) { added -> saveFacts(facts + added) }
@@ -4970,7 +5002,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(detailSectionHeader("行为", "添加") {
+                actions.addView(v2HelpRow("行为", "添加", "功能触发后执行这里的行为。可以为单个行为增加额外执行条件；多个功能的执行关系在条件组合规则中设置。") {
                     v2ChooseAction(scope(), fn.optJSONObject("conditions")) { chosen ->
                         v2EditAction(chosen, scope(), v2QueryOutputs(fn.optJSONObject("conditions")), fn.optJSONObject("conditions")) { a ->
                             fn.getJSONArray("actions").put(a); drawActions()
@@ -4979,7 +5011,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 })
                 EngineRegistry.items(fn.optJSONArray("actions")).forEachIndexed { index, item ->
                     val a=item as? JSONObject
-                    val actionCard=dialogSection()
+                    val actionCard=LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                     if(a==null) {
                         actionCard.addView(detailSectionHeader("未支持的行为","移除") {
                             fn.put("actions",v2Array(EngineRegistry.items(fn.optJSONArray("actions")).filterIndexed { i,_ -> i!=index })); drawActions()
@@ -5006,7 +5038,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             fn.put("actions", v2Array(list)); drawActions()
                         }
                     })
-                    addDetailSection(actions,actionCard)
+                    actions.addView(actionCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
                 }
             }
             drawConditions(); drawActions()
@@ -5106,7 +5138,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val events = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }
         val selectedEvents = v2EventIds(context)
         if (queryAlias == null) events.forEach {
-            val group = if (it.id in setOf("state.scan", "state.resume", "role.initialized", "role.reset", "config.movementChanged", "physics.rollEntered")) "其他引擎事件" else "事件"
+            val group = when (it.category) {
+                "input", "menu" -> "交互事件"
+                "physics" -> "移动与物理事件"
+                "food", "object" -> "食物事件"
+                else -> "其他引擎事件"
+            }
             add(group, it.name, JSONObject().put("event", it.id))
         }
         if (queryAlias != null) catalog.foodProperties.forEach {
@@ -5490,6 +5527,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val a = JSONObject(original.toString())
         val d = EngineRegistry.Catalog.actionDefinitions[a.optString("type")] ?: return
         editor(d.name, compact = true) { form ->
+            if (d.id.startsWith("size.")) form.addView(text("大小以角色设置中的倍率为单位，受大小阈值限制；修改会同步到该角色的大小设置。恢复大小使用软件默认倍率。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             val saves = mutableListOf<() -> Unit>()
             for (parameter in d.parameters) {
                 val key = parameter.id
@@ -5497,20 +5535,51 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     "animationPool" -> {
                         var selected = jsonStrings(a.optJSONArray(key))
                         var changed=false
-                        val summary = text(selected.joinToString(" · "),12f); form.addView(summary)
-                        form.addView(button("选择动画") { chooseModes(false,selected) { selected=it; changed=true; summary.text=it.joinToString(" · ") } })
+                        val card = dialogSection()
+                        fun drawPool() {
+                            card.removeAllViews()
+                            card.addView(detailSectionHeader("动画清单", "选择 · ${selected.size} 项") {
+                                chooseModes(false, selected) { selected=it; changed=true; drawPool() }
+                            })
+                            if (selected.isEmpty()) card.addView(text("尚未选择动画", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                            selected.forEach { mode ->
+                                val row = detailListRow()
+                                row.layoutParams = selectionRowParams()
+                                row.addView(ImageView(this).apply {
+                                    roleRandomFrame(listOf(mode), listOf(mode))?.let { setImageBitmap(it) }
+                                    scaleType = ImageView.ScaleType.FIT_CENTER
+                                }, LinearLayout.LayoutParams(px(40), px(40)))
+                                row.addView(text(mode, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+                                row.addView(text("−", 22f).apply {
+                                    gravity = Gravity.CENTER
+                                    contentDescription = "移除 $mode"
+                                    setOnClickListener { selected=selected.filter { it != mode }; changed=true; drawPool() }
+                                }, LinearLayout.LayoutParams(px(36), px(40)))
+                                card.addView(row)
+                            }
+                        }
+                        drawPool(); addDetailSection(form, card)
                         saves.add { if(changed || !a.has(key)) a.put(key,v2Array(selected)) }
                     }
                     "thinkingPool" -> {
                         var selected = thinkingPoolJson(a)
                         var changed=false
-                        val summary = text("${selected.size} 条",12f); form.addView(summary)
-                        form.addView(button("选择碎碎念") { chooseThinkingPool(selected,d.name) { selected=LinkedHashMap(it); changed=true; summary.text="${it.size} 条" } })
+                        val card = dialogSection()
+                        fun drawPool() {
+                            card.removeAllViews()
+                            card.addView(detailSectionHeader("碎碎念清单", "选择 · ${selected.size} 条") {
+                                chooseThinkingPool(selected,d.name) { selected=LinkedHashMap(it); changed=true; drawPool() }
+                            })
+                        }
+                        drawPool(); addDetailSection(form, card)
                         saves.add { if(changed || parameter.required && !a.has(key)) a.put(key,JSONObject().apply { selected.forEach { (id,t) -> put(id,JSONObject().put("min",t.first).put("max",t.second)) } }) }
                     }
                     "boolean" -> {
                         val control = Switch(this).apply { text = v2ParamLabel(key); isChecked=a.optBoolean(key,parameter.defaultValue=="true") }
-                        form.addView(control); val initial=control.isChecked
+                        val card = dialogSection()
+                        card.addView(control)
+                        if (key == "interrupt" || key == "avoidCurrent") card.addView(text(if (key == "interrupt") "允许打断当前正在播放的动画。" else "有其他可选动画时，避免再次选中当前动画。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                        addDetailSection(form, card); val initial=control.isChecked
                         saves.add { if(a.has(key) || parameter.required || control.isChecked!=initial) a.put(key,control.isChecked) }
                     }
                     "enum" -> {
