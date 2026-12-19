@@ -1042,6 +1042,8 @@ class PetService : Service() {
             }
         }
         view.onThinkingModeEntered = { config, texts -> petMsg.applyModeThinking(config, texts) }
+        view.onThinkingQueued = petMsg::appendThinking
+        view.onThinkingQueueReset = petMsg::clearThinkingQueue
         val (initialThinking, initialTexts) = view.currentThinkingConfiguration()
         petMsg.applyModeThinking(initialThinking, initialTexts)
 

@@ -195,7 +195,9 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.bounceVibrate") { bounceVibrateEnabled }
             registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
             registry.appendAnimation = imageManager::appendConfiguredMode
+            registry.appendThinking = { a -> onThinkingQueued?.invoke(PackThinking.config(a, "cycle")) }
             registry.action("thinking.set") { a, _ ->
+                onThinkingQueueReset?.invoke()
                 imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
@@ -297,6 +299,8 @@ class PetView @JvmOverloads constructor(
     // 回调
     var onLongPress: (() -> Unit)? = null
     var onDoubleTap: (() -> Unit)? = null
+    internal var onThinkingQueued: ((ThinkingConfig) -> Unit)? = null
+    internal var onThinkingQueueReset: (() -> Unit)? = null
     var onThinkingModeEntered: ((ThinkingConfig, Map<String, String>) -> Unit)? = null
     fun currentThinkingConfiguration(): Pair<ThinkingConfig, Map<String, String>> =
         imageManager.currentThinkingConfig()

@@ -307,7 +307,9 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun nextFrame(dtMs: Long): ImageModeManager.FrameStep {
         val current = clip ?: return ImageModeManager.FrameStep(false)
         // Physical flight never pauses a Mode's own frame timer or nextMode chain.
+        val previousCycle = current.debugCycleCount
         val step = current.advance(dtMs)
+        val queuedLoopBoundary = configuredQueue.isNotEmpty() && current.isInfiniteLoop && current.debugCycleCount != previousCycle
         if (step.modeChanged) {
             // A Mode transition is internal to the same function, even when the
             // destination is also mapped by another function or loops forever.
@@ -321,7 +323,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (step.changed) {
             frameMotionPending = true
         }
-        if (step.ended || step.timerRequested) {
+        if (step.ended || step.timerRequested || queuedLoopBoundary) {
             val endMode = if (forced) forcedReturn else null
             forced = false
             forcedReturn = null

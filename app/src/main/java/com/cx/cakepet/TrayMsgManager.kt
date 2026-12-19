@@ -237,7 +237,14 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
         advanceWhenDue()
     }
 
+    private val thinkingQueue = java.util.ArrayDeque<ThinkingConfig>()
+    fun clearThinkingQueue() { thinkingQueue.clear() }
+    fun appendThinking(config: ThinkingConfig) {
+        thinkingQueue.addLast(config)
+        advanceWhenDue()
+    }
     private fun enterRandomText() {
+        if (thinkingQueue.isNotEmpty()) effectiveThinking = thinkingQueue.removeFirst()
         val options = effectiveThinking.pool.filter { thinkingTexts[it]?.isNotBlank() == true }
         if (options.isEmpty()) {
             // Empty material pools are silent. Keep the rest timeline alive
@@ -246,7 +253,7 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
             showingText = false
             textView.text = ""
             textView.visibility = android.view.View.INVISIBLE
-            if (effectiveThinking.policy == "cycle") advanceWhenDue()
+            if (effectiveThinking.policy == "cycle" || thinkingQueue.isNotEmpty()) advanceWhenDue()
             return
         }
         enterText(options.random())
@@ -258,7 +265,7 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
         if (!enabled || previewActive || overrideActive) return
         val locked = (effectiveThinking.policy == "hold" && phaseId != null) ||
             (effectiveThinking.policy == "off" && phaseId == null)
-        if (locked) return
+        if (locked && thinkingQueue.isEmpty()) return
         val remaining = phaseTargetMs - elapsedPhase()
         if (remaining > 0L) {
             pendingRunnable = rotateRunnable
@@ -704,6 +711,7 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
 
     fun setEnabled(on: Boolean) {
         if (on == enabled) return
+        clearThinkingQueue()
         enabled = on
         crossRoleSuppressed = false
         overrideActive = false
