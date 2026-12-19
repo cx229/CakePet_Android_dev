@@ -4937,7 +4937,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val objectProperties=custom.filter { it.second.optString("type")=="object" }.flatMap { (id,v) -> EngineRegistry.Catalog.foodProperties.map { Triple(id,v.optString("name",id),it.id) } }
                         val keys = defs.map { "[${it.id}]" } + custom.map { "[self.vars.${it.first}]" } + eventFields.map { "[event.${it.id}]" } + objectProperties.map { "[self.vars.${it.first}.${it.third}]" } +
                             properties.map { "[$queryAlias.${it.id}]" }
-                        val labels = defs.map { it.name } + custom.map { it.second.optString("name",it.first) } + eventFields.map { "事件 · "+it.id } + objectProperties.map { it.second+" · "+it.third } +
+                        val labels = defs.map { it.name } + custom.map { it.second.optString("name",it.first) } + eventFields.map { "事件 · "+EngineRegistry.Catalog.parameterLabel(it.id) } + objectProperties.map { it.second+" · "+it.third } +
                             properties.map { "食物 · "+it.id }
                         val old = a?.optString(0).orEmpty()
                         val allKeys = (keys + listOf(old).filter { it.isNotBlank() && it !in keys }).ifEmpty { listOf("[self]") }
@@ -4947,7 +4947,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val op = v2Select(content,"比较",ops,listOf("等于","不等于","大于","大于等于","小于","小于等于"),a?.optString(1) ?: "==")
                         val previousValue=a?.opt(2)
                         val previousText=if(previousValue is JSONObject && previousValue.has("expression")) previousValue.optString("expression") else a?.optString(2) ?: "true"
-                        val rhs = entry(content,"比较值",previousText,helper="数值、是/否、无，或变量引用")
+                        val rhs = entry(content,"比较值",previousText,helper="填写数值或文字，也可以从下方选择")
+                        content.addView(button("选择常用值") {
+                            optionsDialog("比较值", listOf("是", "否", "无")) { i ->
+                                rhs.setText(listOf("true", "false", "null")[i])
+                            }
+                        })
                         content.addView(button("选择变量") { optionsDialog("选择变量",allLabels.ifEmpty { allKeys }) { i -> rhs.setText(allKeys[i]) } })
                         collect = { JSONObject().put("compare",JSONArray().put(lhs()).put(op()).put(if(rhs.text.toString()==previousText && previousValue!=null) previousValue else v2Value(rhs.text.toString(),previousValue))) }
                     }
