@@ -194,6 +194,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.wallClimb") { wallClimb }
             registry.variable("self.config.bounceVibrate") { bounceVibrateEnabled }
             registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
+            registry.appendAnimation = imageManager::appendConfiguredMode
             registry.action("thinking.set") { a, _ ->
                 imageManager.setIndependentThinking(PackThinking.config(a, "cycle"))
                 val (thinking, texts) = imageManager.currentThinkingConfig()

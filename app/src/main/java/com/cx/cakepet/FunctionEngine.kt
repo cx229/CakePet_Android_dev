@@ -153,6 +153,7 @@ internal class FunctionEngine(
                 val selected = RuleEngine.select(eligible, matched, random)
                 val sharedWrites = linkedMapOf<String, Any?>()
                 val resourceOwners = linkedMapOf<String, String>()
+                var animationStarted = false
                 val exclusiveResources = matched.flatMap { EngineRegistry.strings(it.optJSONArray("exclusiveResources")) }.toSet()
                 for (function in selected) {
                     val context = contexts.getValue(function)
@@ -167,7 +168,12 @@ internal class FunctionEngine(
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
-                            registry.actions.getValue(action.getString("type")).execute(action, context)
+                            if (resource == "animation" && animationStarted && registry.appendAnimation != null) {
+                                registry.appendAnimation?.invoke(EngineRegistry.strings(action.optJSONArray("modes")), action.optBoolean("interrupt"), action.optBoolean("avoidCurrent"))
+                            } else {
+                                registry.actions.getValue(action.getString("type")).execute(action, context)
+                            }
+                            if (resource == "animation") animationStarted = true
                             if (resource != null && resource in exclusiveResources) resourceOwners[resource] = function
                             variableTypes.keys.forEach { name ->
                                 val key = "self.vars.$name"

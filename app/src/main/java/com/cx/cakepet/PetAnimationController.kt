@@ -127,7 +127,16 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal fun setIndependentThinking(config: ThinkingConfig) { independentThinking = config }
     internal var configuredPlaybackSerial = 0L
         private set
+    private data class QueuedAnimation(val modes: List<String>, val forced: Boolean, val avoid: Boolean)
+    private val configuredQueue = java.util.ArrayDeque<QueuedAnimation>()
+    internal fun appendConfiguredMode(modes: List<String>, forced: Boolean, avoid: Boolean) {
+        if (modes.any { assets.isPlayableMode(it) }) configuredQueue.addLast(QueuedAnimation(modes.toList(), forced, avoid))
+    }
     internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false): Boolean {
+        configuredQueue.clear()
+        return startConfiguredMode(modes, forcedPlayback, avoidCurrent)
+    }
+    private fun startConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false): Boolean {
         val candidates = modes.filter { assets.isPlayableMode(it) }
         val selected = (if (avoidCurrent) candidates.filter { it != getMode() }.ifEmpty { candidates } else candidates).randomOrNull() ?: return false
         configuredPlaybackSerial++
@@ -244,6 +253,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     }
 
     fun forceReset() {
+        configuredQueue.clear()
         activeStateFunction = null
         forageSelected = false
         forced = false
@@ -255,6 +265,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun samePack(pack: SpritePack): Boolean = assets.currentPack.id == pack.id && assets.currentPack.base == pack.base
 
     fun setPack(pack: SpritePack, refresh: Boolean = false) {
+        configuredQueue.clear()
         val previousMode = getMode()
         assets.setPack(pack, refresh)
         if (refresh && functionConfig != null) {
@@ -318,6 +329,12 @@ class PetAnimationController(private val assets: ImageModeManager) {
             // A caller-specified return is a resume of the previous normal
             // execution, not an arbitrary reverse lookup of the returned Mode.
             if (endMode != null) pendingFunctionForMode[endMode] = normalFunctionPath
+            if (endMode == null) {
+                while (configuredQueue.isNotEmpty()) {
+                    val queued = configuredQueue.removeFirst()
+                    if (startConfiguredMode(queued.modes, queued.forced, queued.avoid)) return ImageModeManager.FrameStep(true)
+                }
+            }
             if (endMode == null && onConfiguredSelection != null) {
                 val selected = onConfiguredSelection?.invoke() == true
                 return ImageModeManager.FrameStep(selected || step.changed)

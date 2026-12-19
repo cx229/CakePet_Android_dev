@@ -196,6 +196,7 @@ internal class EngineRegistry {
         val entry = actions[a.optString("type")] ?: return false
         return entry.required.all { a.has(it) && !a.isNull(it) }
     }
+    internal var appendAnimation: ((List<String>, Boolean, Boolean) -> Unit)? = null
     fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {
         action("animation.set") { a, _ ->
             play(strings(a.optJSONArray("modes")), a.optBoolean("interrupt", false), a.optBoolean("avoidCurrent", false))
