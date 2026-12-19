@@ -1835,13 +1835,6 @@
               "==",
               true
             ]
-          },
-          {
-            "compare": [
-              "[event.wasLurePlaying]",
-              "==",
-              true
-            ]
           }
         ]
       },
@@ -2213,13 +2206,6 @@
           {
             "compare": [
               "[self.interactionReady]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[event.wasLurePlaying]",
               "==",
               true
             ]

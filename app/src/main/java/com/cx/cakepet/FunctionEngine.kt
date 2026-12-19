@@ -131,6 +131,9 @@ internal class FunctionEngine(
                 val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
                 val contexts = mutableMapOf<String, FunctionContext>()
                 val continuing = mutableSetOf<String>()
+                val explicitEvents = mutableSetOf<String>()
+                // Snapshot once: later functions in this dispatch still obey the authored serial merge.
+                val protectedPresentation = registry.isPresentationProtected?.invoke() == true
                 val eligible = definitions.values.filter {
                     if (requestedFunction != null && it.id != requestedFunction) return@filter false
                     val local = ctx.fork()
@@ -142,6 +145,7 @@ internal class FunctionEngine(
                     val stateLocal = stateContext.fork()
                     val condition = ConditionEvaluator.matches(it.conditions, local)
                     val state = ConditionEvaluator.matches(it.conditions, stateLocal)
+                    if (condition && local.matchedEvent) explicitEvents.add(it.id)
                     contexts[it.id] = if (condition && local.matchedEvent) local else if (state) stateLocal else local
                     val prior = activeConditions[it.id] == true
                     if (stateScan || refresh) activeConditions[it.id] = state
@@ -171,7 +175,16 @@ internal class FunctionEngine(
                             context.updateValue(key, resolved)
                         }
                     }
-                    for (action in definitions.getValue(function).actions) {
+                    val actions = definitions.getValue(function).actions
+                    // Passive state refresh is not a new interruption request. Keep its
+                    // animation and matching thinking from replacing an unfinished reaction,
+                    // but allow explicitly interrupting animation actions and non-presentation work.
+                    val passive = stateScan || (refresh && function !in explicitEvents)
+                    val preservePresentation = protectedPresentation && passive &&
+                        actions.any { it.optString("type") == "animation.set" } &&
+                        actions.none { it.optString("type") == "animation.set" && it.optBoolean("interrupt") }
+                    for (action in actions) {
+                        if (preservePresentation && registry.isPresentation(action.optString("type"))) continue
                         if (function in continuing && !registry.isPresentation(action.optString("type"))) continue
                         val resource = EngineRegistry.Catalog.resource(action)
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue

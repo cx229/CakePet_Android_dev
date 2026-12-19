@@ -240,6 +240,12 @@ class PetAnimationController(private val assets: ImageModeManager) {
         frameMotionPending = true
     }
 
+    /** A real physical takeover cancels the reaction and any queued presentation. */
+    internal fun interruptConfiguredPlayback() {
+        configuredQueue.clear()
+        cancelForced()
+    }
+
     fun cancelForced() {
         if (!forced) return
         forced = false

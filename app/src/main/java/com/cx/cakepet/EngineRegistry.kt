@@ -67,7 +67,7 @@ internal class EngineRegistry {
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
-            "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "wasLurePlaying" -> "正在播放吸引"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
+            "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
             "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长（ms）"
             else -> id
         }
@@ -84,7 +84,7 @@ internal class EngineRegistry {
             Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
             Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
-            Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf(Parameter("wasLurePlaying", "boolean", true, listOf(), null))),
+            Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf()),
             Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
             Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
             Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
@@ -194,6 +194,8 @@ internal class EngineRegistry {
         val entry = actions[a.optString("type")] ?: return false
         return entry.required.all { a.has(it) && !a.isNull(it) }
     }
+    // The animation owner decides whether its current reaction chain is protected.
+    internal var isPresentationProtected: (() -> Boolean)? = null
     internal var appendThinking: ((JSONObject) -> Unit)? = null
     internal var appendAnimation: ((List<String>, Boolean, Boolean) -> Unit)? = null
     fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {

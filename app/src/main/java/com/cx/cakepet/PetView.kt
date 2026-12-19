@@ -95,6 +95,7 @@ class PetView @JvmOverloads constructor(
             registry.action("movement.drag") { a, _ ->
                 val enabled = a.optBoolean("enabled")
                 if (enabled) {
+                    imageManager.interruptConfiguredPlayback()
                     detachForDrag()
                     restoreBaseGravity()
                     flying = false; pendingLeapMode = null
@@ -193,6 +194,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.throwCoeff") { physics.throwCoeff }
             registry.variable("self.config.wallClimb") { wallClimb }
             registry.variable("self.config.bounceVibrate") { bounceVibrateEnabled }
+            registry.isPresentationProtected = imageManager::isPlayingForced
             registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
             registry.appendAnimation = imageManager::appendConfiguredMode
             registry.appendThinking = { a -> onThinkingQueued?.invoke(PackThinking.config(a, "cycle")) }
@@ -1665,8 +1667,13 @@ class PetView @JvmOverloads constructor(
         if (usesFunctionEngine) {
             if (configuredLureSnap != snapped) return
             val before = imageManager.configuredPlaybackSerial
-            dispatchFunctionEvent("food.lureLost", mapOf("wasLurePlaying" to isFoodLureAnimation()))
-            endFoodLure(resume = imageManager.configuredPlaybackSerial == before)
+            // Losing the held target completes this lure session, regardless of
+            // which animation was visible. Clear it before dispatching the reaction.
+            endFoodLure(resume = false)
+            dispatchFunctionEvent("food.lureLost")
+            if (imageManager.configuredPlaybackSerial == before && !imageManager.isPlayingForced()) {
+                dispatchFunctionEvent("state.resume")
+            }
             return
         }
         if (!hasActiveFoodLure(snapped)) return
@@ -2338,6 +2345,7 @@ class PetView @JvmOverloads constructor(
         // 否则体感重力改变脚朝向会误触发 ROLL 把贴墙宠物扯下墙。
         if (physics.isSnapped || physics.isClimbing) return
         if (physics.isDragging || (physics.isThrowing && !force)) return
+        if (usesFunctionEngine) imageManager.interruptConfiguredPlayback()
         physics.beginTiltRoll()
         endFoodLure(resume = false)
         imageManager.forageSelected = false
