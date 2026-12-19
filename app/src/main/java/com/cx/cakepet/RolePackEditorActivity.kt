@@ -5005,7 +5005,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                             fn.put("actions", v2Array(list)); drawActions()
                         }
-                    }
+                    })
                     addDetailSection(actions,actionCard)
                 }
             }
