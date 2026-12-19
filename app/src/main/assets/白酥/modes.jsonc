@@ -3441,6 +3441,9 @@
           },
           {
             "event": "state.scan"
+          },
+          {
+            "event": "physics.rollEntered"
           }
         ]
       },
@@ -3450,6 +3453,7 @@
           "functions": [
             "f020",
             "f013",
+            "f011",
             "f018",
             "f016",
             "f001",

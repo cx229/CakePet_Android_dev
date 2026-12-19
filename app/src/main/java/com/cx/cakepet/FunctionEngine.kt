@@ -124,14 +124,15 @@ internal class FunctionEngine(
                 val ctx = FunctionContext(id, data, snapshot, querySnapshot)
                 // Every candidate sees the same pre-action snapshot. OR branches
                 // produce at most one execution of a function per dispatch.
-                val stateScan = id == "state.scan"
-                val refresh = id in setOf("animation.selection", "role.initialized", "role.reset", "state.resume", "config.movementChanged", "preview.started", "physics.rollEntered")
+                val policy = EngineRegistry.Catalog.eventDefinitions[id]?.dispatchPolicy ?: "event"
+                val stateScan = policy == "scan"
+                val refresh = policy == "selection" || policy == "refresh"
                 val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
                 val contexts = mutableMapOf<String, FunctionContext>()
                 val continuing = mutableSetOf<String>()
                 val eligible = definitions.values.filter {
                     val local = ctx.fork()
-                    if (id == "animation.selection" && it.continuation?.let { guard -> ConditionEvaluator.matches(guard, local) } == true) {
+                    if (policy == "selection" && it.continuation?.let { guard -> ConditionEvaluator.matches(guard, local) } == true) {
                         contexts[it.id] = local
                         continuing.add(it.id)
                         return@filter true
@@ -139,15 +140,15 @@ internal class FunctionEngine(
                     val stateLocal = stateContext.fork()
                     val condition = ConditionEvaluator.matches(it.conditions, local)
                     val state = ConditionEvaluator.matches(it.conditions, stateLocal)
-                    contexts[it.id] = if (stateScan) stateLocal else local
+                    contexts[it.id] = if (stateScan && !local.matchedEvent) stateLocal else local
                     val prior = activeConditions[it.id] == true
                     if (stateScan || refresh) activeConditions[it.id] = state
                     val presentation = it.actions.all { action ->
                         registry.isPresentation(action.optString("type"))
                     }
-                    val trigger = if (stateScan) state && !prior
+                    val trigger = if (stateScan) local.matchedEvent || state && !prior
                         else condition && (local.matchedEvent || (refresh && state && (presentation || !prior)))
-                    trigger && random.nextDouble() < ((if (stateScan) stateLocal else local).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
+                    trigger && random.nextDouble() < (contexts.getValue(it.id).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
                 val selected = RuleEngine.select(eligible, matched, random)
@@ -161,7 +162,12 @@ internal class FunctionEngine(
                     sharedWrites.forEach { (key, value) -> context.updateValue(key, value) }
                     context.applyWrites { name, value ->
                         assign(name, value)
-                        if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
+                        if (name in variableTypes) {
+                            val key = "self.vars.$name"
+                            val resolved = resolve(userValues[name])
+                            sharedWrites[key] = resolved
+                            context.updateValue(key, resolved)
+                        }
                     }
                     for (action in definitions.getValue(function).actions) {
                         if (function in continuing && !registry.isPresentation(action.optString("type"))) continue

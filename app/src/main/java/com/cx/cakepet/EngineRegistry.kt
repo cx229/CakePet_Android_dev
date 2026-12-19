@@ -12,7 +12,8 @@ internal class EngineRegistry {
     data class Parameter(val id: String, val type: String, val required: Boolean = true,
                          val choices: List<String> = emptyList(), val defaultValue: String? = null)
     data class Capability(val id: String, val name: String, val scopes: List<String>,
-                          val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
+                          val category: String, val type: String = "", val parameters: List<Parameter> = emptyList(),
+                          val dispatchPolicy: String = "event")
     object Catalog {
         val presentationActions = setOf("animation.set", "thinking.set")
         fun resource(action: JSONObject): String? = when (action.optString("type")) {
@@ -61,6 +62,7 @@ internal class EngineRegistry {
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
+            "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "wasLurePlaying" -> "正在播放吸引"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
             "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长（ms）"
             else -> id
         }
@@ -68,13 +70,13 @@ internal class EngineRegistry {
         val eventDefinitions = listOf(
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
-            Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf()),
-            Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf()),
-            Capability("physics.rollEntered", "进入翻滚", listOf("role"), "physics", "", listOf()),
-            Capability("role.initialized", "初始化", listOf("role"), "role", "", listOf()),
-            Capability("role.reset", "复位", listOf("role"), "role", "", listOf()),
-            Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf()),
-            Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf()),
+            Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
+            Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
+            Capability("physics.rollEntered", "进入翻滚", listOf("role"), "physics", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("role.initialized", "初始化", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("role.reset", "复位", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
             Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf(Parameter("wasLurePlaying", "boolean", true, listOf(), null))),
             Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
@@ -89,7 +91,7 @@ internal class EngineRegistry {
             Capability("timer.foodExpire", "食物过期", listOf("food"), "timer", "", listOf()),
             Capability("timer.foodSpawn", "食物刷新计时", listOf("roleLifecycle"), "timer", "", listOf()),
             Capability("menu.feed", "菜单投食", listOf("roleLifecycle"), "menu", "", listOf()),
-            Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf()),
+            Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
         val variableDefinitions = listOf(

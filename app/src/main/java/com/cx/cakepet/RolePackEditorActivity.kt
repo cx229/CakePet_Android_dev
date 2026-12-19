@@ -5008,7 +5008,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ReferenceOptions(scope: String, local: List<String> = emptyList()): List<Pair<String,String>> {
         val catalog=EngineRegistry.Catalog
         val system=catalog.variableDefinitions.values.filter { scope in it.scopes }.map { it.id to it.name }
-        val events=catalog.eventDefinitions.values.filter { scope in it.scopes }.flatMap { it.parameters }.distinctBy { it.id }.map { "event."+it.id to ("事件 · "+it.id) }
+        val events=catalog.eventDefinitions.values.filter { scope in it.scopes }.flatMap { it.parameters }.distinctBy { it.id }.map { "event."+it.id to ("事件 · "+catalog.parameterLabel(it.id)) }
         val custom=v2Entries(field="variables").flatMap { (id,v) ->
             val name=v.optString("name",id)
             listOf("self.vars.$id" to name)+if(v.optString("type")=="object")
@@ -5143,7 +5143,20 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor(if(key==null) "新建变量" else "变量 · ${old.optString("name")}") { form ->
             val name=entry(form,"名称",old.optString("name"))
             val type=v2Select(form,"类型",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","对象"),old.optString("type","number"))
-            val initial=entry(form,"初始值",old.optString("default","无"))
+            val initial=entry(form,"初始值",old.optString("default","0"))
+            val initialRow=formFieldOf(initial)
+            val boolInitial=v2Select(form,"初始状态",listOf("true","false"),listOf("是","否"),old.optString("default","false"))
+            val boolRow=form.getChildAt(form.childCount-1)
+            fun refreshInitial() {
+                initialRow.visibility=if(type() in listOf("boolean","object")) View.GONE else View.VISIBLE
+                boolRow.visibility=if(type()=="boolean") View.VISIBLE else View.GONE
+                initial.inputType=if(type()=="number") InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_TEXT
+            }
+            refreshInitial()
+            (form.getChildAt(1) as LinearLayout).getChildAt(1).let { it as Spinner }.onItemSelectedListener=object: AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refreshInitial() }
+            }
             if(key!=null) {
                 form.addView(text("使用关系",14f))
                 v2VariableUses(key).forEach { (field,id,how) ->
@@ -5159,7 +5172,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 })
             }
             ({ require(name.text.toString().isNotBlank()); val t=type()
-                val value:Any = when(t) { "object" -> JSONObject.NULL; "number" -> initial.text.toString().toDoubleOrNull() ?: error("请输入数值"); "boolean" -> (v2Literal(initial.text.toString()) as? Boolean ?: error("请输入是或否")); else -> initial.text.toString() }
+                val value:Any = when(t) { "object" -> JSONObject.NULL; "number" -> initial.text.toString().toDoubleOrNull() ?: error("请输入数值"); "boolean" -> boolInitial()=="true"; else -> initial.text.toString() }
                 change { j -> val vars=j.optJSONObject("variables") ?: JSONObject().also { j.put("variables",it) }
                     vars.put(key ?: v2Id("v"),JSONObject(old.toString()).put("name",name.text.toString()).put("type",t).put("default",value)) }; onSaved()
             })
