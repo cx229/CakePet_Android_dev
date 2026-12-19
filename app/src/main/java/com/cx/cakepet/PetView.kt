@@ -104,8 +104,9 @@ class PetView @JvmOverloads constructor(
                     (c.payload["consume"] as? Function0<*>)?.invoke()
                     endFoodLure(false)
                     clearConfiguredForage()
-                    runtimeVariables.values["lureTarget"] = null
-                    runtimeVariables.values["forageTarget"] = null
+                    runtimeVariables.values.entries.forEach { entry ->
+                        if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === c.payload["food"]) entry.setValue(null)
+                    }
                 }
             }
             registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
@@ -923,6 +924,14 @@ class PetView @JvmOverloads constructor(
             dispatchFunctionEvent("role.initialized")
         }
         updateAnimByState()
+        if (usesFunctionEngine && configuredForageTarget != null && (!wallClimb || !autoForage || useStaticPool)) {
+            val target = configuredForageTarget
+            clearConfiguredForage()
+            runtimeVariables.values.entries.forEach { entry ->
+                if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
+            }
+            dispatchFunctionEvent("animation.selection")
+        }
         dispatchFunctionEvent("state.scan")
         if (usesFunctionEngine) refreshConfiguredLure()
         // Treat the previous animation chain as finished and ask the existing
