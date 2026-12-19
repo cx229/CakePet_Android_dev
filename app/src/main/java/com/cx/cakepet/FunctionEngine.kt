@@ -125,6 +125,7 @@ internal class FunctionEngine(
                 // Every candidate sees the same pre-action snapshot. OR branches
                 // produce at most one execution of a function per dispatch.
                 val stateScan = id == "state.scan"
+                val refresh = id in setOf("animation.selection", "role.initialized", "role.reset", "state.resume", "config.movementChanged", "preview.started", "physics.rollEntered")
                 val stateContext = FunctionContext(null, emptyMap(), snapshot, querySnapshot)
                 val contexts = mutableMapOf<String, FunctionContext>()
                 val continuing = mutableSetOf<String>()
@@ -140,14 +141,12 @@ internal class FunctionEngine(
                     val state = ConditionEvaluator.matches(it.conditions, stateLocal)
                     contexts[it.id] = if (stateScan) stateLocal else local
                     val prior = activeConditions[it.id] == true
-                    if (stateScan || id in setOf("animation.selection", "role.initialized", "role.reset", "state.resume", "config.movementChanged")) activeConditions[it.id] = state
+                    if (stateScan || refresh) activeConditions[it.id] = state
+                    val presentation = it.actions.all { action ->
+                        registry.isPresentation(action.optString("type"))
+                    }
                     val trigger = if (stateScan) state && !prior
-                        else condition && (local.matchedEvent ||
-                            (id == "animation.selection" && state &&
-                                it.actions.all { action ->
-                                    action.optString("type") in setOf("animation.set", "thinking.set")
-                                }) || (id in setOf("animation.selection", "role.initialized", "role.reset", "state.resume", "config.movementChanged") && state && !prior &&
-                                it.actions.any { action -> action.optString("type") == "animation.set" }))
+                        else condition && (local.matchedEvent || (refresh && state && (presentation || !prior)))
                     trigger && random.nextDouble() < ((if (stateScan) stateLocal else local).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
@@ -158,7 +157,7 @@ internal class FunctionEngine(
                         if (name in variableTypes) context.updateValue("self.vars.$name", resolve(userValues[name]))
                     }
                     for (action in definitions.getValue(function).actions) {
-                        if (function in continuing && action.optString("type") !in setOf("animation.set", "thinking.set")) continue
+                        if (function in continuing && !registry.isPresentation(action.optString("type"))) continue
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
                             registry.actions.getValue(action.getString("type")).execute(action, context)

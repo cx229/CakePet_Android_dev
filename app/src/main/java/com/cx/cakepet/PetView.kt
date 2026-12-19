@@ -88,8 +88,23 @@ class PetView @JvmOverloads constructor(
             }
             registry.action("movement.forageStop") { _, _ -> clearConfiguredForage() }
             registry.action("movement.drag") { a, _ ->
-                physics.isDragging = a.optBoolean("enabled")
-                if (physics.isDragging) physics.isThrowing = false
+                val enabled = a.optBoolean("enabled")
+                if (enabled) {
+                    val targets = listOfNotNull(configuredLureTarget, configuredForageTarget)
+                    runtimeVariables.values.entries.forEach { entry ->
+                        val identity = (entry.value as? RuntimeVariableStore.ObjectRef)?.identity
+                        if (targets.any { it === identity }) entry.setValue(null)
+                    }
+                    detachForDrag()
+                    restoreBaseGravity()
+                    flying = false; pendingLeapMode = null
+                    physics.inLeapFlight = false; physics.suppressBounce = false
+                    imageManager.isFlying = false
+                    clearConfiguredForage()
+                    endFoodLure(false)
+                    physics.isThrowing = false
+                }
+                physics.isDragging = enabled
             }
             registry.event("state.scan")
             registry.event("animation.selection")

@@ -41,25 +41,6 @@
       "conditions": {
         "all": [
           {
-            "any": [
-              {
-                "event": "role.initialized"
-              },
-              {
-                "event": "role.reset"
-              },
-              {
-                "event": "animation.selection"
-              },
-              {
-                "event": "state.resume"
-              },
-              {
-                "event": "config.movementChanged"
-              }
-            ]
-          },
-          {
             "compare": [
               "[self.idle]",
               "==",
@@ -276,25 +257,6 @@
       ],
       "conditions": {
         "all": [
-          {
-            "any": [
-              {
-                "event": "role.initialized"
-              },
-              {
-                "event": "role.reset"
-              },
-              {
-                "event": "animation.selection"
-              },
-              {
-                "event": "state.resume"
-              },
-              {
-                "event": "config.movementChanged"
-              }
-            ]
-          },
           {
             "compare": [
               "[self.idle]",
@@ -957,16 +919,6 @@
       "conditions": {
         "all": [
           {
-            "any": [
-              {
-                "event": "physics.rollEntered"
-              },
-              {
-                "event": "animation.selection"
-              }
-            ]
-          },
-          {
             "compare": [
               "[self.throwing]",
               "==",
@@ -1315,19 +1267,6 @@
       ],
       "conditions": {
         "all": [
-          {
-            "any": [
-              {
-                "event": "animation.selection"
-              },
-              {
-                "event": "state.resume"
-              },
-              {
-                "event": "config.movementChanged"
-              }
-            ]
-          },
           {
             "compare": [
               "[self.snapped]",
@@ -3083,16 +3022,6 @@
       "conditions": {
         "all": [
           {
-            "any": [
-              {
-                "event": "preview.started"
-              },
-              {
-                "event": "animation.selection"
-              }
-            ]
-          },
-          {
             "compare": [
               "[self.previewSource]",
               "==",
@@ -3119,16 +3048,6 @@
       "conditions": {
         "all": [
           {
-            "any": [
-              {
-                "event": "preview.started"
-              },
-              {
-                "event": "animation.selection"
-              }
-            ]
-          },
-          {
             "compare": [
               "[self.previewSource]",
               "==",
@@ -3154,16 +3073,6 @@
       "scope": "preview",
       "conditions": {
         "all": [
-          {
-            "any": [
-              {
-                "event": "preview.started"
-              },
-              {
-                "event": "animation.selection"
-              }
-            ]
-          },
           {
             "compare": [
               "[self.previewSource]",
@@ -3196,16 +3105,6 @@
       "scope": "preview",
       "conditions": {
         "all": [
-          {
-            "any": [
-              {
-                "event": "preview.started"
-              },
-              {
-                "event": "animation.selection"
-              }
-            ]
-          },
           {
             "compare": [
               "[self.previewSource]",
@@ -3274,30 +3173,6 @@
         "event": "input.dragStart"
       },
       "actions": [
-        {
-          "type": "variable.clear",
-          "variable": "forageTarget"
-        },
-        {
-          "type": "variable.clear",
-          "variable": "lureTarget"
-        },
-        {
-          "type": "physics.detach"
-        },
-        {
-          "type": "physics.climbExit"
-        },
-        {
-          "type": "physics.leapStop"
-        },
-        {
-          "type": "movement.forageStop"
-        },
-        {
-          "type": "food.lure.stop",
-          "resume": false
-        },
         {
           "type": "movement.drag",
           "enabled": true
@@ -3537,23 +3412,6 @@
         }
       ]
     },
-    "r002": {
-      "conditions": {
-        "event": "animation.selection"
-      },
-      "selection": [
-        {
-          "type": "priority",
-          "functions": [
-            "f020",
-            "f013",
-            "f018",
-            "f016",
-            "f001"
-          ]
-        }
-      ]
-    },
     "r003": {
       "conditions": {
         "event": "physics.throwEnded"
@@ -3580,6 +3438,9 @@
           },
           {
             "event": "config.movementChanged"
+          },
+          {
+            "event": "state.scan"
           }
         ]
       },

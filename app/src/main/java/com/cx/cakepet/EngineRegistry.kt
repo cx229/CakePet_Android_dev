@@ -7,11 +7,14 @@ import org.json.JSONArray
  * Bindings refer to existing engine operations; display metadata can be read by the editor later.
  */
 internal class EngineRegistry {
+    fun isPresentation(id: String): Boolean = id in Catalog.presentationActions
+
     data class Parameter(val id: String, val type: String, val required: Boolean = true,
                          val choices: List<String> = emptyList(), val defaultValue: String? = null)
     data class Capability(val id: String, val name: String, val scopes: List<String>,
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList())
     object Catalog {
+        val presentationActions = setOf("animation.set", "thinking.set")
         /** Authoring diagnostics only; no runtime state or execution. */
         fun inspectFunction(fn: JSONObject, variables: JSONObject?): List<String> {
             val issues = mutableListOf<String>()
