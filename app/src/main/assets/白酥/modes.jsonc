@@ -119,34 +119,6 @@
                   ]
                 },
                 {
-                  "compare": [
-                    "[self.dragging]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.throwing]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.flying]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.snapped]",
-                    "==",
-                    false
-                  ]
-                },
-                {
                   "not": {
                     "all": [
                       {
@@ -159,13 +131,6 @@
                       {
                         "compare": [
                           "[self.config.autoForage]",
-                          "==",
-                          true
-                        ]
-                      },
-                      {
-                        "compare": [
-                          "[self.config.moveEnabled]",
                           "==",
                           true
                         ]
@@ -473,61 +438,6 @@
                   ]
                 },
                 {
-                  "compare": [
-                    "[self.dragging]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.throwing]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.flying]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "compare": [
-                    "[self.snapped]",
-                    "==",
-                    false
-                  ]
-                },
-                {
-                  "not": {
-                    "all": [
-                      {
-                        "compare": [
-                          "[self.config.wallClimb]",
-                          "==",
-                          true
-                        ]
-                      },
-                      {
-                        "compare": [
-                          "[self.config.autoForage]",
-                          "==",
-                          true
-                        ]
-                      },
-                      {
-                        "compare": [
-                          "[self.config.moveEnabled]",
-                          "==",
-                          true
-                        ]
-                      }
-                    ]
-                  }
-                },
-                {
                   "query": {
                     "source": "food",
                     "as": "candidate",
@@ -745,83 +655,36 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vx]",
+              ">",
               {
-                "compare": [
-                  "[self.dragging]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.moveEnabled]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  ">",
-                  {
-                    "expression": "[self.viewWidth] * -1.5"
-                  }
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  "<",
-                  {
-                    "expression": "[self.viewWidth] * 1.5"
-                  }
-                ]
+                "expression": "[self.viewWidth] * -1.5"
               }
             ]
           },
           {
-            "all": [
+            "compare": [
+              "[self.vx]",
+              "<",
               {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.config.moveEnabled]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      ">",
-                      {
-                        "expression": "[self.viewWidth] * -1.5"
-                      }
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      "<",
-                      {
-                        "expression": "[self.viewWidth] * 1.5"
-                      }
-                    ]
-                  }
-                ]
+                "expression": "[self.viewWidth] * 1.5"
               }
             ]
           }
@@ -888,83 +751,36 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vx]",
+              ">",
               {
-                "compare": [
-                  "[self.dragging]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.moveEnabled]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  ">",
-                  {
-                    "expression": "[self.viewWidth] * -3.5"
-                  }
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  "<=",
-                  {
-                    "expression": "[self.viewWidth] * -1.5"
-                  }
-                ]
+                "expression": "[self.viewWidth] * -3.5"
               }
             ]
           },
           {
-            "all": [
+            "compare": [
+              "[self.vx]",
+              "<=",
               {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.config.moveEnabled]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      ">",
-                      {
-                        "expression": "[self.viewWidth] * -3.5"
-                      }
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      "<=",
-                      {
-                        "expression": "[self.viewWidth] * -1.5"
-                      }
-                    ]
-                  }
-                ]
+                "expression": "[self.viewWidth] * -1.5"
               }
             ]
           }
@@ -1031,65 +847,27 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
-              {
-                "compare": [
-                  "[self.dragging]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.moveEnabled]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  "<=",
-                  {
-                    "expression": "[self.viewWidth] * -3.5"
-                  }
-                ]
-              }
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
             ]
           },
           {
-            "all": [
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vx]",
+              "<=",
               {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.config.moveEnabled]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      "<=",
-                      {
-                        "expression": "[self.viewWidth] * -3.5"
-                      }
-                    ]
-                  }
-                ]
+                "expression": "[self.viewWidth] * -3.5"
               }
             ]
           }
@@ -1156,83 +934,36 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vx]",
+              ">=",
               {
-                "compare": [
-                  "[self.dragging]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.moveEnabled]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  ">=",
-                  {
-                    "expression": "[self.viewWidth] * 1.5"
-                  }
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  "<",
-                  {
-                    "expression": "[self.viewWidth] * 3.5"
-                  }
-                ]
+                "expression": "[self.viewWidth] * 1.5"
               }
             ]
           },
           {
-            "all": [
+            "compare": [
+              "[self.vx]",
+              "<",
               {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.config.moveEnabled]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      ">=",
-                      {
-                        "expression": "[self.viewWidth] * 1.5"
-                      }
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      "<",
-                      {
-                        "expression": "[self.viewWidth] * 3.5"
-                      }
-                    ]
-                  }
-                ]
+                "expression": "[self.viewWidth] * 3.5"
               }
             ]
           }
@@ -1299,65 +1030,27 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "any": [
+        "all": [
           {
-            "all": [
-              {
-                "compare": [
-                  "[self.dragging]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.moveEnabled]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[self.vx]",
-                  ">=",
-                  {
-                    "expression": "[self.viewWidth] * 3.5"
-                  }
-                ]
-              }
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
             ]
           },
           {
-            "all": [
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.vx]",
+              ">=",
               {
-                "event": "animation.selection"
-              },
-              {
-                "all": [
-                  {
-                    "compare": [
-                      "[self.dragging]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.config.moveEnabled]",
-                      "==",
-                      true
-                    ]
-                  },
-                  {
-                    "compare": [
-                      "[self.vx]",
-                      ">=",
-                      {
-                        "expression": "[self.viewWidth] * 3.5"
-                      }
-                    ]
-                  }
-                ]
+                "expression": "[self.viewWidth] * 3.5"
               }
             ]
           }

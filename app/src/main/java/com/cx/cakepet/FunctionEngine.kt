@@ -135,7 +135,11 @@ internal class FunctionEngine(
                     val prior = activeConditions[it.id] == true
                     if (stateScan) activeConditions[it.id] = state
                     val trigger = if (stateScan) state && !prior
-                        else condition && local.matchedEvent
+                        else condition && (local.matchedEvent ||
+                            (id == "animation.selection" && state &&
+                                it.actions.all { action ->
+                                    action.optString("type") in setOf("animation.set", "thinking.set")
+                                }))
                     trigger && random.nextDouble() < ((if (stateScan) stateLocal else local).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
                 }.map { it.id }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
