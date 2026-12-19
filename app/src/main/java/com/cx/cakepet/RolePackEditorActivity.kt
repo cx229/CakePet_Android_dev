@@ -5201,6 +5201,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val selection=EngineRegistry.objects(rule.optJSONArray("selection")).map { JSONObject(it.toString()) }.toMutableList()
             val excluded=jsonStrings(rule.optJSONArray("exclude")).toMutableSet()
             val order=jsonStrings(rule.optJSONArray("order")).toMutableList()
+            val exclusiveResources=jsonStrings(rule.optJSONArray("exclusiveResources")).toMutableSet()
             fun draw() {
                 content.removeAllViews()
                 val scenario=rule.getJSONObject("conditions")
@@ -5306,11 +5307,21 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }) }
                 addDetailSection(content,orderCard)
+                val resources=dialogSection()
+                resources.addView(text("同类行为的执行关系",15f))
+                resources.addView(text("勾选后，仅执行排序最靠前的功能中对应的行为，其他行为仍可执行。",12f))
+                val resourceLabels=linkedMapOf("animation" to "动画", "thinking" to "碎碎念")
+                v2Entries(field="variables").forEach { (id,v) -> resourceLabels["variable:$id"]=v.optString("name",id) }
+                resourceLabels.forEach { (id,name) -> resources.addView(CheckBox(this).apply {
+                    text="$name · 独占"; isChecked=id in exclusiveResources
+                    setOnCheckedChangeListener { _,on -> if(on) exclusiveResources.add(id) else exclusiveResources.remove(id) }
+                }) }
+                addDetailSection(content,resources)
             }
             form.addView(button("编辑条件组合") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
             form.addView(content); draw()
             if(key!=null) form.addView(button("恢复继承") { change { it.getJSONObject("rules").remove(key) }; onSaved(); navigationDialogs.lastOrNull()?.dismiss() })
-            ({ rule.put("exclude",v2Array(excluded)).put("selection",v2Array(selection)).put("order",v2Array(order))
+            ({ rule.put("exclude",v2Array(excluded)).put("selection",v2Array(selection)).put("order",v2Array(order)).put("exclusiveResources",v2Array(exclusiveResources))
                 change { j ->
                     val rules=j.optJSONObject("rules") ?: JSONObject().also { j.put("rules",it) }
                     val existing=v2Entries(j,"rules").firstOrNull { RuleEngine.sameScene(it.second.getJSONObject("conditions"),rule.getJSONObject("conditions")) }?.first

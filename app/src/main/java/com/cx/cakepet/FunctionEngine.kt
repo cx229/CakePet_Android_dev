@@ -152,6 +152,8 @@ internal class FunctionEngine(
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
                 val selected = RuleEngine.select(eligible, matched, random)
                 val sharedWrites = linkedMapOf<String, Any?>()
+                val resourceOwners = linkedMapOf<String, String>()
+                val exclusiveResources = matched.flatMap { EngineRegistry.strings(it.optJSONArray("exclusiveResources")) }.toSet()
                 for (function in selected) {
                     val context = contexts.getValue(function)
                     sharedWrites.forEach { (key, value) -> context.updateValue(key, value) }
@@ -161,9 +163,12 @@ internal class FunctionEngine(
                     }
                     for (action in definitions.getValue(function).actions) {
                         if (function in continuing && !registry.isPresentation(action.optString("type"))) continue
+                        val resource = EngineRegistry.Catalog.resource(action)
+                        if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
                         val guard = action.optJSONObject("conditions")
                         if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
                             registry.actions.getValue(action.getString("type")).execute(action, context)
+                            if (resource != null && resource in exclusiveResources) resourceOwners[resource] = function
                             variableTypes.keys.forEach { name ->
                                 val key = "self.vars.$name"
                                 val value = resolve(userValues[name])
