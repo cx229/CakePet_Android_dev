@@ -15,6 +15,18 @@ internal class EngineRegistry {
                           val category: String, val type: String = "", val parameters: List<Parameter> = emptyList(),
                           val dispatchPolicy: String = "event", val switchValue: Boolean = false)
     object Catalog {
+        val settingModules = mapOf(
+            "移动" to setOf("self.config.moveEnabled", "self.idle", "config.movementChanged", "velocity.set"),
+            "重力" to setOf("physics.rollEntered", "physics.throwEnded", "physics.bounce", "physics.leapLanded"),
+            "抛掷" to setOf("physics.rollEntered", "physics.throwEnded", "self.throwing", "self.config.throwEnabled", "self.config.throwCoeff", "physics.throw", "physics.roll"),
+            "攀爬" to setOf("physics.climb", "physics.climbExit", "self.config.wallClimb", "physics.leap", "physics.leapStarted", "physics.leapLanded", "movement.forage", "self.forageTravelActive"),
+            "飞跃" to setOf("physics.leap", "physics.leapStarted", "physics.leapLanded", "physics.leapStop", "self.flying", "self.config.leapEnabled", "self.config.leapProbability"),
+            "自动觅食" to setOf("food.forageRequested", "food.forageStarted", "movement.forage", "movement.forageStop", "self.forageTravelActive", "self.forageAvailable", "self.config.autoForage", "self.config.forageEnabled"),
+            "吸附" to setOf("physics.snapEntered", "physics.attach", "physics.detach", "self.snapped", "self.snapIdle"),
+            "投食" to setOf("food.consumed", "food.lureStarted", "food.lureLost", "food.lure.start", "food.lure.stop", "food.consume", "self.foodLureActive", "object.created", "facing.food"),
+            "反弹振动" to setOf("physics.bounce", "vibration.bounce", "self.config.bounceVibrate")
+        )
+
         fun booleanValueLabel(id: String, value: Boolean): String =
             if (variableDefinitions[id.removeSurrounding("[", "]")]?.switchValue == true) {
                 if (value) "开" else "关"
@@ -83,7 +95,7 @@ internal class EngineRegistry {
             Capability("input.dragStart", "拖动开始", listOf("role"), "input", "", listOf()),
             Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
             Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
-            Capability("physics.rollEntered", "进入翻滚", listOf("role"), "physics", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("physics.rollEntered", "开始抛掷", listOf("role"), "physics", "", listOf(), dispatchPolicy = "refresh"),
             Capability("role.initialized", "初始化", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("role.reset", "复位", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
@@ -95,6 +107,9 @@ internal class EngineRegistry {
             Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
+            Capability("physics.leapStarted", "开始飞跃", listOf("role"), "physics"),
+            Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
+            Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
             Capability("object.created", "对象创建", listOf("food"), "object", "", listOf()),
             Capability("preview.started", "预览开始", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),

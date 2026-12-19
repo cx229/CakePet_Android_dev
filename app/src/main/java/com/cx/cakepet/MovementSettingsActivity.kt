@@ -179,8 +179,8 @@ class MovementSettingsActivity : AppCompatActivity() {
             }
             // 程序化回填所有开关用 suppressSwitch 包住：回流 setChecked 不再触发 listener 写盘
             suppressSwitch = true
-            val staticAvailable = MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.STATIC)
-            swMoveEnabled.isChecked = c.moveEnabled || !staticAvailable
+
+            swMoveEnabled.isChecked = c.moveEnabled
             swTop.isChecked = c.gravityTop
             swBottom.isChecked = c.gravityBottom
             swLeft.isChecked = c.gravityLeft
@@ -193,27 +193,12 @@ class MovementSettingsActivity : AppCompatActivity() {
             swTiltGravity.isChecked = c.tiltGravity
             swReboundEnabled.isChecked = c.reboundEnabled
             swBounceVibrate.isChecked = c.bounceVibrate
-            swThrow.isChecked = c.throwEnabled && MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.THROW)
+            swThrow.isChecked = c.throwEnabled
             swWallClimb.isChecked = c.wallClimb
-            swLeap.isChecked = c.leapEnabled && MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.LEAP)
-            swAutoForage.isChecked = c.autoForage && MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.FORAGE)
+            swLeap.isChecked = c.leapEnabled
+            swAutoForage.isChecked = c.autoForage
             suppressSwitch = false
             folds.refresh(c)
-            folds.setForced(R.id.sw_move_enabled, if (staticAvailable) 0 else 1) {
-                RolePackEditing.showMissingFunctions(this, roleId, listOf(MaterialFunctionSupport.STATIC))
-            }
-            val gated = listOf(
-                R.id.sw_throw to "抛掷",
-                R.id.sw_auto_forage to "自动觅食",
-                R.id.sw_leap to "飞跃"
-            )
-            gated.forEach { (id, label) ->
-                val missingPath = MaterialFunctionSupport.requirement(label)
-                val forcedOff = missingPath != null && !MaterialFunctionSupport.hasPlayable(this, roleId, missingPath)
-                folds.setForced(id, if (forcedOff) -1 else 0) {
-                    if (missingPath != null) RolePackEditing.showMissingFunctions(this, roleId, listOf(missingPath))
-                }
-            }
         }
         // 【顺序至关重要】：configFlow 的首帧会同步立即发射，applyConfig 会立刻读取
         // maxSpeedBar / bs / 各 EditText。因此收集必须放在【所有 findViewById 之后】，
@@ -261,10 +246,6 @@ class MovementSettingsActivity : AppCompatActivity() {
         // 移动总开关：关闭后「酥」静止（不运动/不掉落）
         swMoveEnabled.setOnCheckedChangeListener { _, b ->
             if (suppressSwitch) return@setOnCheckedChangeListener
-            if (!b && !MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.STATIC)) {
-                RolePackEditing.showMissingStandby(this, roleId)
-                return@setOnCheckedChangeListener
-            }
             lifecycleScope.launch { config.update { it.copy(moveEnabled = b) } }
         }
         swGravityEnabled.setOnCheckedChangeListener { _, b ->

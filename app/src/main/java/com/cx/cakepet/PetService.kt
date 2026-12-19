@@ -770,7 +770,7 @@ class PetService : Service() {
                     v.configuredFoodAvailable = available
                     val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
                     // Only physical feasibility here; feature switches belong to configured conditions.
-                    val valid = target != null && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool
+                    val valid = target != null && rc.autoForage && rc.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool
                     if (!valid || target == null) {
                         v.clearConfiguredForage()
                         v.setForage(false, 0f, 0f)

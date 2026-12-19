@@ -17,12 +17,12 @@ internal object FunctionAvailability {
                     value.optString("event").takeIf { it.isNotBlank() }?.let(events::add)
                     value.keys().forEach { visit(value.opt(it)) }
                 }
-                is org.json.JSONArray -> EngineRegistry.items(value).forEach(::visit)
+                is org.json.JSONArray -> (0 until value.length()).forEach { visit(value.opt(it)) }
                 is String -> Regex("\\[([^\\]]+)\\]").findAll(value).forEach { refs.add(it.groupValues[1]) }
             }
         }
         val condition=fn.optJSONObject("conditions") ?: JSONObject()
-        visit(condition); visit(fn.opt("actions")); visit(fn.opt("probability"))
+        visit(condition); visit(fn.opt("actions")); visit(fn.opt("probability")); visit(fn.opt("continuation"))
         return Facts(events,refs,EngineRegistry.objects(fn.optJSONArray("actions")).map { it.optString("type") }.toSet(),fn.optString("scope","role"),condition)
     }
     private fun comparison(node: JSONObject, key: String, value: Any): Boolean {
@@ -40,6 +40,10 @@ internal object FunctionAvailability {
         fun ref(vararg ids: String)=ids.any { it in f.refs }
         fun eq(key:String,value:Any)=comparison(f.condition,key,value)
         fun snapped(value:Boolean)=eq("self.snapped",value)
+        if (path.startsWith("module:")) {
+            val ids = EngineRegistry.Catalog.settingModules[path.removePrefix("module:")] ?: return false
+            return ids.any { it in f.events || it in f.refs || it in f.actions }
+        }
         val animation=action("animation.set")
         return when(path) {
             "standby/pool" -> f.scope=="role" && animation && (eq("self.idle",true) || event("role.initialized")) && !eq("self.config.moveEnabled",false)
@@ -51,16 +55,16 @@ internal object FunctionAvailability {
             "snap/pool" -> animation && (eq("self.snapIdle",true) || snapped(true) && event("animation.selection","state.resume"))
             "snap/pat_head/pat_head" -> event("input.doubleTap") && snapped(true)
             "pat_head/pat_head" -> event("input.doubleTap") && !snapped(true)
-            "snap/feed/lure" -> snapped(true) && action("food.lure.start")
+            "snap/feed/lure" -> snapped(true) && (action("food.lure.start") || event("food.lureStarted"))
             "feed/lure" -> !snapped(true) && action("food.lure.start")
             "snap/feed/lure_fail" -> snapped(true) && event("food.lureLost")
             "feed/lure_fail" -> !snapped(true) && event("food.lureLost")
             "snap/feed/eat" -> snapped(true) && event("food.consumed")
             "feed/eat" -> !snapped(true) && event("food.consumed")
             "feed/food" -> f.scope=="food" && event("object.created") && animation
-            "climb/leap/leap" -> action("physics.leap")
+            "climb/leap/leap" -> (action("physics.leap") || event("physics.leapStarted"))
             "climb/leap/landing" -> event("physics.leapLanded")
-            "climb/forage/move" -> action("movement.forage") || eq("self.forageTravelActive",true)
+            "climb/forage/move" -> action("movement.forage") || event("food.forageStarted") || eq("self.forageTravelActive",true)
             "menu/preview" -> f.scope=="preview" && eq("self.previewSource","preview")
             "menu/summoned" -> f.scope=="preview" && eq("self.previewSource","summoned")
             "menu/pool" -> f.scope=="role" && animation && containsEvent(f.condition,"menu.actionSelected")

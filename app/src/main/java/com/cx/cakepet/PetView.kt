@@ -60,6 +60,29 @@ class PetView @JvmOverloads constructor(
             faceFoodLure((target["relativeX"] as Number).toFloat(), (target["relativeY"] as Number).toFloat())
         }
     }
+    private fun updateDefaultFoodInteraction() {
+        if (!configuredVisible || !canTriggerInteraction() || imageManager.isPlayingForced()) return
+        if (wallClimb && autoForage && !useStaticPool && !physics.isSnapped) {
+            if (configuredForageTarget == null && configuredLureTarget == null) {
+                val target = foodQueryObjects.filter { it["inActivityRange"] == true }.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+                if (target != null) {
+                    configuredForageTarget = target["object"]
+                    forageTargetX = (target["x"] as Number).toFloat()
+                    forageTargetY = (target["y"] as Number).toFloat()
+                    forageActive = true
+                    imageManager.forageSelected = true
+                    dispatchFunctionEvent("food.forageStarted")
+                }
+            }
+        } else if (configuredLureTarget == null) {
+            val target = foodQueryObjects.filter { it["held"] == true }.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY } ?: return
+            configuredLureTarget = target["object"]
+            configuredLureSnap = physics.isSnapped
+            imageManager.forageSelected = false
+            faceFoodLure((target["relativeX"] as Number).toFloat(), (target["relativeY"] as Number).toFloat())
+            dispatchFunctionEvent("food.lureStarted")
+        }
+    }
     private var foodQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredVisible = true
     internal var configuredFoodAvailable = false
@@ -70,7 +93,12 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
-        dispatchFunctionEvent("food.consumed", mapOf("food" to food, "consume" to consume, "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        consume?.invoke()
+        endFoodLure(false)
+        clearConfiguredForage()
+        configuredFaceFood?.invoke(x, y)
+        if (growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
+        dispatchFunctionEvent("food.consumed", mapOf("food" to food, "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
     private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
@@ -123,6 +151,9 @@ class PetView @JvmOverloads constructor(
             }
             registry.event("food.lureLost")
             registry.event("food.forageRequested")
+            registry.event("food.forageStarted")
+            registry.event("food.lureStarted")
+            registry.event("physics.leapStarted")
             registry.variable("self.visible") { configuredVisible }
             registry.variable("self.config.autoForage") { autoForage }
             registry.bindFoodQuery { foodQueryObjects }
@@ -162,7 +193,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.config.leapEnabled") { leapEnabled }
             registry.variable("self.config.leapProbability") { leapProbability }
             registry.action("physics.leap") { a, _ ->
-                if (a.optString("target") == "randomOtherWall" && !flying && !physics.isDragging && !physics.isThrowing && !physics.isSnapped) startLeapFlight("")
+                if (a.optString("target") == "randomOtherWall" && canStartLeap()) startLeapFlight("")
             }
             registry.action("food.lure.stop") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
             registry.action("facing.food") { a, c ->
@@ -227,7 +258,8 @@ class PetView @JvmOverloads constructor(
         }
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial
-            dispatchFunctionEvent("animation.selection")
+            if (canStartLeap() && !(autoForage && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
+            else dispatchFunctionEvent("animation.selection")
             imageManager.configuredPlaybackSerial != before
         })
     }
@@ -694,6 +726,7 @@ class PetView @JvmOverloads constructor(
         physics.onThrowEnd = { impactSide ->
             val side = impactSide ?: landingWall()
             imageManager.setActiveStateFunction(null)
+            if (wallClimb && side in 0..3 && !useStaticPool) setClimb(side)
             dispatchFunctionEvent("physics.throwEnded", mapOf("landingSide" to side.takeIf { it >= 0 }))
             onLand?.invoke()
         }
@@ -938,7 +971,10 @@ class PetView @JvmOverloads constructor(
             dispatchFunctionEvent("role.initialized")
         }
         updateAnimByState()
-        if (usesFunctionEngine) refreshConfiguredLure()
+        if (usesFunctionEngine) {
+            refreshConfiguredLure()
+            updateDefaultFoodInteraction()
+        }
         if (usesFunctionEngine && configuredForageTarget != null && (!wallClimb || !autoForage || useStaticPool)) {
             clearConfiguredForage()
             dispatchFunctionEvent("animation.selection")
@@ -1989,6 +2025,7 @@ class PetView @JvmOverloads constructor(
         leapInitDelay = 2   // 等 2 帧让底部朝向的边界重算生效
         onBoundsMaybeDirty?.invoke()   // 立即触发边界重算（重力方向已变）
         physics.suppressBounce = true
+        dispatchFunctionEvent("physics.leapStarted")
     }
 
     // 目标墙落点：窗口左上角钳到【起跳墙朝向】的活动边界(minX/maxX/minY/maxY)，

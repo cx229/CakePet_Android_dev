@@ -920,6 +920,13 @@
               "==",
               true
             ]
+          },
+          {
+            "compare": [
+              "[self.config.throwEnabled]",
+              "==",
+              true
+            ]
           }
         ]
       },
@@ -987,28 +994,6 @@
         "event": "physics.throwEnded"
       },
       "actions": [
-        {
-          "type": "physics.climb",
-          "side": "[event.landingSide]",
-          "conditions": {
-            "all": [
-              {
-                "compare": [
-                  "[self.config.wallClimb]",
-                  "==",
-                  true
-                ]
-              },
-              {
-                "compare": [
-                  "[event.landingSide]",
-                  "!=",
-                  null
-                ]
-              }
-            ]
-          }
-        },
         {
           "type": "animation.set",
           "modes": [
@@ -1659,18 +1644,7 @@
       "conditions": {
         "all": [
           {
-            "compare": [
-              "[self.visible]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "event": "food.lureStarted"
           },
           {
             "compare": [
@@ -1678,36 +1652,10 @@
               "==",
               true
             ]
-          },
-          {
-            "query": {
-              "source": "food",
-              "as": "candidate",
-              "where": {
-                "compare": [
-                  "[candidate.held]",
-                  "==",
-                  true
-                ]
-              },
-              "select": "nearest",
-              "output": "food"
-            }
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
           }
         ]
       },
       "actions": [
-        {
-          "type": "food.lure.start",
-          "target": "[food]"
-        },
         {
           "type": "animation.set",
           "modes": [
@@ -1959,15 +1907,6 @@
       },
       "actions": [
         {
-          "type": "food.consume",
-          "target": "[event.food]"
-        },
-        {
-          "type": "facing.food",
-          "x": "[event.relativeX]",
-          "y": "[event.relativeY]"
-        },
-        {
           "type": "animation.set",
           "modes": [
             "投食-探头"
@@ -2003,18 +1942,6 @@
               "max": 4000
             }
           }
-        },
-        {
-          "type": "size.add",
-          "value": "[event.foodOwner.config.feedGrowFactor]",
-          "limit": "[self.bounds.scaleMax]",
-          "conditions": {
-            "compare": [
-              "[event.foodOwner.config.feedGrowEnabled]",
-              "==",
-              true
-            ]
-          }
         }
       ]
     },
@@ -2026,18 +1953,7 @@
       "conditions": {
         "all": [
           {
-            "compare": [
-              "[self.visible]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "event": "food.lureStarted"
           },
           {
             "compare": [
@@ -2045,43 +1961,10 @@
               "==",
               false
             ]
-          },
-          {
-            "compare": [
-              "[self.config.forageEnabled]",
-              "==",
-              false
-            ]
-          },
-          {
-            "query": {
-              "source": "food",
-              "as": "candidate",
-              "where": {
-                "compare": [
-                  "[candidate.held]",
-                  "==",
-                  true
-                ]
-              },
-              "select": "nearest",
-              "output": "food"
-            }
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              false
-            ]
           }
         ]
       },
       "actions": [
-        {
-          "type": "food.lure.start",
-          "target": "[food]"
-        },
         {
           "type": "animation.set",
           "modes": [
@@ -2333,15 +2216,6 @@
       },
       "actions": [
         {
-          "type": "food.consume",
-          "target": "[event.food]"
-        },
-        {
-          "type": "facing.food",
-          "x": "[event.relativeX]",
-          "y": "[event.relativeY]"
-        },
-        {
           "type": "animation.set",
           "modes": [
             "投食"
@@ -2377,18 +2251,6 @@
               "max": 4000
             }
           }
-        },
-        {
-          "type": "size.add",
-          "value": "[event.foodOwner.config.feedGrowFactor]",
-          "limit": "[self.bounds.scaleMax]",
-          "conditions": {
-            "compare": [
-              "[event.foodOwner.config.feedGrowEnabled]",
-              "==",
-              true
-            ]
-          }
         }
       ]
     },
@@ -2397,59 +2259,8 @@
       "groups": [
         "攀岩及移动"
       ],
-      "probability": "[self.config.leapProbability]",
       "conditions": {
-        "all": [
-          {
-            "event": "animation.selection"
-          },
-          {
-            "compare": [
-              "[self.idle]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.wallClimb]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.leapEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "any": [
-              {
-                "compare": [
-                  "[self.forageAvailable]",
-                  "==",
-                  false
-                ]
-              },
-              {
-                "compare": [
-                  "[self.config.autoForage]",
-                  "==",
-                  false
-                ]
-              }
-            ]
-          }
-        ]
+        "event": "physics.leapStarted"
       },
       "actions": [
         {
@@ -2539,10 +2350,6 @@
               "max": 4000
             }
           }
-        },
-        {
-          "type": "physics.leap",
-          "target": "randomOtherWall"
         }
       ],
       "continuation": {
@@ -2635,67 +2442,9 @@
         "攀岩及移动"
       ],
       "conditions": {
-        "all": [
-          {
-            "any": [
-              {
-                "event": "animation.selection"
-              },
-              {
-                "event": "food.forageRequested"
-              }
-            ]
-          },
-          {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.forageEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "query": {
-              "source": "food",
-              "as": "candidate",
-              "where": {
-                "compare": [
-                  "[candidate.inActivityRange]",
-                  "==",
-                  true
-                ]
-              },
-              "select": "shortestWallRoute",
-              "output": "food"
-            }
-          },
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              false
-            ]
-          }
-        ]
+        "event": "food.forageStarted"
       },
       "actions": [
-        {
-          "type": "movement.forage",
-          "target": "[food]"
-        },
         {
           "type": "animation.set",
           "modes": [

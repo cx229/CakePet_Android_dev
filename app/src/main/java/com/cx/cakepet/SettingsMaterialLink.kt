@@ -13,49 +13,7 @@ import android.widget.TextView
 
 /** The label stays on the original title baseline; its hit box borrows the existing row padding. */
 object SettingsMaterialLink {
-    private fun updateNotice(activity: Activity, instanceId: String, label: String,
-                             note: TextView, toggle: View) {
-        val message = MaterialFunctionSupport.missing(activity, instanceId, label)
-        note.text = message.orEmpty()
-        note.visibility = if (message == null) View.GONE else View.VISIBLE
-        // Lock only its interaction, never rewrite the saved preference.
-        toggle.isEnabled = message == null
-        val row = toggle.parent as? SettingsRippleRow
-        if (row != null && !row.managedByFoldController) {
-            val blocked = if (label == "移动") listOf(MaterialFunctionSupport.STATIC)
-                else listOfNotNull(MaterialFunctionSupport.requirement(label))
-            if (message != null && blocked.isNotEmpty()) {
-                row.setOnClickListener {
-                    RolePackEditing.showMissingFunctions(activity, instanceId, blocked)
-                }
-                row.diagnosticClickInstalled = true
-            } else if (row.diagnosticClickInstalled) {
-                row.setOnClickListener(null)
-                row.isClickable = true
-                row.diagnosticClickInstalled = false
-            }
-        }
-    }
-
-    /** Refresh when returning from the linked material editor, without recreating the page. */
-    fun refresh(activity: Activity, instanceId: String) {
-        fun visit(node: View) {
-            if (node is TextView) {
-                val label = (node.tag as? String)?.removePrefix("material_warning:")
-                if (label != null && node.tag.toString().startsWith("material_warning:")) {
-                    val row = node.parent as? ViewGroup
-                    val setting = row?.parent as? SettingsRippleRow
-                    val toggle = setting?.let { container ->
-                        (0 until container.childCount).map { container.getChildAt(it) }
-                            .firstOrNull { it is android.widget.Switch }
-                    }
-                    if (toggle != null) updateNotice(activity, instanceId, label, node, toggle)
-                }
-            }
-            if (node is ViewGroup) for (i in 0 until node.childCount) visit(node.getChildAt(i))
-        }
-        visit(activity.findViewById(android.R.id.content))
-    }
+    fun refresh(activity: Activity, instanceId: String) = Unit
 
     fun attach(activity: Activity, instanceId: String, switchId: Int,
                title: String, label: String, vararg paths: String) {
@@ -76,27 +34,9 @@ object SettingsMaterialLink {
             activity.startActivity(Intent(activity, RolePackLinkedActivity::class.java).apply {
                 putExtra("source_instance_id", instanceId)
                 putExtra("linked_title", label)
-                putStringArrayListExtra("linked_paths", ArrayList(paths.toList()))
+                putStringArrayListExtra("linked_paths", arrayListOf("module:" + label))
             })
         }
-        val inline = heading.parent as? LinearLayout ?: return
-        val owner = inline.parent as? LinearLayout ?: return
-        val position = owner.indexOfChild(inline)
-        val density = activity.resources.displayMetrics.density
-        fun dp(value: Int) = (value * density + .5f).toInt()
-        // Keep the stored preference untouched; only runtime capability gates behavior.
-        // This note belongs to the same card and never conflates sibling features.
-        val availabilityNote = TextView(activity).apply {
-            tag = "material_warning:$label"
-            textSize = 10f
-            setTextColor(activity.getColor(R.color.cp_danger))
-            includeFontPadding = false
-            setPadding(0, dp(3), 0, 0)
-        }
-        owner.addView(availabilityNote, position + 1, LinearLayout.LayoutParams(-1, -2))
-        updateNotice(activity, instanceId, label, availabilityNote, toggle)
-
-
     }
     /** Shared title-adjacent action: identical geometry, ripple and large touch target. */
     private fun addInlineLink(activity: Activity, settingRow: SettingsRippleRow,
