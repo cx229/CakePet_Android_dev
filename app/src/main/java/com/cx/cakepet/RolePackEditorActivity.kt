@@ -4627,11 +4627,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         is Boolean -> if (value) "是" else "否"
         is JSONObject -> when {
             value.optBoolean("initial") -> "恢复初始值"
-            value.has("calc") -> value.optJSONObject("calc")?.let { calc ->
-                fun term(raw: Any?): String = if (raw is JSONObject && raw.has("calc")) "（${v2DisplayValue(raw)}）" else v2DisplayValue(raw)
-                val op = when (calc.optString("op")) { "*" -> "×"; "/" -> "÷"; "-" -> "−"; "+" -> "+"; else -> "?" }
-                term(calc.opt("left")) + " $op " + term(calc.opt("right"))
-            } ?: "无效计算"
+            value.has("calc") || value.has("expression") -> v2FormulaDisplay(value)
             value.has("random") -> value.optJSONObject("random")?.let { range ->
                 (if (range.optBoolean("integer")) "随机整数" else "随机数") + "（" + v2DisplayValue(range.opt("min")) + "～" + v2DisplayValue(range.opt("max")) + "）"
             } ?: "无效随机范围"
@@ -5405,40 +5401,56 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         properties.forEach { typesById["$queryAlias.${it.id}"] = it.type }
                         val old = a?.optString(0).orEmpty().removeSurrounding("[", "]")
                         val keys = (typesById.keys + listOf(old).filter { it.isNotBlank() }).distinct().ifEmpty { listOf("self") }
-                        val lhs = v2Select(content, "变量", keys, keys.map(::v2ReferenceLabel), old)
-                        val spinner = (content.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
-                        val comparison = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                        content.addView(comparison)
-                        var read: () -> Any = { JSONObject.NULL }
-                        var readOp: () -> String = { "==" }
-                        var last = lhs()
+                        var lhs = old.takeIf { it in keys } ?: keys.first()
                         var previous: Any? = a?.opt(2)
-                        var previousOp = a?.optString(1) ?: "=="
+                        var op = a?.optString(1) ?: "=="
+                        var read: () -> Any = { JSONObject.NULL }
+                        val card = v2Section()
                         fun drawComparison() {
-                            comparison.removeAllViews()
-                            val type = typesById[lhs()] ?: "string"
+                            card.removeAllViews()
+                            val type = typesById[lhs] ?: "string"
                             val ops = if (type == "number") listOf("==","!=",">",">=","<","<=") else listOf("==","!=")
-                            readOp = v2Select(comparison, "比较", ops, ops.map { when (it) { "==" -> "="; "!=" -> "≠"; ">=" -> "≥"; "<=" -> "≤"; else -> it } }, previousOp)
-                            if (lhs() == "self.previewSource" && !v2IsReference(previous)) {
-                                val selected = v2Select(comparison, "预览来源", v2PreviewSources.keys.toList(), v2PreviewSources.values.toList(), previous?.toString().orEmpty())
-                                read = { selected() }
-                            } else {
-                                read = v2ValueSource(comparison, "比较值", previous ?: when (type) { "number" -> 0.0; "boolean" -> true; "object" -> JSONObject.NULL; else -> "" }, type, scope, listOfNotNull(queryAlias), null, false, type == "number", allowEmpty = type == "object")
+                            if (op !in ops) op = "=="
+                            val left = v2FormulaColumn().apply {
+                                addView(v2FormulaLabel("变量"))
+                                addView(v2FormulaChoice(v2ReferenceLabel(lhs)) {
+                                    optionsDialog("选择变量", keys.map(::v2ReferenceLabel)) { index ->
+                                        val next = keys[index]
+                                        if (next != lhs) {
+                                            previous = if (typesById[next] == typesById[lhs] && next != "self.previewSource" && lhs != "self.previewSource") runCatching { read() }.getOrNull() else null
+                                            lhs = next; drawComparison()
+                                        }
+                                    }
+                                })
                             }
+                            val middle = v2FormulaColumn()
+                            fun drawOperator() {
+                                middle.removeAllViews()
+                                middle.addView(v2FormulaLabel(""))
+                                middle.addView(v2FormulaMenu(v2OperatorLabel(op), ops.map { it to v2OperatorLabel(it) }, op) { op = it; drawOperator() })
+                            }
+                            drawOperator()
+                            var refresh: () -> Unit = {}
+                            val right = if (lhs == "self.previewSource" && !v2IsReference(previous)) {
+                                val view = v2FormulaColumn()
+                                val options = v2PreviewSources.entries.map { it.key to it.value }
+                                var selected = previous?.toString()?.takeIf { key -> options.any { it.first == key } } ?: options.first().first
+                                fun redraw() {
+                                    view.removeAllViews()
+                                    view.addView(v2FormulaLabel("预览来源"))
+                                    view.addView(v2FormulaMenu(options.first { it.first == selected }.second, options, selected) { selected = it; redraw() })
+                                }
+                                redraw()
+                                V2ValueModule(view, { selected }, { false })
+                            } else v2ValueModule(previous ?: when (type) { "number" -> 0.0; "boolean" -> true; "object" -> JSONObject.NULL; else -> "" },
+                                type, scope, listOfNotNull(queryAlias), null, false, type == "number", allowEmpty = type == "object",
+                                booleanLabels = listOf(catalog.booleanValueLabel(lhs, true), catalog.booleanValueLabel(lhs, false)), changed = { refresh() })
+                            read = right.read
+                            refresh = v2FormulaLayout(card, listOf(left to 4f, middle to 1.7f, right.view to 4f), right.wrap)
                         }
                         drawComparison()
-                        spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                            override fun onNothingSelected(parent: AdapterView<*>?) {}
-                            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                                if (lhs() != last) {
-                                    val oldType = typesById[last]
-                                    val newType = typesById[lhs()]
-                                    previous = if (oldType == newType && last != "self.previewSource" && lhs() != "self.previewSource") runCatching { read() }.getOrNull() else null
-                                    previousOp = readOp(); last = lhs(); drawComparison()
-                                }
-                            }
-                        }
-                        collect = { JSONObject().put("compare", JSONArray().put("[${lhs()}]").put(readOp()).put(read())) }
+                        v2AddSection(content, card)
+                        collect = { JSONObject().put("compare", JSONArray().put("[$lhs]").put(op).put(read())) }
                     }
                     else -> {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()
@@ -5562,61 +5574,132 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2IsReference(value: Any?): Boolean = value is String && value.startsWith("[") && value.endsWith("]")
-    private fun v2EditRandomValue(previous: Any?, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
-        val old = (previous as? JSONObject)?.optJSONObject("random")
-        editor("随机数", compact = true) { form ->
-            val low = v2ValueSource(form, "最小值", old?.opt("min") ?: 0.0, "number", scope, locals, context, false, false)
-            val high = v2ValueSource(form, "最大值", old?.opt("max") ?: 1.0, "number", scope, locals, context, false, false)
-            val card = v2Section()
-            card.addView(v2Text("取值类型", 14f))
-            var integer = old?.optBoolean("integer") ?: false
-            v2RadioOptions(card, listOf("decimal" to "随机小数", "integer" to "随机整数"), if (integer) "integer" else "decimal") { integer = it == "integer" }
-            v2AddSection(form, card)
-            form.addView(v2Text("每次执行时重新取值。范围无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-            ({
-                val min = low(); val max = high()
-                if (min is Number && max is Number) {
-                    require(min.toDouble() <= max.toDouble()) { "最小值不能大于最大值" }
-                    if (integer) require(kotlin.math.ceil(min.toDouble()) <= kotlin.math.floor(max.toDouble()) && min.toDouble() >= -9007199254740991.0 && max.toDouble() <= 9007199254740991.0) { "范围内没有有效整数" }
-                }
-                done(JSONObject().put("random", JSONObject().put("min", min).put("max", max).put("integer", integer)))
-            })
+    private fun v2FormulaDisplay(value: Any?): String {
+        if (v2IsReference(value)) return v2ReferenceLabel(value.toString())
+        if (value is Number) {
+            val d = value.toDouble()
+            return if (d.isFinite() && d >= Long.MIN_VALUE.toDouble() && d < Long.MAX_VALUE.toDouble() && d == d.toLong().toDouble()) d.toLong().toString() else value.toString()
         }
+        if (value is JSONObject && value.has("calc")) {
+            val calc = value.optJSONObject("calc") ?: return "无效表达式"
+            fun part(raw: Any?): String = if (raw is JSONObject && (raw.has("calc") || raw.has("expression"))) "（${v2FormulaDisplay(raw)}）" else v2FormulaDisplay(raw)
+            return part(calc.opt("left")) + " " + v2OperatorLabel(calc.optString("op")) + " " + part(calc.opt("right"))
+        }
+        if (value is JSONObject && value.has("expression")) {
+            val pieces = value.optString("expression").split("*")
+            if (pieces.size == 2) return v2FormulaDisplay(pieces[0].trim()) + " × " + pieces[1].trim()
+            return "无效表达式"
+        }
+        if (value is JSONObject && value.has("random")) {
+            val range = value.optJSONObject("random") ?: return "无效随机范围"
+            return v2FormulaDisplay(range.opt("min")) + " ～ " + v2FormulaDisplay(range.opt("max")) + if (range.optBoolean("integer")) "（整数）" else ""
+        }
+        return v2DisplayValue(value)
+    }
+    private fun v2OperatorLabel(op: String): String = when (op) { "*" -> "×"; "/" -> "÷"; "-" -> "−"; "==" -> "="; "!=" -> "≠"; ">=" -> "≥"; "<=" -> "≤"; else -> op }
+    private fun v2FormulaOutline(): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply {
+        cornerRadius = px(6).toFloat()
+        setColor(getColor(R.color.cp_bg))
+        setStroke(px(1).coerceAtLeast(1), getColor(R.color.cp_divider))
+    }
+    private fun v2FormulaColumn(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun v2FormulaLabel(label: String): TextView = v2Note(label).apply {
+        minHeight = px(24)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(px(2), 0, 0, 0)
+    }
+    private fun v2FormulaChoice(label: String, subtle: Boolean = false, arrow: Boolean = true, click: (View) -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(if (subtle) 24 else 36)
+            setPadding(px(if (subtle) 2 else 6), px(if (subtle) 1 else 5), px(if (subtle) 2 else 5), px(if (subtle) 1 else 5))
+            if (!subtle) background = v2FormulaOutline()
+            addView(v2Text(label, if (subtle) 12f else 13f).apply {
+                if (subtle) setTextColor(getColor(R.color.cp_note))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (arrow) addView(v2Note("▾").apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(12), -2))
+            rippleCard(this)
+            setOnClickListener { click(this) }
+        }
+    private fun v2FormulaMenu(label: String, options: List<Pair<String, String>>, selected: String, subtle: Boolean = false, changed: (String) -> Unit): LinearLayout =
+        v2FormulaChoice(label, subtle) { anchor ->
+            val popup = PopupMenu(this, anchor)
+            options.forEachIndexed { index, (key, name) ->
+                popup.menu.add(1, index + 1, index, name).apply { isCheckable = true; isChecked = key == selected }
+            }
+            popup.menu.setGroupCheckable(1, true, true)
+            popup.setOnMenuItemClickListener { item -> options.getOrNull(item.itemId - 1)?.let { changed(it.first) }; true }
+            popup.show()
+        }
+    private fun v2FormulaInput(initial: String, numeric: Boolean): EditText = EditText(this).apply {
+        textSize = 13f
+        setTextColor(getColor(R.color.cp_title))
+        includeFontPadding = false
+        background = v2FormulaOutline()
+        minimumHeight = px(36)
+        minWidth = 0
+        setPadding(px(6), px(5), px(6), px(5))
+        inputType = if (numeric) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        setSingleLine(numeric)
+        if (!numeric) minLines = 1
+        gravity = Gravity.CENTER_VERTICAL
+        setText(initial)
+    }
+    private fun v2FormulaBodyFits(label: String, width: Int): Boolean {
+        if (width <= px(24)) return false
+        val paint = android.text.TextPaint().apply { textSize = 13f * resources.displayMetrics.scaledDensity }
+        val layout = android.text.StaticLayout.Builder.obtain(label, 0, label.length, paint, (width - px(26)).coerceAtLeast(1))
+            .setIncludePad(false).build()
+        return layout.lineCount <= 3
+    }
+    private data class V2ValueModule(val view: LinearLayout, val read: () -> Any, val wrap: (Int) -> Boolean)
+    // Preserve upper-row widths if the complete final module moves below.
+    private fun v2FormulaLayout(parent: LinearLayout, parts: List<Pair<View, Float>>, wrapLast: (Int) -> Boolean = { false }): () -> Unit {
+        val host = v2FormulaColumn()
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
+        val continuation = v2FormulaColumn().apply { visibility = View.GONE }
+        host.addView(row, LinearLayout.LayoutParams(-1, -2))
+        host.addView(continuation, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12); topMargin = px(4) })
+        parent.addView(host, LinearLayout.LayoutParams(-1, -2))
+        var wrapped = false
+        fun arrange(next: Boolean) {
+            row.removeAllViews(); continuation.removeAllViews()
+            parts.forEachIndexed { index, (view, weight) ->
+                val moved = next && index == parts.lastIndex
+                row.addView(if (moved) View(this) else view, LinearLayout.LayoutParams(0, -2, weight).apply {
+                    if (index > 0) leftMargin = px(5)
+                })
+                if (moved) continuation.addView(view, LinearLayout.LayoutParams(-1, -2))
+            }
+            continuation.visibility = if (next) View.VISIBLE else View.GONE
+            wrapped = next
+        }
+        arrange(false)
+        fun refresh() {
+            if (host.width <= 0 || parts.size < 2) return
+            val available = (host.width - px(5) * (parts.size - 1)).coerceAtLeast(1)
+            val weight = parts.sumOf { it.second.toDouble() }.coerceAtLeast(1.0)
+            val width = (available * parts.last().second / weight).toInt()
+            val next = wrapLast(width)
+            if (next != wrapped) arrange(next)
+        }
+        host.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) host.post { refresh() }
+        }
+        return { refresh() }
     }
 
-    private fun v2EditCalculation(previous: Any?, scope: String, locals: List<String>, context: JSONObject?, depth: Int, allowRandom: Boolean, done: (JSONObject) -> Unit) {
-        val old = (previous as? JSONObject)?.optJSONObject("calc")
-        val legacy = (previous as? JSONObject)?.optString("expression").orEmpty().split("*")
-        val left = old?.opt("left") ?: legacy.takeIf { it.size == 2 }?.first()?.trim() ?: 0.0
-        val right = old?.opt("right") ?: legacy.takeIf { it.size == 2 }?.last()?.trim()?.toDoubleOrNull() ?: 1.0
-        editor("计算结果", compact = true) { form ->
-            val first = v2ValueSource(form, "第一个值", left, "number", scope, locals, context, allowRandom, depth < 5, depth + 1)
-            val card = v2Section()
-            card.addView(v2Text("计算方式", 14f))
-            var op = old?.optString("op") ?: if (legacy.size == 2) "*" else "+"
-            v2RadioOptions(card, listOf("+" to "加（+）", "-" to "减（−）", "*" to "乘（×）", "/" to "除（÷）"), op) { op = it }
-            v2AddSection(form, card)
-            val second = v2ValueSource(form, "第二个值", right, "number", scope, locals, context, allowRandom, depth < 5, depth + 1)
-            form.addView(v2Text("执行时读取各项数值并计算。除数为零或数值无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-            ({
-                val a = first(); val b = second()
-                if (op == "/" && b is Number) require(b.toDouble() != 0.0) { "除数不能为零" }
-                done(JSONObject().put("calc", JSONObject().put("left", a).put("op", op).put("right", b)))
-            })
-        }
-    }
-
-    // One source card for variables, numeric action parameters, random bounds and comparison values.
-    private fun v2ValueSource(form: LinearLayout, label: String, previous: Any?, type: String, scope: String,
-                              locals: List<String>, context: JSONObject?, allowRandom: Boolean = true,
-                              allowCalculation: Boolean = true, depth: Int = 0, allowEmpty: Boolean = false): () -> Any {
-        val card = v2Section()
-        card.addView(v2Text(label, 14f))
+    private fun v2ValueModule(previous: Any?, type: String, scope: String, locals: List<String>, context: JSONObject?,
+                              allowRandom: Boolean = true, allowCalculation: Boolean = true, depth: Int = 0,
+                              allowEmpty: Boolean = false, booleanLabels: List<String> = listOf("是", "否"),
+                              changed: () -> Unit = {}): V2ValueModule {
+        val view = v2FormulaColumn()
         val modes = mutableListOf<Pair<String, String>>()
         if (type != "object") modes.add("fixed" to "固定值")
         modes.add("reference" to "变量")
         if (type == "number" && allowRandom) modes.add("random" to "随机数")
-        if (type == "number" && allowCalculation) modes.add("calc" to "计算结果")
+        if (type == "number" && allowCalculation) modes.add("calc" to "表达式")
         if (allowEmpty) modes.add("empty" to "无")
         fun kind(value: Any?): String = when {
             value == JSONObject.NULL && allowEmpty -> "empty"
@@ -5631,75 +5714,159 @@ open class RolePackEditorActivity : AppCompatActivity() {
         values[initial] = previous
         var mode = initial.takeIf { key -> modes.any { it.first == key } } ?: modes.first().first
         var read: () -> Any? = { values[mode] }
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun draw() {
-            content.removeAllViews()
+            view.removeAllViews()
             val current = values[mode]
             read = { values[mode] }
+            val selected = modes.first { it.first == mode }.second
+            view.addView(v2FormulaMenu(selected, modes, mode, subtle = true) { next ->
+                if (next != mode) {
+                    values[mode] = runCatching { read() }.getOrNull()
+                    mode = next; draw(); changed()
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
             when (mode) {
                 "fixed" -> when (type) {
                     "boolean" -> {
-                        var selected = current as? Boolean ?: false
-                        v2RadioOptions(content, listOf("true" to "是", "false" to "否"), selected.toString()) { selected = it == "true" }
-                        read = { selected }
+                        val state = (current as? Boolean ?: false).toString()
+                        val options = listOf("true" to booleanLabels[0], "false" to booleanLabels[1])
+                        read = { state == "true" }
+                        view.addView(v2FormulaMenu(options.first { it.first == state }.second, options, state) { next -> values["fixed"] = next == "true"; draw(); changed() })
                     }
                     "edge" -> {
-                        val pick = v2Select(content, "边缘", listOf("0","1","2","3"), listOf("下边","左边","右边","上边"), (current as? Number)?.toInt()?.toString() ?: "0")
-                        read = { pick().toInt() }
+                        val options = listOf("0" to "下边", "1" to "左边", "2" to "右边", "3" to "上边")
+                        val state = (current as? Number)?.toInt()?.toString()?.takeIf { key -> options.any { it.first == key } } ?: "0"
+                        read = { state.toInt() }
+                        view.addView(v2FormulaMenu(options.first { it.first == state }.second, options, state) { next -> values["fixed"] = next.toInt(); draw(); changed() })
                     }
                     else -> {
-                        val input = entry(content, if (type == "number") "数值" else "内容", current?.takeUnless { it == JSONObject.NULL }?.toString() ?: if (type == "number") "0" else "")
-                        if (type == "number") input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+                        val input = v2FormulaInput(current?.takeUnless { it == JSONObject.NULL }?.let { if (it is Number) v2FormulaDisplay(it) else it.toString() } ?: if (type == "number") "0" else "", type == "number")
+                        view.addView(input, LinearLayout.LayoutParams(-1, -2))
                         read = { if (type == "number") input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值") else input.text.toString() }
                     }
                 }
-                "reference" -> content.addView(v2Header("选择变量", current?.let(::v2DisplayValue) ?: "请选择") {
-                    v2ChooseValueSource(scope, locals, context, type) { values["reference"] = it; draw() }
+                "reference" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "选择变量") {
+                    v2ChooseValueSource(scope, locals, context, type) { values["reference"] = it; draw(); changed() }
                 })
-                "random" -> content.addView(v2Header("设置随机范围", current?.let(::v2DisplayValue) ?: "请选择") {
-                    v2EditRandomValue(current, scope, locals, context) { values["random"] = it; draw() }
+                "random" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "设置范围", arrow = false) {
+                    v2EditRandomValue(current, scope, locals, context) { values["random"] = it; draw(); changed() }
                 })
-                "calc" -> content.addView(v2Header("编辑计算", current?.let(::v2DisplayValue) ?: "请选择") {
-                    v2EditCalculation(current, scope, locals, context, depth, allowRandom) { values["calc"] = it; draw() }
+                "calc" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "编辑表达式", arrow = false) {
+                    v2EditCalculation(current, scope, locals, context, depth, allowRandom) { values["calc"] = it; draw(); changed() }
                 })
-                "empty" -> read = { JSONObject.NULL }
+                "empty" -> {
+                    view.addView(v2Note("无"))
+                    read = { JSONObject.NULL }
+                }
             }
         }
-        v2RadioOptions(card, modes, mode) { next ->
-            if (mode != next) {
-                values[mode] = runCatching { read() }.getOrNull()
-                mode = next; draw()
-            }
-        }
-        card.addView(content)
-        draw(); v2AddSection(form, card)
-        return { read() ?: error("请配置$label") }
+        draw()
+        return V2ValueModule(view, { read() ?: error("请配置${modes.first { it.first == mode }.second}") }, { width ->
+            mode in setOf("calc", "reference", "random") && values[mode]?.let { !v2FormulaBodyFits(v2FormulaDisplay(it), width) } == true
+        })
     }
-
-    private fun v2NumericSource(form: LinearLayout, label: String, previous: Any?, scope: String, locals: List<String>, context: JSONObject?): () -> Any =
-        v2ValueSource(form, label, previous ?: 1.0, "number", scope, locals, context)
+    private fun v2ValueSource(form: LinearLayout, label: String, previous: Any?, type: String, scope: String,
+                              locals: List<String>, context: JSONObject?, allowRandom: Boolean = true,
+                              allowCalculation: Boolean = true, depth: Int = 0, allowEmpty: Boolean = false): () -> Any {
+        val card = v2Section()
+        card.addView(v2Text(label, 13f))
+        val value = v2ValueModule(previous, type, scope, locals, context, allowRandom, allowCalculation, depth, allowEmpty)
+        card.addView(value.view, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
+        v2AddSection(form, card)
+        return value.read
+    }
+    private fun v2EditRandomValue(previous: Any?, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
+        val old = (previous as? JSONObject)?.optJSONObject("random")
+        editor("随机数", compact = true) { form ->
+            val card = v2Section()
+            var refresh: () -> Unit = {}
+            val low = v2ValueModule(old?.opt("min") ?: 0.0, "number", scope, locals, context, false, false, changed = { refresh() })
+            val high = v2ValueModule(old?.opt("max") ?: 1.0, "number", scope, locals, context, false, false, changed = { refresh() })
+            val middle = v2FormulaColumn().apply {
+                addView(v2FormulaLabel(""))
+                addView(v2Text("～", 16f).apply { gravity = Gravity.CENTER; minHeight = px(36) })
+            }
+            card.addView(v2Note("最小值 ～ 最大值"))
+            refresh = v2FormulaLayout(card, listOf(low.view to 4f, middle to 1f, high.view to 4f), high.wrap)
+            var integer = old?.optBoolean("integer") ?: false
+            val control = Switch(this).apply { isChecked = integer; setOnCheckedChangeListener { _, checked -> integer = checked } }
+            v2ShortDivider(card)
+            card.addView(v2SwitchRow("仅整数", "", control))
+            v2AddSection(form, card)
+            form.addView(v2Note("每次执行时重新取值。范围无效时不执行本次修改。"))
+            ({
+                val min = low.read(); val max = high.read()
+                if (min is Number && max is Number) {
+                    require(min.toDouble() <= max.toDouble()) { "最小值不能大于最大值" }
+                    if (integer) require(kotlin.math.ceil(min.toDouble()) <= kotlin.math.floor(max.toDouble()) && min.toDouble() >= -9007199254740991.0 && max.toDouble() <= 9007199254740991.0) { "范围内没有有效整数" }
+                }
+                done(JSONObject().put("random", JSONObject().put("min", min).put("max", max).put("integer", integer)))
+            })
+        }
+    }
+    private fun v2EditCalculation(previous: Any?, scope: String, locals: List<String>, context: JSONObject?, depth: Int, allowRandom: Boolean, done: (JSONObject) -> Unit) {
+        val old = (previous as? JSONObject)?.optJSONObject("calc")
+        val legacy = (previous as? JSONObject)?.optString("expression").orEmpty().split("*")
+        val left = old?.opt("left") ?: legacy.takeIf { it.size == 2 }?.first()?.trim() ?: 0.0
+        val right = old?.opt("right") ?: legacy.takeIf { it.size == 2 }?.last()?.trim()?.toDoubleOrNull() ?: 1.0
+        editor("表达式", compact = true) { form ->
+            val card = v2Section()
+            var refresh: () -> Unit = {}
+            val first = v2ValueModule(left, "number", scope, locals, context, allowRandom, depth < 5, depth + 1, changed = { refresh() })
+            val second = v2ValueModule(right, "number", scope, locals, context, allowRandom, depth < 5, depth + 1, changed = { refresh() })
+            val options = listOf("+", "-", "*", "/").map { it to v2OperatorLabel(it) }
+            var op = old?.optString("op")?.takeIf { key -> options.any { it.first == key } } ?: if (legacy.size == 2) "*" else "+"
+            val middle = v2FormulaColumn()
+            fun drawOperator() {
+                middle.removeAllViews()
+                middle.addView(v2FormulaLabel(""))
+                middle.addView(v2FormulaMenu(v2OperatorLabel(op), options, op) { op = it; drawOperator() })
+            }
+            drawOperator()
+            refresh = v2FormulaLayout(card, listOf(first.view to 4f, middle to 1.6f, second.view to 4f), second.wrap)
+            v2AddSection(form, card)
+            ({
+                val a = first.read(); val b = second.read()
+                if (op == "/" && b is Number) require(b.toDouble() != 0.0) { "除数不能为零" }
+                done(JSONObject().put("calc", JSONObject().put("left", a).put("op", op).put("right", b)))
+            })
+        }
+    }
 
     private fun v2EditSizeAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
         val action = JSONObject(original.toString())
         editor("修改大小", compact = true) { form ->
             val ids = listOf("size.set", "size.add", "size.subtract", "size.multiply", "size.reset")
-            var selectedMode = action.optString("type").takeIf { it in ids } ?: "size.set"
-            val mode = { selectedMode }
-            val method = v2Section()
-            method.addView(v2Text("修改方式", 14f))
-            val numbers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            v2RadioOptions(method, ids.zip(listOf("设置大小", "增加数值", "减少数值", "按倍率缩放", "恢复默认大小")), selectedMode) { selectedMode = it; numbers.visibility = if (it == "size.reset") View.GONE else View.VISIBLE }
-            v2AddSection(form, method)
-            form.addView(v2Text("设置大小是相对原始尺寸的倍率；按倍率缩放是乘以当前大小。实际结果受角色大小设置约束。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-            form.addView(numbers)
-            val value = v2NumericSource(numbers, "数值来源", action.opt("value"), scope, locals, context)
-            numbers.visibility = if (mode() == "size.reset") View.GONE else View.VISIBLE
+            val options = ids.zip(listOf("设置大小", "增加数值", "减少数值", "按倍率缩放", "恢复默认大小"))
+            var mode = action.optString("type").takeIf { it in ids } ?: "size.set"
+            var previous: Any? = action.opt("value") ?: 1.0
+            var read: (() -> Any)? = null
+            val card = v2Section()
+            fun draw() {
+                card.removeAllViews()
+                val method = v2FormulaColumn().apply {
+                    addView(v2FormulaLabel("修改方式"))
+                    addView(v2FormulaMenu(options.first { it.first == mode }.second, options, mode) { next ->
+                        read?.let { previous = runCatching(it).getOrNull() ?: previous }
+                        mode = next; draw()
+                    })
+                }
+                if (mode == "size.reset") { read = null; card.addView(method) }
+                else {
+                    var refresh: () -> Unit = {}
+                    val operand = v2ValueModule(previous, "number", scope, locals, context, changed = { refresh() })
+                    read = operand.read
+                    refresh = v2FormulaLayout(card, listOf(method to 1f, operand.view to 1f), operand.wrap)
+                }
+                card.addView(v2Note("实际大小受角色大小设置约束。"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
+            }
+            draw(); v2AddSection(form, card)
             v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
-                action.put("type", mode()); action.remove("limit")
-                if (mode() == "size.reset") action.remove("value")
+                action.put("type", mode); action.remove("limit")
+                if (mode == "size.reset") action.remove("value")
                 else {
-                    val n = value()
+                    val n = read?.invoke() ?: error("请设置数值")
                     if (n is Number) require(n.toDouble() >= 0.0) { "大小数值不能为负数" }
                     action.put("value", n)
                 }
@@ -5733,24 +5900,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
         var id = action.optString("variable").removePrefix("self.vars.")
         var operation = if (action.optString("type") == "variable.clear" || (action.opt("value") as? JSONObject)?.optBoolean("initial") == true) "reset" else action.optString("operation", "set")
         action.put("type", "variable.set")
-        var value: Any? = action.opt("value").takeUnless { (it as? JSONObject)?.optBoolean("initial") == true }
+        var value: Any? = action.opt("value").takeUnless { (it as? JSONObject)?.has("initial") == true }
         var capture: (() -> Any)? = null
         editor("修改变量", compact = true) { form ->
-            val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            form.addView(content)
+            val content = v2Section()
             fun draw() {
                 content.removeAllViews()
                 capture = null
                 val variable = root.optJSONObject("variables")?.optJSONObject(id)
                 val type = variable?.optString("type").orEmpty()
-                val target = v2Section()
-                target.addView(v2Header("变量", variable?.optString("name", id) ?: "请选择") {
-                    v2ChooseUserVariable { selected ->
-                        if (id != selected) { id = selected; operation = "set"; value = null; draw() }
-                    }
-                })
-                v2AddSection(content, target)
-                if (variable == null) return
+                val target = v2FormulaColumn().apply {
+                    addView(v2FormulaLabel("将"))
+                    addView(v2FormulaChoice(variable?.optString("name", id) ?: "选择变量") {
+                        v2ChooseUserVariable { selected ->
+                            if (id != selected) { id = selected; operation = "set"; value = null; draw() }
+                        }
+                    })
+                }
+                if (variable == null) {
+                    v2FormulaLayout(content, listOf(target to 3f, View(this) to 7f)); return
+                }
                 val ops = when (type) {
                     "number" -> listOf("set" to "设置为", "add" to "增加", "subtract" to "减少", "multiply" to "乘以", "divide" to "除以", "reset" to "恢复初始值")
                     "boolean" -> listOf("set" to "设置为", "toggle" to "反转状态", "reset" to "恢复初始值")
@@ -5758,25 +5927,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     else -> listOf("set" to "设置为", "reset" to "恢复初始值")
                 }
                 if (ops.none { it.first == operation }) operation = "set"
-                val method = v2Section()
-                method.addView(v2Text("修改方式", 14f))
-                v2RadioOptions(method, ops, operation) { next ->
-                    if (next != operation) {
-                        capture?.let { value = runCatching(it).getOrNull() ?: value }
-                        operation = next; draw()
-                    }
+                val method = v2FormulaColumn().apply {
+                    addView(v2FormulaLabel("进行"))
+                    addView(v2FormulaMenu(ops.first { it.first == operation }.second, ops, operation) { next ->
+                        if (next != operation) {
+                            capture?.let { value = runCatching(it).getOrNull() ?: value }
+                            operation = next; draw()
+                        }
+                    })
                 }
-                v2AddSection(content, method)
-                when (operation) {
-                    "reset" -> content.addView(v2Text("恢复为该变量定义中的初始值。", 12f))
-                    "toggle" -> content.addView(v2Text("是变为否，否变为是。", 12f))
-                    else -> {
-                        capture = v2ValueSource(content, if (type == "number") "数值来源" else "设置值", value, type, scope, locals, context)
-                        if (operation != "set") content.addView(v2Text("每次执行时，在变量的当前值基础上进行修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                    }
+                if (operation in setOf("reset", "toggle")) {
+                    v2FormulaLayout(content, listOf(target to 3f, method to 2.8f, View(this) to 4.2f))
+                } else {
+                    var refresh: () -> Unit = {}
+                    val operand = v2ValueModule(value, type, scope, locals, context, changed = { refresh() })
+                    capture = operand.read
+                    refresh = v2FormulaLayout(content, listOf(target to 3f, method to 2.8f, operand.view to 4.2f), operand.wrap)
                 }
             }
             draw()
+            v2AddSection(form, content)
             v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
                 require(root.optJSONObject("variables")?.optJSONObject(id) != null) { "请选择自定义变量" }
