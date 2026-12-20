@@ -4539,17 +4539,63 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2Actions(fn: JSONObject) = EngineRegistry.objects(fn.optJSONArray("actions"))
     private fun v2Name(key: String) = root.optJSONObject("functions")?.optJSONObject(key)?.optString("name", key) ?: key
     private fun v2Array(values: Iterable<Any?>) = JSONArray().apply { values.forEach { put(it) } }
+    private fun v2Text(value: String, size: Float = 13f): TextView = text(value, size).apply {
+        includeFontPadding = false
+        setPadding(0, 0, 0, 0)
+        setLineSpacing(px(1).toFloat(), 1f)
+    }
+    private fun v2Note(value: String): TextView = v2Text(value, 12f).apply { setTextColor(getColor(R.color.cp_note)) }
+    private fun v2Section(): LinearLayout = dialogSection().apply { setPadding(px(8), px(6), px(8), px(6)) }
+    private fun v2AddSection(parent: LinearLayout, child: View) {
+        parent.addView(child, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+    }
+    private fun v2Header(title: String, info: String, click: (() -> Unit)? = null): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = px(36)
+            setPadding(px(2), px(3), px(2), px(3))
+            addView(v2Text(title, 14f), LinearLayout.LayoutParams(0, -2, 1f))
+            if (info.isNotBlank() || click != null) addView(v2Note(info + if (click != null) "  ›" else "").apply {
+                gravity = Gravity.END
+                maxWidth = (resources.displayMetrics.widthPixels * 0.40f).toInt()
+                setPadding(px(4), 0, 0, 0)
+            }, LinearLayout.LayoutParams(-2, -2))
+            if (click != null) { rippleCard(this); rippleClick(this) { click() } }
+        }
+    private fun v2ShortDivider(parent: LinearLayout) {
+        parent.addView(View(this).apply { setBackgroundColor(getColor(R.color.cp_divider)) },
+            LinearLayout.LayoutParams(-1, px(1).coerceAtLeast(1)).apply {
+                leftMargin = px(6); rightMargin = px(6); topMargin = px(4); bottomMargin = px(4)
+            })
+    }
+    private fun v2SwitchRow(title: String, note: String, control: Switch): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = px(40)
+        val labels = LinearLayout(this@RolePackEditorActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(v2Text(title, 14f))
+            if (note.isNotBlank()) addView(v2Note(note), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
+        }
+        addView(labels, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = px(8) })
+        control.text = ""
+        control.contentDescription = title
+        addView(control, LinearLayout.LayoutParams(-2, -2))
+        labels.setOnClickListener { control.isChecked = !control.isChecked }
+    }
+
     private fun v2Select(form: LinearLayout, title: String, values: List<String>, labels: List<String>, current: String): () -> String {
         val row = detailListRow()
-        row.addView(text(title, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(v2Text(title, 13f), LinearLayout.LayoutParams(0, -2, 1f))
         if (values.isEmpty()) {
-            row.addView(text("暂无可选项",12f).apply { setTextColor(getColor(R.color.cp_note)) }, LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(v2Text("暂无可选项",12f).apply { setTextColor(getColor(R.color.cp_note)) }, LinearLayout.LayoutParams(0,-2,1f))
             form.addView(row)
             return { current }
         }
         val spinner = Spinner(this)
         SettingsSpinnerBinder.bind(spinner, labels, values.indexOf(current).coerceAtLeast(0)) { }
-        row.addView(spinner, LinearLayout.LayoutParams(0, px(48), 1f))
+        row.addView(spinner, LinearLayout.LayoutParams(0, px(38), 1f))
         form.addView(row)
         return { values.getOrNull(spinner.selectedItemPosition) ?: current }
     }
@@ -4605,12 +4651,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(px(3), px(5), px(3), px(5))
-            addView(text(title, 13f))
-            if (summary.isNotBlank()) addView(text(summary, 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            addView(v2Text(title, 13f))
+            if (summary.isNotBlank()) addView(v2Note(summary), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
             rippleClick(this) { edit() }
         }
         row.addView(body, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(text(if (menu == null) "›" else "⋮", 22f).apply {
+        row.addView(v2Text(if (menu == null) "›" else "⋮", 22f).apply {
             gravity = Gravity.CENTER
             contentDescription = if (menu == null) "编辑" else "更多操作"
             setOnClickListener { (menu ?: edit)() }
@@ -4721,8 +4767,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         "variable.clear" -> v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars."))
         "animation.set" -> v2CompactList(jsonStrings(a.optJSONArray("modes"))).ifBlank { "未选择动画" }
-        "thinking.set" -> (when(a.optString("policy","cycle")) { "off" -> "不播放"; "hold" -> "持续"; else -> "轮播" }) +
-            " · ${thinkingPoolJson(a).size} 条"
+        "thinking.set" -> if (a.optString("policy", "cycle") == "off") "不播放碎碎念" else
+            (if (a.optString("policy") == "hold") "持续" else "轮播") + "（${thinkingPoolJson(a).size} 条）"
         else -> EngineRegistry.Catalog.actionDefinitions[a.optString("type")]?.parameters.orEmpty().mapNotNull { p ->
             if(a.has(p.id)) v2ParamLabel(p.id)+"："+v2DisplayValue(a.opt(p.id)) else null
         }.joinToString(" · ")
@@ -4738,12 +4784,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val issues=if(fn==null) listOf("功能结构不受支持") else EngineRegistry.Catalog.inspectFunction(fn,variables)
                 if(issues.isNotEmpty()) {
                     count++
-                    val card=dialogSection()
-                    card.addView(detailSectionHeader(fn?.optString("name",id) ?: id,"查看") {
+                    val card=v2Section()
+                    card.addView(v2Header(fn?.optString("name",id) ?: id,"查看") {
                         if(fn!=null) v2FunctionEditor(id)
                     })
-                    issues.forEach { card.addView(text(it,12f).apply { setTextColor(getColor(R.color.cp_danger)) }) }
-                    addDetailSection(form,card)
+                    issues.forEach { card.addView(v2Text(it,12f).apply { setTextColor(getColor(R.color.cp_danger)) }) }
+                    v2AddSection(form,card)
                 }
             }
             v2Entries(field="rules").forEach { (id,rule) ->
@@ -4754,14 +4800,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val missing=refs.distinct().filter { functions?.has(it)!=true }
                 if(missing.isNotEmpty()) {
                     count++
-                    val card=dialogSection()
-                    card.addView(detailSectionHeader("规则 · "+v2ConditionLabel(rule.optJSONObject("conditions") ?: JSONObject()),"查看") { v2RuleEditor(id,null) })
-                    card.addView(text("引用了不存在的功能："+missing.joinToString("、"),12f))
-                    addDetailSection(form,card)
+                    val card=v2Section()
+                    card.addView(v2Header("规则 · "+v2ConditionLabel(rule.optJSONObject("conditions") ?: JSONObject()),"查看") { v2RuleEditor(id,null) })
+                    card.addView(v2Text("引用了不存在的功能："+missing.joinToString("、"),12f))
+                    v2AddSection(form,card)
                 }
             }
-            form.addView(text(if(count==0) "未发现配置结构或引用问题" else "共 $count 项配置需要检查",13f))
-            form.addView(text("仅检查配置结构及部分引用，不模拟角色运行，也不会阻止保存。",12f))
+            form.addView(v2Text(if(count==0) "未发现配置结构或引用问题" else "共 $count 项配置需要检查",13f))
+            form.addView(v2Text("仅检查配置结构及部分引用，不模拟角色运行，也不会阻止保存。",12f))
             ({})
         }
     }
@@ -4789,11 +4835,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2Help(title: String, message: String) {
         editor(title, compact = true, readOnly = true) { form ->
-            form.addView(text(message, 14f))
+            form.addView(v2Text(message, 14f))
             ({})
         }
     }
-    private fun v2HelpIcon(title: String, explanation: String): TextView = text("ⓘ", 14f).apply {
+    private fun v2HelpIcon(title: String, explanation: String): TextView = v2Text("ⓘ", 14f).apply {
         gravity = Gravity.CENTER
         setTextColor(getColor(R.color.cp_note))
         contentDescription = "$title 说明"
@@ -4802,11 +4848,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2TitleWithHelp(title: String, explanation: String, size: Float): LinearLayout =
         LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(title, size), LinearLayout.LayoutParams(-2, -2).apply { weight = 0f })
+            addView(v2Text(title, size), LinearLayout.LayoutParams(-2, -2).apply { weight = 0f })
             addView(v2HelpIcon(title, explanation), LinearLayout.LayoutParams(px(28), px(32)))
         }
     private fun v2HelpRow(title: String, info: String, explanation: String, click: () -> Unit): LinearLayout {
-        val row = detailSectionHeader(title, info, click)
+        val row = v2Header(title, info, click)
         row.removeViewAt(0)
         row.addView(v2TitleWithHelp(title, explanation, 15f), 0, LinearLayout.LayoutParams(0, -2, 1f))
         return row
@@ -4815,7 +4861,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val kind = listOf("all", "any", "not").firstOrNull { node.has(it) }
         if (kind == null) return v2EditRow(v2ConditionLabel(node), edit = edit, menu = menu)
         val children = if (kind == "not") listOfNotNull(node.optJSONObject("not")) else EngineRegistry.objects(node.optJSONArray(kind))
-        val box = dialogSection()
+        val box = v2Section()
         val title = when (kind) { "all" -> "同时满足"; "any" -> "任一满足"; else -> "不满足" }
         val header = v2EditRow(title, edit = edit, menu = menu)
         header.background = null
@@ -4835,7 +4881,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         v2Filters.retainAll(filterOptions.keys)
         functionItem(panel,"条件筛选",if(v2Filters.isEmpty()) "全部功能" else v2Filters.mapNotNull { filterOptions[it] }.joinToString(" · ",transform=::v2ConditionLabel),0) {
             editor("条件筛选",compact=true) { form ->
-                form.addView(text("筛选同一条件组合中同时具备所选条件的功能。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                form.addView(v2Text("筛选同一条件组合中同时具备所选条件的功能。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
                 val chosen=v2Filters.toMutableSet()
                 filterOptions.forEach { (key,node) -> form.addView(CheckBox(this).apply {
                     text=v2ConditionLabel(node); isChecked=key in chosen
@@ -4864,7 +4910,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 folderOpened = group in v2Expanded || v2Filters.isNotEmpty()) {
                 if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
             }
-            if(group!="未分组") folderCard.addView(text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
+            if(group!="未分组") folderCard.addView(v2Text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
             if (group !in v2Expanded && v2Filters.isEmpty()) continue
             for ((key, fn) in members) {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
@@ -4883,7 +4929,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, 0, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(7) })
-                card.addView(text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener {
+                card.addView(v2Text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener {
                     optionsDialog("功能 · ${fn.optString("name")}", listOf("编辑", "复制", "删除")) { i ->
                         when (i) {
                             0 -> v2FunctionEditor(key)
@@ -4909,7 +4955,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun renderV2LinkedCards(container: LinearLayout) {
         val ids=FunctionAvailability.related(root,linkedPaths)
         val members=v2Entries().filter { it.first in ids }
-        if(members.isEmpty()) container.addView(text("暂无关联功能，可在素材包中创建。",12f))
+        if(members.isEmpty()) container.addView(v2Text("暂无关联功能，可在素材包中创建。",12f))
         members.forEach { (key,fn) ->
             functionItem(container,fn.optString("name",key),fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),0,
                 description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel)) {
@@ -4920,18 +4966,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ReadonlyFunction(key: String) {
         val fn=root.optJSONObject("functions")?.optJSONObject(key) ?: return
         editor("功能 · "+fn.optString("name",key),readOnly=true) { form ->
-            val c=dialogSection(); c.addView(text("条件",15f))
-            c.addView(text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
-            addDetailSection(form,c)
-            val a=dialogSection(); a.addView(text("行为",15f))
+            val c=v2Section(); c.addView(v2Text("条件",15f))
+            c.addView(v2Text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
+            v2AddSection(form,c)
+            val a=v2Section(); a.addView(v2Text("行为",15f))
             v2Actions(fn).forEach { action ->
-                a.addView(text(v2ActionLabel(action),14f))
+                a.addView(v2Text(v2ActionLabel(action),14f))
                 if(action.optString("type")=="animation.set") jsonStrings(action.optJSONArray("modes")).forEach { mode ->
-                    a.addView(detailSectionHeader(mode,"查看") { linkedReadonlyMode(mode) })
+                    a.addView(v2Header(mode,"查看") { linkedReadonlyMode(mode) })
                 }
-                if(action.optString("type")=="thinking.set") thinkingPoolJson(action).keys.forEach { id -> a.addView(text(thinkingBody(id),12f)) }
+                if(action.optString("type")=="thinking.set") thinkingPoolJson(action).keys.forEach { id -> a.addView(v2Text(thinkingBody(id),12f)) }
             }
-            addDetailSection(form,a)
+            v2AddSection(form,a)
             ({})
         }
     }
@@ -4945,14 +4991,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor(if (key == null) "新建功能" else "功能 · ${fn.optString("name")}") { form ->
             val name = entry(form, "功能名称", fn.optString("name"))
             var groups=jsonStrings(fn.optJSONArray("groups"))
-            val groupCard=dialogSection()
-            fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(detailSectionHeader("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups() } }) }
-            redrawGroups(); addDetailSection(form,groupCard)
+            val groupCard=v2Section()
+            fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(v2Header("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups() } }) }
+            redrawGroups(); v2AddSection(form,groupCard)
             val otherFields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val scope = v2Select(otherFields, "适用对象", listOf("role","preview","food"),
                 listOf("桌面角色","首页预览","食物"), fn.optString("scope","role"))
             var probability: Any = fn.opt("probability") ?: 1.0
-            val probabilityCard = dialogSection()
+            val probabilityCard = v2Section()
             var redrawOther: () -> Unit = {}
             fun probabilityLabel(): String = if (probability is Number) {
                 val percent = (probability as Number).toDouble() * 100
@@ -4960,12 +5006,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
             } else v2DisplayValue(probability)
             fun drawProbability() {
                 probabilityCard.removeAllViews()
-                probabilityCard.addView(detailSectionHeader("触发概率", probabilityLabel()) {
+                probabilityCard.addView(v2Header("触发概率", probabilityLabel()) {
                     editor("触发概率", compact = true) { box ->
                         var selected: Any = probability
                         val value = entry(box, "概率（%）", if (selected is Number) ((selected as Number).toDouble() * 100).toString() else "")
                         value.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                        val reference = text(if (selected is String) v2DisplayValue(selected) else "固定概率", 12f)
+                        val reference = v2Text(if (selected is String) v2DisplayValue(selected) else "固定概率", 12f)
                         box.addView(reference)
                         box.addView(button("选择概率变量") {
                             val options = EngineRegistry.Catalog.variableDefinitions.values.filter { scope() in it.scopes && it.type == "number" }.map { it.id to it.name } +
@@ -4984,8 +5030,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 })
             }
             drawProbability()
-            val conditions = dialogSection()
-            val actions = dialogSection()
+            val conditions = v2Section()
+            val actions = v2Section()
             var conditionsOpen = key == null
             fun drawConditions() {
                 conditions.removeAllViews()
@@ -4995,8 +5041,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     conditionsOpen = !conditionsOpen; drawConditions()
                 })
                 if (!conditionsOpen) {
-                    conditions.addView(text(v2ConditionSummary(current), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                    conditions.addView(detailSectionHeader("查看执行关系", "") { v2Rules(current) })
+                    conditions.addView(v2Text(v2ConditionSummary(current), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                    conditions.addView(v2Header("查看执行关系", "") { v2Rules(current) })
                     return
                 }
                 val branches = (if (current.has("any")) EngineRegistry.objects(current.optJSONArray("any")) else listOf(current)).ifEmpty { listOf(JSONObject().put("all", JSONArray())) }
@@ -5005,8 +5051,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     drawConditions()
                 }
                 branches.forEachIndexed { index, branch ->
-                    if (index > 0) conditions.addView(text("或", 12f).apply { gravity = Gravity.CENTER; setTextColor(getColor(R.color.cp_note)) })
-                    val block = dialogSection()
+                    if (index > 0) conditions.addView(v2Text("或", 12f).apply { gravity = Gravity.CENTER; setTextColor(getColor(R.color.cp_note)) })
+                    val block = v2Section()
                     fun saveBranch(updated: JSONObject) = saveBranches(branches.mapIndexed { i, b -> if (i == index) updated else b })
                     val facts = if (branch.has("all")) EngineRegistry.objects(branch.optJSONArray("all")) else listOf(branch)
                     fun saveFacts(items: List<JSONObject>) = saveBranch(if (items.size == 1) items.first() else JSONObject().put("all", v2Array(items)))
@@ -5037,12 +5083,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         })
                         block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6); leftMargin = px(12) })
                     }
-                    block.addView(detailSectionHeader("＋ 添加条件", "") {
+                    block.addView(v2Header("＋ 添加条件", "") {
                         v2ChooseCondition(scope(), context = branch) { added -> saveFacts(facts + added) }
                     }, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12) })
-                    addDetailSection(conditions, block)
+                    v2AddSection(conditions, block)
                 }
-                conditions.addView(detailSectionHeader("＋ 添加其他条件组合", "") {
+                conditions.addView(v2Header("＋ 添加其他条件组合", "") {
                     v2ChooseCondition(scope()) { added -> saveBranches(if (branches.size == 1 && branches.first().optJSONArray("all")?.length() == 0) listOf(added) else branches + added) }
                 })
             }
@@ -5057,9 +5103,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val a=item as? JSONObject
                     val actionCard=LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                     if(a==null) {
-                        actionCard.addView(detailSectionHeader("未支持的行为","移除") {
+                        actionCard.addView(v2Header("未支持的行为","移除") {
                             fn.put("actions",v2Array(EngineRegistry.items(fn.optJSONArray("actions")).filterIndexed { i,_ -> i!=index })); drawActions()
-                        }); addDetailSection(actions,actionCard); return@forEachIndexed
+                        }); v2AddSection(actions,actionCard); return@forEachIndexed
                     }
                     fun updateAction(updated: JSONObject) {
                         fn.getJSONArray("actions").put(index, updated); drawActions()
@@ -5069,7 +5115,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             v2EditAction(a, scope(), v2QueryOutputs(fn.optJSONObject("conditions")), fn.optJSONObject("conditions")) { updateAction(it) }
                         else Toast.makeText(this, "当前版本不支持该行为，原配置已保留", Toast.LENGTH_LONG).show()
                     }
-                    val summary = listOfNotNull(v2ActionSummary(a), a.optJSONObject("conditions")?.let { "执行条件 · " + v2ConditionSummary(it) }).joinToString("\n")
+                    val summary = listOfNotNull(v2ActionSummary(a), a.optJSONObject("conditions")?.let { "执行条件：" + v2ConditionSummary(it) }).joinToString("\n")
                     actionCard.addView(v2EditRow(v2ActionLabel(a), summary, { editParameters() }) {
                         optionsDialog(v2ActionLabel(a), listOf("上移", "下移", "复制", "删除")) { option ->
                             val list = EngineRegistry.items(fn.optJSONArray("actions")).toMutableList()
@@ -5082,15 +5128,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             fn.put("actions", v2Array(list)); drawActions()
                         }
                     })
-                    actions.addView(actionCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
+                    actions.addView(actionCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
                 }
             }
             drawConditions(); drawActions()
-            addDetailSection(form, conditions)
-            val continuationCard = dialogSection()
+            v2AddSection(form, conditions)
+            val continuationCard = v2Section()
             fun drawContinuation() {
                 continuationCard.removeAllViews()
-                continuationCard.addView(detailSectionHeader("持续动画条件", fn.optJSONObject("continuation")?.let(::v2ConditionLabel) ?: "未设置") {
+                continuationCard.addView(v2Header("持续动画条件", fn.optJSONObject("continuation")?.let(::v2ConditionLabel) ?: "未设置") {
                     v2EditCondition(fn.optJSONObject("continuation") ?: JSONObject().put("all", JSONArray()), scope()) {
                         fn.put("continuation", it); drawContinuation(); redrawOther()
                     }
@@ -5098,10 +5144,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if (fn.has("continuation")) continuationCard.addView(button("移除持续条件") { fn.remove("continuation"); drawContinuation(); redrawOther() })
             }
             drawContinuation()
-            addDetailSection(form, actions)
+            v2AddSection(form, actions)
             val configuredExtras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             form.addView(configuredExtras)
-            val otherCard = dialogSection()
+            val otherCard = v2Section()
             var otherOpen = false
             fun drawOther() {
                 // Reparent the existing controls so unsaved values survive collapsing.
@@ -5111,17 +5157,23 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 (otherFields.parent as? android.view.ViewGroup)?.removeView(otherFields)
                 val hasProbability = (probability as? Number)?.toDouble() != 1.0
                 val hasContinuation = fn.has("continuation")
-                if (hasProbability) addDetailSection(configuredExtras, probabilityCard)
-                if (hasContinuation) addDetailSection(configuredExtras, continuationCard)
-                otherCard.addView(detailSectionHeader("其他配置", if (otherOpen) "收起" else (if (scope() == "role") "适用对象等" else if (scope() == "preview") "首页预览" else "食物")) { otherOpen = !otherOpen; drawOther() })
+                fun styleExtra(card: LinearLayout, nested: Boolean) {
+                    card.background = if (nested) null else v2Section().background
+                    card.setPadding(px(if (nested) 0 else 8), px(if (nested) 0 else 6), px(if (nested) 0 else 8), px(if (nested) 0 else 6))
+                }
+                styleExtra(probabilityCard, !hasProbability)
+                styleExtra(continuationCard, !hasContinuation)
+                if (hasProbability) v2AddSection(configuredExtras, probabilityCard)
+                if (hasContinuation) v2AddSection(configuredExtras, continuationCard)
+                otherCard.addView(v2Header("其他配置", if (otherOpen) "收起" else (if (scope() == "role") "适用对象等" else if (scope() == "preview") "首页预览" else "食物")) { otherOpen = !otherOpen; drawOther() })
                 if (otherOpen) {
                     otherCard.addView(otherFields)
-                    if (!hasProbability) addDetailSection(otherCard, probabilityCard)
-                    if (!hasContinuation) addDetailSection(otherCard, continuationCard)
+                    if (!hasProbability) { v2ShortDivider(otherCard); otherCard.addView(probabilityCard) }
+                    if (!hasContinuation) { v2ShortDivider(otherCard); otherCard.addView(continuationCard) }
                 }
             }
             redrawOther = { drawOther() }
-            drawOther(); addDetailSection(form, otherCard)
+            drawOther(); v2AddSection(form, otherCard)
             ({
                 val title = name.text.toString().trim(); require(title.isNotBlank()) { "请输入功能名称" }
                 if (key == null) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
@@ -5160,19 +5212,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 form.removeAllViews()
                 groups.filterValues { it.isNotEmpty() }.forEach { (group, items) ->
                     if (group in direct) {
-                        val section = dialogSection()
-                        section.addView(text(group, 14f))
+                        val section = v2Section()
+                        section.addView(v2Text(group, 14f))
                         items.forEach { (name, node) -> section.addView(item(name, node)) }
-                        addDetailSection(form, section)
+                        v2AddSection(form, section)
                     } else {
-                        val section = dialogSection()
-                        section.addView(detailSectionHeader(group, if (group in opened) "收起" else "${items.size} 项") {
+                        val section = v2Section()
+                        section.addView(v2Header(group, if (group in opened) "收起" else "${items.size} 项") {
                             if (!opened.add(group)) opened.remove(group)
                             redraw()
                         })
-                        if (group !in opened) section.addView(text(v2CompactList(items.map { it.first }, 3), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                        if (group !in opened) section.addView(v2Text(v2CompactList(items.map { it.first }, 3), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
                         else items.forEach { (name, node) -> section.addView(item(name, node)) }
-                        addDetailSection(form, section)
+                        v2AddSection(form, section)
                     }
                 }
             }
@@ -5392,16 +5444,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()
                         val selector = v2Select(content,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select"))
                         var saved = q.optString("saveAs")
-                        val saveCard = dialogSection()
+                        val saveCard = v2Section()
                         fun drawSaved() {
                             saveCard.removeAllViews()
-                            saveCard.addView(detailSectionHeader("保存结果", if (saved.isBlank()) "仅本次使用" else v2ReferenceLabel("self.vars.$saved")) {
+                            saveCard.addView(v2Header("保存结果", if (saved.isBlank()) "仅本次使用" else v2ReferenceLabel("self.vars.$saved")) {
                                 v2ChooseUserVariable("object", allowNone = true) { saved = it; drawSaved() }
                             })
                         }
-                        drawSaved(); addDetailSection(content, saveCard)
+                        drawSaved(); v2AddSection(content, saveCard)
                         var where = q.optJSONObject("where") ?: JSONObject().put("compare",JSONArray().put("[candidate.held]").put("==").put(true))
-                        val filter = text(v2ConditionLabel(where),12f)
+                        val filter = v2Text(v2ConditionLabel(where),12f)
                         content.addView(filter)
                         content.addView(button("编辑筛选条件") { v2EditCondition(where,scope,q.optString("as","candidate")) { where=it; filter.text=v2ConditionLabel(it) } })
                         collect = { JSONObject().put("query",q.put("source","food").put("as",q.optString("as","candidate")).put("output",q.optString("output","food")).put("where",where).put("select",selector()).apply {
@@ -5484,10 +5536,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return when(value) { "true","是" -> true; "false","否" -> false; "null","无" -> JSONObject.NULL; else -> value.toDoubleOrNull() ?: value }
     }
     private fun v2ActionGuardCard(a: JSONObject, scope: String): LinearLayout {
-        val card = dialogSection()
+        val card = v2Section()
         fun draw() {
             card.removeAllViews()
-            card.addView(detailSectionHeader("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
+            card.addView(v2Header("行为执行条件", a.optJSONObject("conditions")?.let(::v2ConditionLabel) ?: "无条件") {
                 v2EditCondition(a.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray()), scope) { a.put("conditions", it); draw() }
             })
             a.optJSONObject("conditions")?.let { condition -> card.addView(v2ConditionTree(condition, { v2EditCondition(condition, scope) { a.put("conditions", it); draw() } }), LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(8) }) }
@@ -5515,12 +5567,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor("随机数", compact = true) { form ->
             val low = v2ValueSource(form, "最小值", old?.opt("min") ?: 0.0, "number", scope, locals, context, false, false)
             val high = v2ValueSource(form, "最大值", old?.opt("max") ?: 1.0, "number", scope, locals, context, false, false)
-            val card = dialogSection()
-            card.addView(text("取值类型", 14f))
+            val card = v2Section()
+            card.addView(v2Text("取值类型", 14f))
             var integer = old?.optBoolean("integer") ?: false
             v2RadioOptions(card, listOf("decimal" to "随机小数", "integer" to "随机整数"), if (integer) "integer" else "decimal") { integer = it == "integer" }
-            addDetailSection(form, card)
-            form.addView(text("每次执行时重新取值。范围无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            v2AddSection(form, card)
+            form.addView(v2Text("每次执行时重新取值。范围无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             ({
                 val min = low(); val max = high()
                 if (min is Number && max is Number) {
@@ -5539,13 +5591,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val right = old?.opt("right") ?: legacy.takeIf { it.size == 2 }?.last()?.trim()?.toDoubleOrNull() ?: 1.0
         editor("计算结果", compact = true) { form ->
             val first = v2ValueSource(form, "第一个值", left, "number", scope, locals, context, allowRandom, depth < 5, depth + 1)
-            val card = dialogSection()
-            card.addView(text("计算方式", 14f))
+            val card = v2Section()
+            card.addView(v2Text("计算方式", 14f))
             var op = old?.optString("op") ?: if (legacy.size == 2) "*" else "+"
             v2RadioOptions(card, listOf("+" to "加（+）", "-" to "减（−）", "*" to "乘（×）", "/" to "除（÷）"), op) { op = it }
-            addDetailSection(form, card)
+            v2AddSection(form, card)
             val second = v2ValueSource(form, "第二个值", right, "number", scope, locals, context, allowRandom, depth < 5, depth + 1)
-            form.addView(text("执行时读取各项数值并计算。除数为零或数值无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            form.addView(v2Text("执行时读取各项数值并计算。除数为零或数值无效时不执行本次修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             ({
                 val a = first(); val b = second()
                 if (op == "/" && b is Number) require(b.toDouble() != 0.0) { "除数不能为零" }
@@ -5558,8 +5610,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ValueSource(form: LinearLayout, label: String, previous: Any?, type: String, scope: String,
                               locals: List<String>, context: JSONObject?, allowRandom: Boolean = true,
                               allowCalculation: Boolean = true, depth: Int = 0, allowEmpty: Boolean = false): () -> Any {
-        val card = dialogSection()
-        card.addView(text(label, 14f))
+        val card = v2Section()
+        card.addView(v2Text(label, 14f))
         val modes = mutableListOf<Pair<String, String>>()
         if (type != "object") modes.add("fixed" to "固定值")
         modes.add("reference" to "变量")
@@ -5601,13 +5653,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         read = { if (type == "number") input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值") else input.text.toString() }
                     }
                 }
-                "reference" -> content.addView(detailSectionHeader("选择变量", current?.let(::v2DisplayValue) ?: "请选择") {
+                "reference" -> content.addView(v2Header("选择变量", current?.let(::v2DisplayValue) ?: "请选择") {
                     v2ChooseValueSource(scope, locals, context, type) { values["reference"] = it; draw() }
                 })
-                "random" -> content.addView(detailSectionHeader("设置随机范围", current?.let(::v2DisplayValue) ?: "请选择") {
+                "random" -> content.addView(v2Header("设置随机范围", current?.let(::v2DisplayValue) ?: "请选择") {
                     v2EditRandomValue(current, scope, locals, context) { values["random"] = it; draw() }
                 })
-                "calc" -> content.addView(detailSectionHeader("编辑计算", current?.let(::v2DisplayValue) ?: "请选择") {
+                "calc" -> content.addView(v2Header("编辑计算", current?.let(::v2DisplayValue) ?: "请选择") {
                     v2EditCalculation(current, scope, locals, context, depth, allowRandom) { values["calc"] = it; draw() }
                 })
                 "empty" -> read = { JSONObject.NULL }
@@ -5620,7 +5672,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         card.addView(content)
-        draw(); addDetailSection(form, card)
+        draw(); v2AddSection(form, card)
         return { read() ?: error("请配置$label") }
     }
 
@@ -5633,16 +5685,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val ids = listOf("size.set", "size.add", "size.subtract", "size.multiply", "size.reset")
             var selectedMode = action.optString("type").takeIf { it in ids } ?: "size.set"
             val mode = { selectedMode }
-            val method = dialogSection()
-            method.addView(text("修改方式", 14f))
+            val method = v2Section()
+            method.addView(v2Text("修改方式", 14f))
             val numbers = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             v2RadioOptions(method, ids.zip(listOf("设置大小", "增加数值", "减少数值", "按倍率缩放", "恢复默认大小")), selectedMode) { selectedMode = it; numbers.visibility = if (it == "size.reset") View.GONE else View.VISIBLE }
-            addDetailSection(form, method)
-            form.addView(text("设置大小是相对原始尺寸的倍率；按倍率缩放是乘以当前大小。实际结果受角色大小设置约束。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            v2AddSection(form, method)
+            form.addView(v2Text("设置大小是相对原始尺寸的倍率；按倍率缩放是乘以当前大小。实际结果受角色大小设置约束。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             form.addView(numbers)
             val value = v2NumericSource(numbers, "数值来源", action.opt("value"), scope, locals, context)
             numbers.visibility = if (mode() == "size.reset") View.GONE else View.VISIBLE
-            addDetailSection(form, v2ActionGuardCard(action, scope))
+            v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
                 action.put("type", mode()); action.remove("limit")
                 if (mode() == "size.reset") action.remove("value")
@@ -5663,7 +5715,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 "facing.reverse" -> "reverse"; "facing.randomize" -> "random"; else -> action.optString("direction", "left")
             }
             val mode = v2Select(form, "修改方式", ids, listOf("朝左", "朝右", "反转朝向", "随机朝向"), old)
-            addDetailSection(form, v2ActionGuardCard(action, scope))
+            v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
                 action.remove("direction")
                 when (mode()) {
@@ -5691,13 +5743,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 capture = null
                 val variable = root.optJSONObject("variables")?.optJSONObject(id)
                 val type = variable?.optString("type").orEmpty()
-                val target = dialogSection()
-                target.addView(detailSectionHeader("变量", variable?.optString("name", id) ?: "请选择") {
+                val target = v2Section()
+                target.addView(v2Header("变量", variable?.optString("name", id) ?: "请选择") {
                     v2ChooseUserVariable { selected ->
                         if (id != selected) { id = selected; operation = "set"; value = null; draw() }
                     }
                 })
-                addDetailSection(content, target)
+                v2AddSection(content, target)
                 if (variable == null) return
                 val ops = when (type) {
                     "number" -> listOf("set" to "设置为", "add" to "增加", "subtract" to "减少", "multiply" to "乘以", "divide" to "除以", "reset" to "恢复初始值")
@@ -5706,26 +5758,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     else -> listOf("set" to "设置为", "reset" to "恢复初始值")
                 }
                 if (ops.none { it.first == operation }) operation = "set"
-                val method = dialogSection()
-                method.addView(text("修改方式", 14f))
+                val method = v2Section()
+                method.addView(v2Text("修改方式", 14f))
                 v2RadioOptions(method, ops, operation) { next ->
                     if (next != operation) {
                         capture?.let { value = runCatching(it).getOrNull() ?: value }
                         operation = next; draw()
                     }
                 }
-                addDetailSection(content, method)
+                v2AddSection(content, method)
                 when (operation) {
-                    "reset" -> content.addView(text("恢复为该变量定义中的初始值。", 12f))
-                    "toggle" -> content.addView(text("是变为否，否变为是。", 12f))
+                    "reset" -> content.addView(v2Text("恢复为该变量定义中的初始值。", 12f))
+                    "toggle" -> content.addView(v2Text("是变为否，否变为是。", 12f))
                     else -> {
                         capture = v2ValueSource(content, if (type == "number") "数值来源" else "设置值", value, type, scope, locals, context)
-                        if (operation != "set") content.addView(text("每次执行时，在变量的当前值基础上进行修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                        if (operation != "set") content.addView(v2Text("每次执行时，在变量的当前值基础上进行修改。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
                     }
                 }
             }
             draw()
-            addDetailSection(form, v2ActionGuardCard(action, scope))
+            v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
                 require(root.optJSONObject("variables")?.optJSONObject(id) != null) { "请选择自定义变量" }
                 action.put("operation", operation)
@@ -5741,7 +5793,51 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun v2EditThinkingAction(original: JSONObject, scope: String, done: (JSONObject) -> Unit) {
+        val action = JSONObject(original.toString())
+        editor("设置碎碎念", compact = true) { form ->
+            val codes = listOf("cycle", "hold", "off")
+            val labels = listOf("轮播", "持续", "不播放")
+            var policy = action.optString("policy", "cycle").takeIf { it in codes } ?: "cycle"
+            var selected = thinkingPoolJson(action)
+            var changed = false
+            val strategy = v2Section()
+            val pool = v2Section()
+            val pick = v2Select(strategy, "播放策略", codes, labels, policy)
+            fun drawPool() {
+                pool.removeAllViews()
+                pool.addView(v2Header("碎碎念清单", "${selected.size} 条") {
+                    chooseThinkingPool(selected, "设置碎碎念") { selected = LinkedHashMap(it); changed = true; drawPool() }
+                })
+                if (selected.isEmpty()) pool.addView(v2Note("尚未选择文本"))
+                else selected.entries.forEach { (id, time) ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                    row.addView(v2Text(thinkingBody(id), 12f), LinearLayout.LayoutParams(0, -2, 1f))
+                    row.addView(v2Note("${time.first}–${time.second}ms"), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(5) })
+                    pool.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4); bottomMargin = px(3) })
+                }
+                pool.visibility = if (policy == "off") View.GONE else View.VISIBLE
+            }
+            val spinner = (strategy.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
+            spinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { policy = pick(); drawPool() }
+            }
+            drawPool()
+            v2AddSection(form, strategy); v2AddSection(form, pool)
+            v2AddSection(form, v2ActionGuardCard(action, scope))
+            ({
+                action.put("policy", pick())
+                if (changed) action.put("pool", JSONObject().apply {
+                    selected.forEach { (id, time) -> put(id, JSONObject().put("min", time.first).put("max", time.second)) }
+                })
+                done(action)
+            })
+        }
+    }
+
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
+        if (original.optString("type") == "thinking.set") { v2EditThinkingAction(original, scope, done); return }
         if (original.optString("type").startsWith("size.")) {
             v2EditSizeAction(original, scope, locals, context, done); return
         }
@@ -5755,21 +5851,22 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val a = JSONObject(original.toString())
         val d = EngineRegistry.Catalog.actionDefinitions[a.optString("type")] ?: return
         editor(d.name, compact = true) { form ->
-            if (d.id.startsWith("size.")) form.addView(text("大小以角色设置中的倍率为单位，受大小阈值限制；修改会同步到该角色的大小设置。恢复大小使用软件默认倍率。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            if (d.id.startsWith("size.")) form.addView(v2Text("大小以角色设置中的倍率为单位，受大小阈值限制；修改会同步到该角色的大小设置。恢复大小使用软件默认倍率。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             val saves = mutableListOf<() -> Unit>()
+            var animationOptions: LinearLayout? = null
             for (parameter in d.parameters) {
                 val key = parameter.id
                 when(parameter.type) {
                     "animationPool" -> {
                         var selected = jsonStrings(a.optJSONArray(key))
                         var changed=false
-                        val card = dialogSection()
+                        val card = v2Section()
                         fun drawPool() {
                             card.removeAllViews()
-                            card.addView(detailSectionHeader("动画清单", "选择 · ${selected.size} 项") {
+                            card.addView(v2Header("动画清单", "选择 · ${selected.size} 项") {
                                 chooseModes(false, selected) { selected=it; changed=true; drawPool() }
                             })
-                            if (selected.isEmpty()) card.addView(text("尚未选择动画", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                            if (selected.isEmpty()) card.addView(v2Text("尚未选择动画", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
                             selected.forEach { mode ->
                                 val row = detailListRow()
                                 row.layoutParams = selectionRowParams()
@@ -5777,8 +5874,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                     roleRandomFrame(listOf(mode), listOf(mode))?.let { setImageBitmap(it) }
                                     scaleType = ImageView.ScaleType.FIT_CENTER
                                 }, LinearLayout.LayoutParams(px(40), px(40)))
-                                row.addView(text(mode, 13f), LinearLayout.LayoutParams(0, -2, 1f))
-                                row.addView(text("−", 22f).apply {
+                                row.addView(v2Text(mode, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+                                row.addView(v2Text("−", 22f).apply {
                                     gravity = Gravity.CENTER
                                     contentDescription = "移除 $mode"
                                     setOnClickListener { selected=selected.filter { it != mode }; changed=true; drawPool() }
@@ -5786,28 +5883,21 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 card.addView(row)
                             }
                         }
-                        drawPool(); addDetailSection(form, card)
+                        drawPool(); v2AddSection(form, card)
                         saves.add { if(changed || !a.has(key)) a.put(key,v2Array(selected)) }
                     }
-                    "thinkingPool" -> {
-                        var selected = thinkingPoolJson(a)
-                        var changed=false
-                        val card = dialogSection()
-                        fun drawPool() {
-                            card.removeAllViews()
-                            card.addView(detailSectionHeader("碎碎念清单", "选择 · ${selected.size} 条") {
-                                chooseThinkingPool(selected,d.name) { selected=LinkedHashMap(it); changed=true; drawPool() }
-                            })
-                        }
-                        drawPool(); addDetailSection(form, card)
-                        saves.add { if(changed || parameter.required && !a.has(key)) a.put(key,JSONObject().apply { selected.forEach { (id,t) -> put(id,JSONObject().put("min",t.first).put("max",t.second)) } }) }
-                    }
                     "boolean" -> {
-                        val control = Switch(this).apply { text = v2ParamLabel(key); isChecked=a.optBoolean(key,parameter.defaultValue=="true") }
-                        val card = dialogSection()
-                        card.addView(control)
-                        if (key == "interrupt" || key == "avoidCurrent") card.addView(text(if (key == "interrupt") "允许打断当前正在播放的动画。" else "有其他可选动画时，避免再次选中当前动画。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                        addDetailSection(form, card); val initial=control.isChecked
+                        val control = Switch(this).apply { isChecked=a.optBoolean(key,parameter.defaultValue=="true") }
+                        val note = when (key) {
+                            "interrupt" -> "允许打断当前正在播放的动画。"
+                            "avoidCurrent" -> "有其他动画可选时，避免再次选中当前动画。"
+                            else -> ""
+                        }
+                        val card = if (d.id == "animation.set") animationOptions ?: v2Section().also { animationOptions = it; v2AddSection(form, it) }
+                            else v2Section().also { v2AddSection(form, it) }
+                        if (card.childCount > 0) v2ShortDivider(card)
+                        card.addView(v2SwitchRow(v2ParamLabel(key), note, control))
+                        val initial=control.isChecked
                         saves.add { if(a.has(key) || parameter.required || control.isChecked!=initial) a.put(key,control.isChecked) }
                     }
                     "enum" -> {
@@ -5827,19 +5917,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             val labels=ids.map { id -> variables.firstOrNull { it.first==id }?.second?.optString("name",id) ?: "未定义变量 · $id" }
                             val pick=v2Select(form,"变量",ids,labels,old)
                             saves.add { if(pick()!=old || !a.has(key)) a.put(key,pick()) }
-                        } else form.addView(text("请先创建变量",12f))
+                        } else form.addView(v2Text("请先创建变量",12f))
                     }
                     else -> {
                         val previous=a.opt(key)
                         var value: Any? = previous ?: parameter.defaultValue?.let { v2Value(it) }
-                        val parameterCard = dialogSection()
+                        val parameterCard = v2Section()
                         fun drawParameter() {
                             parameterCard.removeAllViews()
                             val display = value?.let {
                                 if (parameter.type == "edge" && it is Number && it.toInt() in 0..3) listOf("下边", "左边", "右边", "上边")[it.toInt()]
                                 else v2DisplayValue(it)
                             } ?: "未设置"
-                            parameterCard.addView(detailSectionHeader(v2ParamLabel(key), display) {
+                            parameterCard.addView(v2Header(v2ParamLabel(key), display) {
                                 editor(v2ParamLabel(key), compact = true) { box ->
                                     val read = v2ValueSource(box, "值来源", value, parameter.type, scope, locals, context, parameter.type == "number", parameter.type == "number")
                                     ({ value = read(); drawParameter() })
@@ -5847,7 +5937,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             })
 
                         }
-                        drawParameter(); addDetailSection(form, parameterCard)
+                        drawParameter(); v2AddSection(form, parameterCard)
                         saves.add {
                             if (value != null && (a.has(key) || parameter.required || value != parameter.defaultValue?.let { v2Value(it) })) a.put(key, value)
                             else if (value == null) a.remove(key)
@@ -5855,13 +5945,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
             }
-            addDetailSection(form, v2ActionGuardCard(a, scope))
+            v2AddSection(form, v2ActionGuardCard(a, scope))
             ({ saves.forEach { it() }; require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
         }
     }
     private fun v2ShowVariableUses(name: String, uses: List<Triple<String,String,String>>) {
         editor("使用关系 · $name", readOnly = true) { form ->
-            if (uses.isEmpty()) form.addView(text("尚未被功能或规则使用", 13f))
+            if (uses.isEmpty()) form.addView(v2Text("尚未被功能或规则使用", 13f))
             uses.forEach { (field, id, how) ->
                 form.addView(v2EditRow(if (field == "functions") v2Name(id) else "条件组合规则", how, {
                     if (field == "functions") v2FunctionEditor(id) else v2RuleEditor(id, null)
@@ -5891,13 +5981,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor("变量管理", readOnly = true) { form ->
             fun draw() {
                 form.removeAllViews()
-                form.addView(detailSectionHeader("自定义变量", "新建") { v2CreateVariable { draw() } })
+                form.addView(v2Header("自定义变量", "新建") { v2CreateVariable { draw() } })
                 val entries = v2Entries(field = "variables")
-                if (entries.isEmpty()) form.addView(text("暂无自定义变量。可用于记录状态、数值或对象。", 12f))
+                if (entries.isEmpty()) form.addView(v2Text("暂无自定义变量。可用于记录状态、数值或对象。", 12f))
                 entries.forEach { (key, v) ->
                     val refs = v2VariableUses(key)
                     val summary = v2TypeLabel(v.optString("type")) + "（初始值：" + v2DisplayValue(v.opt("default")) + "）" + "\n" + "${refs.size} 处使用"
-                    val card = dialogSection()
+                    val card = v2Section()
                     card.addView(v2EditRow(v.optString("name", key), summary, { v2VariableEditor(key) { draw() } }) {
                         optionsDialog(v.optString("name", key), listOf("使用关系", "删除")) { option ->
                             if (option == 0) v2ShowVariableUses(v.optString("name", key), v2VariableUses(key))
@@ -5907,10 +5997,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                         }
                     })
-                    addDetailSection(form, card)
+                    v2AddSection(form, card)
                 }
-                val system = dialogSection()
-                system.addView(detailSectionHeader("系统变量", "${EngineRegistry.Catalog.variableDefinitions.size} 项") {
+                val system = v2Section()
+                system.addView(v2Header("系统变量", "${EngineRegistry.Catalog.variableDefinitions.size} 项") {
                     editor("系统变量", readOnly = true) { box ->
                         EngineRegistry.Catalog.variableDefinitions.values.groupBy { d ->
                             when {
@@ -5919,15 +6009,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 else -> "角色属性"
                             }
                         }.forEach { (category, definitions) ->
-                            val section = dialogSection()
-                            section.addView(text(category, 14f))
+                            val section = v2Section()
+                            section.addView(v2Text(category, 14f))
                             definitions.forEach { d -> section.addView(v2EditRow(d.name, v2TypeLabel(d.type), { v2ShowVariableUses(d.name, v2VariableUses(d.id, true)) })) }
-                            addDetailSection(box, section)
+                            v2AddSection(box, section)
                         }
                         ({})
                     }
                 })
-                addDetailSection(form, system)
+                v2AddSection(form, system)
             }
             draw()
             ({})
@@ -5940,7 +6030,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val name=entry(form,"名称",old.optString("name"))
             val type=v2Select(form,"记录内容",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","目标"),old.optString("type",initialType))
             if (fixedType) ((form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner).isEnabled = false
-            form.addView(text("数值：次数、心情等可计算的值\n是 / 否：是否生气等状态\n文本：名称或文字\n目标：找到的食物，供其他行为使用", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+            form.addView(v2Text("数值：次数、心情等可计算的值\n是 / 否：是否生气等状态\n文本：名称或文字\n目标：找到的食物，供其他行为使用", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             val initial=entry(form,"初始值",old.optString("default",if(initialType=="number") "0" else ""))
             val initialRow=formFieldOf(initial)
             val boolInitial=v2Select(form,"初始状态",listOf("true","false"),listOf("是","否"),old.optString("default","false"))
@@ -5956,7 +6046,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { refreshInitial() }
             }
             if(key!=null) {
-                form.addView(detailSectionHeader("使用关系", "${v2VariableUses(key).size} 处") {
+                form.addView(v2Header("使用关系", "${v2VariableUses(key).size} 处") {
                     v2ShowVariableUses(v2ReferenceLabel("self.vars.$key"), v2VariableUses(key))
                 })
                 form.addView(button("删除变量") {
@@ -5979,32 +6069,32 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun redraw() {
             form.removeAllViews()
             if(initial!=null) {
-                val card=dialogSection()
-                card.addView(text("当前场景",15f))
-                card.addView(text(v2ConditionLabel(initial),12f))
+                val card=v2Section()
+                card.addView(v2Text("当前场景",15f))
+                card.addView(v2Text(v2ConditionLabel(initial),12f))
                 val matching=v2Entries(field="rules").filter { (_,r) -> RuleEngine.sceneMatches(r.getJSONObject("conditions"),initial) }
                 val effective=RuleEngine.effective(matching.map { it.second })
                 val exact=matching.firstOrNull { RuleEngine.sameScene(it.second.getJSONObject("conditions"),initial) }
-                card.addView(text(if(exact!=null) "已定义规则" else if(effective.isEmpty()) "默认共同执行" else "继承规则",13f))
-                effective.forEach { card.addView(text(v2RuleSummary(it),12f)) }
+                card.addView(v2Text(if(exact!=null) "已定义规则" else if(effective.isEmpty()) "默认共同执行" else "继承规则",13f))
+                effective.forEach { card.addView(v2Text(v2RuleSummary(it),12f)) }
                 val candidates = v2RuleCandidates(initial)
-                if (candidates.isNotEmpty()) card.addView(detailSectionHeader("满足当前条件的功能", "${candidates.size} 项") {
+                if (candidates.isNotEmpty()) card.addView(v2Header("满足当前条件的功能", "${candidates.size} 项") {
                     editor("关联功能", readOnly = true) { box ->
                         candidates.forEach { (id, fn) -> box.addView(v2EditRow(fn.optString("name", id), v2FunctionSummary(fn), { v2FunctionEditor(id) })) }
                         ({})
                     }
                 })
                 card.addView(button("编辑当前场景") { v2RuleEditor(exact?.first,initial) { redraw() } })
-                addDetailSection(form,card)
+                v2AddSection(form,card)
             }
             form.addView(button("添加特殊条件组合") { v2RuleEditor(null,initial) { redraw() } })
             for((key,rule) in v2Entries(field="rules")) {
                 val condition=rule.optJSONObject("conditions") ?: continue
                 if(initial!=null && !RuleEngine.sceneMatches(condition,initial) && !RuleEngine.sceneMatches(initial,condition)) continue
-                val card=dialogSection()
-                card.addView(detailSectionHeader(v2ConditionLabel(condition),if(initial!=null && RuleEngine.sameScene(condition,initial)) "当前规则" else if(initial!=null && RuleEngine.sceneMatches(condition,initial)) "继承来源" else if(initial!=null) "特殊规则" else "编辑") { v2RuleEditor(key,null) { redraw() } })
-                card.addView(text(v2RuleSummary(rule),12f))
-                addDetailSection(form,card)
+                val card=v2Section()
+                card.addView(v2Header(v2ConditionLabel(condition),if(initial!=null && RuleEngine.sameScene(condition,initial)) "当前规则" else if(initial!=null && RuleEngine.sceneMatches(condition,initial)) "继承来源" else if(initial!=null) "特殊规则" else "编辑") { v2RuleEditor(key,null) { redraw() } })
+                card.addView(v2Text(v2RuleSummary(rule),12f))
+                v2AddSection(form,card)
             }
             }
             redraw()
@@ -6016,7 +6106,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val rule=key?.let { root.optJSONObject("rules")?.optJSONObject(it) }?.let { JSONObject(it.toString()) }
             ?: (inherited?.singleOrNull()?.let { JSONObject(it.toString()) } ?: JSONObject()).put("conditions",initial ?: JSONObject().put("all",JSONArray()))
         editor("条件组合规则",compact=true) { form ->
-            val label=text(rule.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f)
+            val label=v2Text(rule.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f)
             form.addView(label)
             val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
             val selection=EngineRegistry.objects(rule.optJSONArray("selection")).map { JSONObject(it.toString()) }.toMutableList()
@@ -6027,11 +6117,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 content.removeAllViews()
                 val scenario=rule.getJSONObject("conditions")
                 val exact=v2Entries(field="rules").firstOrNull { it.first!=key && RuleEngine.sameScene(it.second.getJSONObject("conditions"),scenario) }
-                if(exact!=null) content.addView(text("已有相同场景规则，保存将更新该规则。",12f))
+                if(exact!=null) content.addView(v2Text("已有相同场景规则，保存将更新该规则。",12f))
                 val parents=RuleEngine.effective(v2Entries(field="rules").filter { it.first!=key &&
                     RuleEngine.sceneMatches(it.second.getJSONObject("conditions"),scenario) &&
                     !RuleEngine.sameScene(it.second.getJSONObject("conditions"),scenario) }.map { it.second })
-                parents.forEach { content.addView(text("继承来源 · "+v2ConditionLabel(it.getJSONObject("conditions"))+"\n"+v2RuleSummary(it),12f)) }
+                parents.forEach { content.addView(v2Text("继承来源 · "+v2ConditionLabel(it.getJSONObject("conditions"))+"\n"+v2RuleSummary(it),12f)) }
                 val retained=excluded+order+selection.flatMap { g -> EngineRegistry.items(g.optJSONArray("functions")).mapNotNull { if(it is JSONObject) it.optString("id") else it as? String } }
                 val matchingCandidates=v2RuleCandidates(scenario)
                 val matchingIds=matchingCandidates.map { it.first }.toSet()
@@ -6057,7 +6147,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                     isChecked=id in ids
                                     setOnCheckedChangeListener { _,on -> capture(); if(on) { if(id !in ids) ids.add(id) } else ids.remove(id); drawRows() }
                                 },LinearLayout.LayoutParams(px(40),px(40)))
-                                row.addView(text(fn.optString("name",id),13f),LinearLayout.LayoutParams(0,-2,1f))
+                                row.addView(v2Text(fn.optString("name",id),13f),LinearLayout.LayoutParams(0,-2,1f))
                                 if(id in ids) {
                                     if(kind()=="random") {
                                         val input=EditText(this).apply {
@@ -6066,7 +6156,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                         }
                                         inputs[id]=input; row.addView(input,LinearLayout.LayoutParams(px(70),px(44)))
                                     } else {
-                                        row.addView(text("⋮",23f).apply { setOnClickListener {
+                                        row.addView(v2Text("⋮",23f).apply { setOnClickListener {
                                             optionsDialog("优先顺序",listOf("上移","下移")) { direction ->
                                                 capture(); val i=ids.indexOf(id); val j=i+if(direction==0) -1 else 1
                                                 if(j in ids.indices) java.util.Collections.swap(ids,i,j)
@@ -6096,10 +6186,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         })
                     }
                 }
-                val card = dialogSection()
-                card.addView(text("关联功能与执行关系", 15f))
-                card.addView(text("点击功能查看；右侧菜单调整共同执行、禁用、随机或优先选择。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                if (candidates.isEmpty()) card.addView(text("暂无完整匹配的功能，可继续补充场景条件。", 12f))
+                val card = v2Section()
+                card.addView(v2Text("关联功能与执行关系", 15f))
+                card.addView(v2Text("点击功能查看；右侧菜单调整共同执行、禁用、随机或优先选择。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                if (candidates.isEmpty()) card.addView(v2Text("暂无完整匹配的功能，可继续补充场景条件。", 12f))
                 val ordered = candidates.sortedBy { it.first }.toMutableList()
                 val orderedIds = order.filter { id -> ordered.any { it.first == id } }.distinct()
                 val slots = ordered.indices.filter { ordered[it].first in orderedIds }
@@ -6120,8 +6210,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             box.removeAllViews()
                             draft.forEachIndexed { i, item ->
                                 val row = detailListRow()
-                                row.addView(text("${i + 1}. ${v2Name(item)}", 13f), LinearLayout.LayoutParams(0, -2, 1f))
-                                for ((label, delta) in listOf("↑" to -1, "↓" to 1)) row.addView(text(label, 20f).apply {
+                                row.addView(v2Text("${i + 1}. ${v2Name(item)}", 13f), LinearLayout.LayoutParams(0, -2, 1f))
+                                for ((label, delta) in listOf("↑" to -1, "↓" to 1)) row.addView(v2Text(label, 20f).apply {
                                     gravity = Gravity.CENTER; isEnabled = i + delta in draft.indices
                                     setOnClickListener { if (i + delta in draft.indices) { java.util.Collections.swap(draft, i, i + delta); rows() } }
                                 }, LinearLayout.LayoutParams(px(38), px(44)))
@@ -6161,7 +6251,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 val groupMembers = selection.flatMap(::v2GroupIds).toSet()
                 selection.forEachIndexed { i, g ->
-                    val groupCard = dialogSection()
+                    val groupCard = v2Section()
                     val random = g.optString("type") == "random"
                     groupCard.addView(v2EditRow(if (random) "随机选择" else "优先选择",
                         if (random) "从满足条件的成员中按权重选一个" else "按顺序选择第一个满足条件的功能", { editGroup(i) }) {
@@ -6170,35 +6260,35 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         }
                     })
                     v2GroupIds(g).forEachIndexed { n, id -> groupCard.addView(functionRow(id, g, n)) }
-                    addDetailSection(card, groupCard)
+                    v2AddSection(card, groupCard)
                 }
                 val common = ordered.filter { it.first !in groupMembers && it.first !in excluded }
                 if (common.isNotEmpty()) {
-                    val commonCard = dialogSection()
-                    commonCard.addView(text("共同执行", 14f))
+                    val commonCard = v2Section()
+                    commonCard.addView(v2Text("共同执行", 14f))
                     common.forEach { (id, _) -> commonCard.addView(functionRow(id)) }
-                    addDetailSection(card, commonCard)
+                    v2AddSection(card, commonCard)
                 }
                 val disabled = ordered.filter { it.first !in groupMembers && it.first in excluded }
                 if (disabled.isNotEmpty()) {
-                    val disabledCard = dialogSection()
-                    disabledCard.addView(text("禁用", 14f))
+                    val disabledCard = v2Section()
+                    disabledCard.addView(v2Text("禁用", 14f))
                     disabled.forEach { (id, _) -> disabledCard.addView(functionRow(id)) }
-                    addDetailSection(card, disabledCard)
+                    v2AddSection(card, disabledCard)
                 }
-                card.addView(detailSectionHeader("＋ 添加选择组", "") { editGroup(null) })
-                if (ordered.size > 1 || order.isNotEmpty()) card.addView(detailSectionHeader("执行顺序", if (order.isEmpty()) "默认" else v2CompactList(order.map(::v2Name), 2)) { editOrder() })
-                addDetailSection(content, card)
-                val resources = dialogSection()
+                card.addView(v2Header("＋ 添加选择组", "") { editGroup(null) })
+                if (ordered.size > 1 || order.isNotEmpty()) card.addView(v2Header("执行顺序", if (order.isEmpty()) "默认" else v2CompactList(order.map(::v2Name), 2)) { editOrder() })
+                v2AddSection(content, card)
+                val resources = v2Section()
                 val counts = candidates.flatMap { (_, fn) -> v2Actions(fn).mapNotNull(EngineRegistry.Catalog::resource).distinct() }.groupingBy { it }.eachCount()
                 val resourceLabels = EngineRegistry.Catalog.resourceLabels.filterKeys { it in counts || it in exclusiveResources }.toMutableMap()
                 v2Entries(field = "variables").filter { (id, _) -> "variable:$id" in counts || "variable:$id" in exclusiveResources }.forEach { (id, v) -> resourceLabels["variable:$id"] = v.optString("name", id) }
                 if (resourceLabels.isNotEmpty()) {
                     val collisions = resourceLabels.filterKeys { (counts[it] ?: 0) > 1 || it in exclusiveResources }
-                    resources.addView(detailSectionHeader("同类行为关系", if (exclusiveResources.isEmpty()) "默认串行" else "独占 ${exclusiveResources.size} 项") {
+                    resources.addView(v2Header("同类行为关系", if (exclusiveResources.isEmpty()) "默认串行" else "独占 ${exclusiveResources.size} 项") {
                         editor("同类行为关系", compact = true) { box ->
                             val draft = exclusiveResources.toMutableSet()
-                            box.addView(text("同类行为默认串行；设为独占时，仅保留执行顺序最靠前的对应行为。", 12f))
+                            box.addView(v2Text("同类行为默认串行；设为独占时，仅保留执行顺序最靠前的对应行为。", 12f))
                             val sorted = resourceLabels.entries.sortedByDescending { it.key in collisions }
                             sorted.forEach { (id, name) ->
                                 box.addView(CheckBox(this).apply {
@@ -6209,8 +6299,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             ({ exclusiveResources.clear(); exclusiveResources.addAll(draft); draw() })
                         }
                     })
-                    if (collisions.isNotEmpty()) resources.addView(text(collisions.values.joinToString(" · "), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                    addDetailSection(content, resources)
+                    if (collisions.isNotEmpty()) resources.addView(v2Text(collisions.values.joinToString(" · "), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
+                    v2AddSection(content, resources)
                 }
             }
             form.addView(button("选择场景条件") {
@@ -6229,7 +6319,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     })
                 }
             })
-            form.addView(detailSectionHeader("编辑逻辑组合", "") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
+            form.addView(v2Header("编辑逻辑组合", "") { v2EditCondition(rule.getJSONObject("conditions"),"all") { rule.put("conditions",it); label.text=v2ConditionLabel(it); draw() } })
             form.addView(content); draw()
             if(key!=null) form.addView(button("恢复继承") { change { it.getJSONObject("rules").remove(key) }; onSaved(); navigationDialogs.lastOrNull()?.dismiss() })
             ({ rule.put("exclude",v2Array(excluded)).put("selection",v2Array(selection)).put("order",v2Array(order)).put("exclusiveResources",v2Array(exclusiveResources))
@@ -7917,33 +8007,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val codes = listOf("inherit", "cycle", "hold", "off")
         editor("碎碎念配置", compact = true,
             subtitle = "动画 · $modeId") { box ->
-            val strategyCard = dialogSection()
+            val strategyCard = v2Section()
             val strategyRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            strategyRow.addView(text("播放方式", 14f), LinearLayout.LayoutParams(0, -2, 1f))
+            strategyRow.addView(v2Text("播放方式", 14f), LinearLayout.LayoutParams(0, -2, 1f))
             val spinner = Spinner(this)
             SettingsSpinnerBinder.bind(spinner, variants,
                 codes.indexOf(old?.optString("policy", "inherit")).coerceAtLeast(0)) { }
-            strategyRow.addView(spinner, LinearLayout.LayoutParams(0, px(48), 1f))
+            strategyRow.addView(spinner, LinearLayout.LayoutParams(0, px(38), 1f))
             strategyCard.addView(strategyRow)
-            addDetailSection(box, strategyCard)
+            v2AddSection(box, strategyCard)
             val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             box.addView(content)
             fun redraw() {
                 content.removeAllViews()
                 val policy = codes[spinner.selectedItemPosition.coerceIn(codes.indices)]
                 if (policy == "inherit" || policy == "off") {
-                    content.addView(text(if (policy == "inherit") "使用当前功能的碎碎念设置"
+                    content.addView(v2Text(if (policy == "inherit") "使用当前功能的碎碎念设置"
                         else "保持休息状态，不选择新文本", 12f).apply {
                         gravity = Gravity.START
                         setTextColor(getColor(R.color.cp_sub))
                         setPadding(px(3), px(7), px(3), px(4))
                     })
                 } else {
-                    val listCard = dialogSection()
-                    listCard.addView(detailSectionHeader("碎碎念文本", "${selected.size} 条") {
+                    val listCard = v2Section()
+                    listCard.addView(v2Header("碎碎念文本", "${selected.size} 条") {
                         chooseThinkingPool(selected,
                             "动画 · $modeId") { changed ->
                             selected.clear()
@@ -7951,16 +8041,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             redraw()
                         }
                     })
-                    if (selected.isEmpty()) listCard.addView(text("尚未选择文本", 12f).apply {
+                    if (selected.isEmpty()) listCard.addView(v2Text("尚未选择文本", 12f).apply {
                         setTextColor(getColor(R.color.cp_note))
                     })
                     selected.entries.forEachIndexed { index, (id, time) ->
                         val line = detailListRow()
                         line.addView(detailNumber(index))
-                        line.addView(text(thinkingBody(id), 12f).apply {
+                        line.addView(v2Text(thinkingBody(id), 12f).apply {
                             setPadding(0, px(3), 0, px(3))
                         }, LinearLayout.LayoutParams(0, -2, 1f))
-                        line.addView(text("${time.first}–${time.second}ms", 10f).apply {
+                        line.addView(v2Text("${time.first}–${time.second}ms", 10f).apply {
                             setTextColor(getColor(R.color.cp_note))
                             setPadding(px(4), px(3), 0, px(3))
                         })
@@ -7969,7 +8059,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             topMargin = px(4)
                         })
                     }
-                    addDetailSection(content, listCard)
+                    v2AddSection(content, listCard)
                 }
             }
             spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
