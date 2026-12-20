@@ -398,7 +398,9 @@ internal class FunctionContext(
         for (part in key.removePrefix("$prefix.").split('.')) result = (result as? Map<*, *>)?.get(part)
         return true to result
     }
-    fun value(raw: Any?): Any? {
+    fun value(raw: Any?): Any? = resolveValue(raw, 0)
+    private fun resolveValue(raw: Any?, depth: Int): Any? {
+        if (depth > 16) return null
         if (raw == null || raw == JSONObject.NULL) return null
         if (raw is String && raw.startsWith("[") && raw.endsWith("]")) {
             val key = raw.substring(1, raw.length - 1)
@@ -425,6 +427,13 @@ internal class FunctionContext(
             val t = kotlin.random.Random.nextDouble()
             return (min * (1.0 - t) + max * t).takeIf { it.isFinite() }
         }
+        if (raw is JSONObject && raw.has("calc")) {
+            val calc = raw.optJSONObject("calc") ?: return null
+            val left = (resolveValue(calc.opt("left"), depth + 1) as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+            val right = (resolveValue(calc.opt("right"), depth + 1) as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+            return arithmetic(calc.optString("op"), left, right)
+        }
+        // Legacy multiplication is retained for authored material.
         // Only a bounded multiply of one existing numeric variable and a constant is
         // required by the current drag thresholds. Never evaluate arbitrary code.
         if (raw is JSONObject && raw.has("expression")) {
@@ -435,6 +444,18 @@ internal class FunctionContext(
             return (left.toDouble() * right).takeIf { it.isFinite() }
         }
         return raw
+    }
+    companion object {
+        fun arithmetic(op: String, left: Double, right: Double): Double? {
+            if (!left.isFinite() || !right.isFinite()) return null
+            return (when (op) {
+                "+" -> left + right
+                "-" -> left - right
+                "*" -> left * right
+                "/" -> if (right == 0.0) return null else left / right
+                else -> return null
+            }).takeIf { it.isFinite() }
+        }
     }
     fun number(raw: Any?): Double? = (value(raw) as? Number)?.toDouble()?.takeIf { it.isFinite() }
     fun hasReference(raw: String): Boolean {
@@ -516,13 +537,18 @@ internal object ConditionEvaluator {
     }
     fun valid(node: JSONObject, registry: EngineRegistry, locals: Set<String> = emptySet()): Boolean {
         if (node.length() != 1) return false
-        fun operand(value: Any?): Boolean {
+        fun operand(value: Any?, depth: Int = 0): Boolean {
+            if (depth > 16) return false
             if (value is String && value.startsWith("[") && value.endsWith("]")) {
                 val key = value.substring(1, value.length - 1)
                 return key.substringBefore('.') in locals || key in registry.variables || registry.variables.keys.any { key.startsWith("$it.") } || (key.startsWith("event.") &&
                     registry.events.values.any { key.removePrefix("event.") in it.fields })
             }
             if (value is JSONObject) {
+                if (value.has("calc")) {
+                    val calc = value.optJSONObject("calc") ?: return false
+                    return calc.optString("op") in setOf("+", "-", "*", "/") && calc.has("left") && calc.has("right") && operand(calc.opt("left"), depth + 1) && operand(calc.opt("right"), depth + 1)
+                }
                 val parts = value.optString("expression").split("*")
                 return parts.size == 2 && operand(parts[0].trim()) && parts[1].trim().toDoubleOrNull() != null
             }

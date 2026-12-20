@@ -101,8 +101,19 @@ internal class FunctionEngine(
             val name = a.optString("variable").removePrefix("self.vars.")
             val raw = a.opt("value")
             val initial = raw is JSONObject && raw.optBoolean("initial")
-            val value = if (initial) variableDefaults[name] else c.value(raw)
-            if (!initial && value == null) return@action
+            val operation = a.optString("operation", "set")
+            val value = when {
+                initial || operation == "reset" -> variableDefaults[name]
+                operation == "toggle" -> (userValues[name] as? Boolean)?.not() ?: return@action
+                operation in setOf("add", "subtract", "multiply", "divide") -> {
+                    val current = (userValues[name] as? Number)?.toDouble() ?: return@action
+                    val operand = c.number(raw) ?: return@action
+                    val symbol = when (operation) { "add" -> "+"; "subtract" -> "-"; "multiply" -> "*"; else -> "/" }
+                    FunctionContext.arithmetic(symbol, current, operand) ?: return@action
+                }
+                operation == "set" -> c.value(raw) ?: return@action
+                else -> return@action
+            }
             assign(name, value)
             if (name in variableTypes) c.updateValue("self.vars.$name", resolve(userValues[name]))
         }
