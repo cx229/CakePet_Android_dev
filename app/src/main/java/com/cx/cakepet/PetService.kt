@@ -1582,7 +1582,7 @@ class PetService : Service() {
         // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
         // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
         val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
-        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.iv, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
+        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.let { layer -> mapOf("object" to layer.iv, "source" to "food", "name" to layer.modeId, "ownerName" to (interactionNames[layer.roleId]?.first ?: RoleStore.resolveDisplayName(this, layer.roleId))) }, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")

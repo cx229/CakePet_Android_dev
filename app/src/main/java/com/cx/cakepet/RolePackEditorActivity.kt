@@ -4674,7 +4674,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val id = raw.removeSurrounding("[", "]")
         val catalog = EngineRegistry.Catalog
         catalog.variableDefinitions[id]?.let { return it.name }
-        if (id.startsWith("event.")) return "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
+        if (id.startsWith("event.")) return if (id == "event.role") "本次互动角色" else "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
         if (id.startsWith("self.vars.")) {
             val key = id.removePrefix("self.vars.").substringBefore('.')
             val name = root.optJSONObject("variables")?.optJSONObject(key)?.optString("name", key) ?: key
@@ -5338,7 +5338,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (node.has("all")) return "组合中的所有条件都满足时，组合才满足。"
         if (node.has("any")) return "组合中至少有一个条件满足时，组合即满足。"
         if (node.has("not")) return "对所包含条件的判断结果取反。"
-        if (node.has("query")) return "根据指定条件寻找食物，将找到的目标提供给后续条件或行为。查询本身不会让角色移动。"
+        if (node.has("proximity")) return catalog.help(if (node.optJSONObject("proximity")?.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered")
+        if (node.has("query")) return if (node.optJSONObject("query")?.optString("source") == "role") "在符合筛选条件的其他角色中选择最近的角色，供后续条件和行为使用。" else "根据指定条件寻找食物，将找到的目标提供给后续条件或行为。查询本身不会让角色移动。"
         if (node.optBoolean("newUserVariable") || node.optBoolean("new")) return "创建素材包中的变量定义。不同角色实例分别保存自己的值，可用于记录心情、次数或目标。"
         val id = node.optJSONArray("compare")?.optString(0)?.removeSurrounding("[", "]") ?: node.optString("id")
         if (id.startsWith("self.vars.")) {
@@ -5421,7 +5422,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && it.id !in setOf("variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
+        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = when (c.id) {
@@ -5630,7 +5631,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 (if (role) catalog.roleProperties else catalog.foodProperties).filter { compatible(it.type) }.map { "$id.${it.id}" to "查询${label}的${v2FoodPropertyLabel(it.id)}" }
         }
         val current = events.filter { it.second.startsWith("当前事件") }
-        return (custom + system + current + locals + events).distinctBy { it.first }
+        return (current + locals + custom + system + events).distinctBy { it.first }
     }
     private fun v2ChooseValueSource(scope: String, locals: List<String>, context: JSONObject?, expected: String, done: (String) -> Unit) {
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
@@ -5994,18 +5995,34 @@ open class RolePackEditorActivity : AppCompatActivity() {
             })
         }
     }
-    private fun v2EditFacingAction(original: JSONObject, scope: String, done: (JSONObject) -> Unit) {
+    private fun v2EditFacingAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject) -> Unit) {
         val action = JSONObject(original.toString())
         editor("修改朝向", compact = true) { form ->
-            val ids = listOf("left", "right", "reverse", "random")
+            val ids = listOf("left", "right", "reverse", "random", "target")
             val old = when (action.optString("type")) {
-                "facing.reverse" -> "reverse"; "facing.randomize" -> "random"; else -> action.optString("direction", "left")
+                "facing.reverse" -> "reverse"; "facing.randomize" -> "random"; "facing.target" -> "target"; else -> action.optString("direction", "left")
             }
-            val mode = v2Select(form, "修改方式", ids, listOf("朝左", "朝右", "反转朝向", "随机朝向"), old)
+            val mode = v2Select(form, "修改方式", ids, listOf("朝左", "朝右", "反转朝向", "随机朝向", "朝向对象"), old)
+            var target: Any? = action.opt("target") ?: v2DefaultTarget(locals, context)
+            val targetCard = v2Section()
+            fun drawTarget() {
+                targetCard.removeAllViews()
+                targetCard.addView(v2Header("目标", target?.let(::v2DisplayValue) ?: "选择对象") {
+                    v2ChooseValueSource(scope, locals, context, "object") { target = it; drawTarget() }
+                })
+            }
+            drawTarget(); v2AddSection(form, targetCard)
+            val spinner = (form.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? Spinner
+            targetCard.visibility = if (mode() == "target") View.VISIBLE else View.GONE
+            spinner?.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) { targetCard.visibility = if (mode() == "target") View.VISIBLE else View.GONE }
+            }
             v2AddSection(form, v2ActionGuardCard(action, scope))
             ({
-                action.remove("direction")
+                action.remove("direction"); action.remove("target")
                 when (mode()) {
+                    "target" -> { require(target != null) { "请选择目标对象" }; action.put("type", "facing.target").put("target", target) }
                     "reverse" -> action.put("type", "facing.reverse")
                     "random" -> action.put("type", "facing.randomize")
                     else -> action.put("type", "facing.set").put("direction", mode())
@@ -6126,13 +6143,23 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun v2DefaultTarget(locals: List<String>, context: JSONObject?): String? {
+        val events = v2EventIds(context)
+        return when {
+            "role.nearEntered" in events || "role.nearLeft" in events -> "[event.role]"
+            "role" in locals -> "[role]"
+            "food.consumed" in events -> "[event.food]"
+            "food" in locals -> "[food]"
+            else -> null
+        }
+    }
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
         if (original.optString("type") == "thinking.set") { v2EditThinkingAction(original, scope, done); return }
         if (original.optString("type").startsWith("size.")) {
             v2EditSizeAction(original, scope, locals, context, done); return
         }
-        if (original.optString("type") in setOf("facing.modify", "facing.set", "facing.reverse", "facing.randomize")) {
-            v2EditFacingAction(original, scope, done); return
+        if (original.optString("type") in setOf("facing.modify", "facing.set", "facing.reverse", "facing.randomize", "facing.target")) {
+            v2EditFacingAction(original, scope, locals, context, done); return
         }
         if (original.optString("type") in setOf("variable.set", "variable.clear")) {
             v2EditVariableAction(original, scope, locals, context, done)
@@ -6211,7 +6238,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     else -> {
                         val previous=a.opt(key)
-                        var value: Any? = previous ?: parameter.defaultValue?.let { v2Value(it) }
+                        var value: Any? = previous ?: parameter.defaultValue?.let { v2Value(it) } ?: if (key == "target" && parameter.type == "object" && d.id in setOf("movement.approach", "movement.retreat", "physics.leapTo")) v2DefaultTarget(locals, context) else null
                         val parameterCard = v2Section()
                         fun drawParameter() {
                             parameterCard.removeAllViews()

@@ -94,6 +94,7 @@ class PetView @JvmOverloads constructor(
     private var movementDistance = 0.5
     private var movementSpeed = 1.0
     private var movementSeconds = 0f
+    private var targetMovedThisTick = false
     private var directedLeapPoint: Pair<Float, Float>? = null
 
     internal fun roleObjectFacts(): Map<String, Any?> = mapOf(
@@ -167,9 +168,10 @@ class PetView @JvmOverloads constructor(
         if (!distance.isFinite() || distance < 0 || !speed.isFinite() || speed <= 0) return
         val id = target["object"] ?: return
         val source = target["source"] as? String ?: "food"
-        if (movementTarget === id && movementAway == away && movementDistance == distance && movementSpeed == speed) return
+        if (movementTarget === id && movementAway == away && movementDistance == distance && movementSpeed == speed.coerceAtMost(10.0)) return
         clearConfiguredForage()
         if (configuredLureSnap != null) endFoodLure(false)
+        physics.vx = 0f; physics.vy = 0f
         movementTarget = id; movementSource = source; movementAway = away
         movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0); movementSeconds = 0f
     }
@@ -178,6 +180,7 @@ class PetView @JvmOverloads constructor(
 
     // Explicit target travel owns only bounded locomotion, not food consumption or animations.
     private fun updateTargetMovement(dt: Float) {
+        targetMovedThisTick = false
         val identity = movementTarget ?: return
         val target = (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
         if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
@@ -224,6 +227,7 @@ class PetView @JvmOverloads constructor(
         val hitX = nextX != physics.x; val hitY = nextY != physics.y
         if (physics.isClimbing && wallClimb && climbReachedEnd(side, hitX, hitY)) setClimb(nextWallDir(side, mx to my))
         else if (physics.x == oldX && physics.y == oldY) { stopTargetMovement(); return }
+        targetMovedThisTick = true
         onPositionChanged?.invoke(physics.x, physics.y)
     }
 
@@ -238,7 +242,7 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
-        val eaten = foodQueryObjects.firstOrNull { it["object"] === food }
+        val eaten = if (food is Map<*, *>) food else foodQueryObjects.firstOrNull { it["object"] === food }
         consume?.invoke()
         endFoodLure(false)
         clearConfiguredForage()
@@ -301,12 +305,15 @@ class PetView @JvmOverloads constructor(
             registry.event("config.movementChanged")
             registry.event("food.consumed")
             registry.action("food.consume") { a, c ->
-                if (c.value(a.opt("target")) === c.payload["food"]) {
+                val target = c.value(a.opt("target"))
+                val targetId = (target as? Map<*, *>)?.get("object") ?: target
+                val foodId = (c.payload["food"] as? Map<*, *>)?.get("object") ?: c.payload["food"]
+                if (targetId != null && targetId === foodId) {
                     (c.payload["consume"] as? Function0<*>)?.invoke()
                     endFoodLure(false)
                     clearConfiguredForage()
                     runtimeVariables.values.entries.forEach { entry ->
-                        if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === c.payload["food"]) entry.setValue(null)
+                        if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === foodId) entry.setValue(null)
                     }
                 }
             }
@@ -1091,7 +1098,7 @@ class PetView @JvmOverloads constructor(
     private fun applyFrameMotion() {
         val (dx, dy) = imageManager.consumeFrameDisplacement() ?: return
         if (dx == 0 && dy == 0) return
-        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null) return
+        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick) return
         val navigating = isForageNavigationDriving()
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val multiplier = if (navigating) forageMultiplier.coerceAtLeast(0f) else 1f
