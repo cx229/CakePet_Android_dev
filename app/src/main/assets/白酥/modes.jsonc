@@ -22,6 +22,59 @@
     "其他"
   ],
   "functions": {
+    "f_menu_open": {
+      "name": "打开菜单",
+      "scope": "role",
+      "groups": [
+        "其他"
+      ],
+      "conditions": {
+        "signal": {
+          "event": "input.holdReleased",
+          "filters": [
+            {
+              "compare": [
+                "[event.seconds]",
+                ">=",
+                0.5
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "menu.open"
+        }
+      ]
+    },
+    "f_menu_vibrate": {
+      "name": "长按振动",
+      "scope": "role",
+      "groups": [
+        "其他"
+      ],
+      "conditions": {
+        "signal": {
+          "event": "input.holdReached",
+          "filters": [
+            {
+              "compare": [
+                "[event.seconds]",
+                "==",
+                0.5
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 30
+        }
+      ]
+    },
     "f001": {
       "name": "普通待机",
       "groups": [

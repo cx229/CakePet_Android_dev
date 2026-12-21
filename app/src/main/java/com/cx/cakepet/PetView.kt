@@ -183,12 +183,12 @@ class PetView @JvmOverloads constructor(
         val identity = movementTarget ?: return
         val target = (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
         if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
-            stopTargetMovement(); return
+            stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return
         }
         val dx = (target["relativeX"] as? Number)?.toFloat() ?: return
         val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
         val distance = (target["gapWidths"] as? Number)?.toDouble() ?: (target["distance"] as? Number)?.toDouble() ?: return
-        if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { stopTargetMovement(); return }
+        if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { stopTargetMovement(); dispatchFunctionEvent("movement.targetReached",mapOf("target" to target)); return }
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val forward = mapLocalToScreen(1f, 0f, side)
         var projected = dx * forward.first + dy * forward.second
@@ -249,6 +249,13 @@ class PetView @JvmOverloads constructor(
         dispatchFunctionEvent("food.consumed", mapOf("food" to (eaten ?: food), "food.name" to eaten?.get("name"), "food.ownerName" to eaten?.get("ownerName"), "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
+    private val automation = RoleAutomation { event, payload -> dispatchFunctionEvent(event,payload) }
+    internal fun updateAuthoredEnvironment(values: Map<String,Any?>) { automation.updateEnvironment(values) }
+    internal var onAuthoredCommand: ((String) -> Unit)? = null
+    private var appearedAt = SystemClock.elapsedRealtime()
+    private var lastInteractionAt = appearedAt
+    private var climbedPreviously = false
+    private fun currentTargetObject(): Map<String,Any?>? = movementTarget?.let { id -> (if (movementSource=="role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === id } }
     internal var authoredConfig = PetConfigData()
     internal var onAuthoredSetting: ((String,String,Any?,Set<String>) -> Unit)? = null
     private fun changeAuthoredSize(operation: String, action: org.json.JSONObject, context: FunctionContext) {
@@ -261,11 +268,61 @@ class PetView @JvmOverloads constructor(
 
     private fun installFunctionEngine() {
         configuredInitialized = false
+        automation.reset(); appearedAt=SystemClock.elapsedRealtime(); lastInteractionAt=appearedAt
         proximityRanges = emptySet(); proximityInside.clear(); stopTargetMovement()
         configuredEngine = imageManager.functionConfig?.let { root ->
-            configureProximity(root)
+            configureProximity(root); configureGestures(root)
             val registry = EngineRegistry()
             registry.event("role.instanceCreated"); registry.event("config.changed")
+            registry.event("input.clicks")
+            registry.event("input.holdReached")
+            registry.event("input.holdReleased")
+            registry.event("time.minute")
+            registry.event("time.dateChanged")
+            registry.event("timer.ended")
+            registry.event("environment.appEntered")
+            registry.event("environment.appLeft")
+            registry.event("environment.appChanged")
+            registry.event("environment.keyboardShown")
+            registry.event("environment.keyboardHidden")
+            registry.event("environment.orientationChanged")
+            registry.event("environment.screenOn")
+            registry.event("environment.screenOff")
+            registry.event("environment.chargingStarted")
+            registry.event("environment.chargingStopped")
+            registry.event("environment.batteryChanged")
+            registry.event("physics.snapExited")
+            registry.event("physics.climbStarted")
+            registry.event("physics.climbEnded")
+            registry.event("movement.targetReached")
+            registry.event("movement.targetLost")
+            automation.bind(registry)
+            registry.variable("self.pressed") { pressing && !dragging }
+            registry.variable("self.holdSeconds") { if (pressing && !dragging) (SystemClock.uptimeMillis()-pressStarted)/1000.0 else 0.0 }
+            registry.variable("self.sinceInteraction") { (SystemClock.elapsedRealtime()-lastInteractionAt)/1000.0 }
+            registry.variable("self.sinceAppeared") { (SystemClock.elapsedRealtime()-appearedAt)/1000.0 }
+            registry.variable("self.x") { physics.x }
+            registry.variable("self.y") { physics.y }
+            registry.variable("self.xRatio") { ((physics.x-physics.minX)/(physics.maxX-physics.minX).coerceAtLeast(1f)).coerceIn(0f,1f) }
+            registry.variable("self.yRatio") { ((physics.y-physics.minY)/(physics.maxY-physics.minY).coerceAtLeast(1f)).coerceIn(0f,1f) }
+            registry.variable("self.facing") { if (stateFlip) "left" else "right" }
+            registry.variable("self.snapSide") { if (physics.isSnapped) physics.snapSide else null }
+            registry.variable("self.climbSide") { if (physics.isClimbing) physics.climbSide else null }
+            registry.variable("self.gravitySide") { gravityDir }
+            registry.variable("self.edgeLeft") { (physics.x-physics.minX)/width.coerceAtLeast(1) }
+            registry.variable("self.edgeRight") { (physics.maxX-physics.x)/width.coerceAtLeast(1) }
+            registry.variable("self.edgeTop") { (physics.y-physics.minY)/width.coerceAtLeast(1) }
+            registry.variable("self.edgeBottom") { (physics.maxY-physics.y)/width.coerceAtLeast(1) }
+            registry.variable("self.animation") { imageManager.getMode() }
+            registry.variable("self.target") { currentTargetObject() }
+            registry.variable("self.targetDistance") { currentTargetObject()?.get("distance") }
+            registry.variable("self.roleCount") { roleQueryObjects.size }
+            registry.variable("self.foodCount") { foodQueryObjects.size }
+            registry.action("menu.open") { _,_ -> onAuthoredCommand?.invoke("menu.open") }
+            registry.action("role.freeze") { _,_ -> onAuthoredCommand?.invoke("role.freeze") }
+            registry.action("role.returnHome") { _,_ -> onAuthoredCommand?.invoke("role.returnHome") }
+            registry.action("food.create") { _,_ -> onAuthoredCommand?.invoke("food.create") }
+            registry.action("movement.stop") { _,_ -> stopTargetMovement(); clearConfiguredForage(); physics.vx=0f; physics.vy=0f }
             RoleSettingCapabilities.bindReads(registry) { authoredConfig }
             registry.action("config.set") { a,c ->
                 val chain = (c.payload["_settingChain"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
@@ -495,6 +552,62 @@ class PetView @JvmOverloads constructor(
     private var pressing = false
     private var longPressTriggered = false
     private var longPressConsumed = false
+    private var pressStarted = 0L
+    private var tapCount = 0
+    private var maxTapCount = 2
+    private val holdThresholds = linkedSetOf<Double>()
+    private val holdCallbacks = mutableListOf<Runnable>()
+    private val finishTaps = Runnable { flushTaps() }
+    private fun flushTaps() {
+        removeCallbacks(finishTaps)
+        val count=tapCount; tapCount=0
+        if(count>0) dispatchFunctionEvent("input.clicks",mapOf("count" to count))
+    }
+    private fun clearHold() { holdCallbacks.forEach { removeCallbacks(it) }; holdCallbacks.clear() }
+    private fun cancelTapSequence() { removeCallbacks(finishTaps); tapCount=0 }
+    private fun beginAuthoredPress() {
+        pressStarted=SystemClock.uptimeMillis(); lastInteractionAt=SystemClock.elapsedRealtime()
+        removeCallbacks(finishTaps); clearHold()
+        holdThresholds.forEach { seconds ->
+            val task=Runnable {
+                if(pressing && !dragging) { cancelTapSequence(); dispatchFunctionEvent("input.holdReached",mapOf("seconds" to seconds)) }
+            }
+            holdCallbacks.add(task); postDelayed(task,(seconds*1000).toLong())
+        }
+    }
+    private fun endAuthoredPress(cancelled:Boolean) {
+        clearHold()
+        if(cancelled || dragging) { cancelTapSequence(); return }
+        val seconds=(SystemClock.uptimeMillis()-pressStarted).coerceAtLeast(0)/1000.0
+        if(seconds>=0.5 || holdThresholds.any { seconds>=it }) {
+            cancelTapSequence(); dispatchFunctionEvent("input.holdReleased",mapOf("seconds" to seconds))
+        } else {
+            tapCount++
+            if(tapCount>=maxTapCount) flushTaps() else postDelayed(finishTaps,android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
+        }
+    }
+    private fun configureGestures(root: org.json.JSONObject) {
+        val taps=mutableSetOf<Int>(); holdThresholds.clear()
+        fun scan(value:Any?) {
+            when(value) {
+                is org.json.JSONObject -> {
+                    if(value.optString("event")=="input.doubleTap") taps.add(2)
+                    value.optJSONObject("signal")?.let { signal ->
+                        val event=signal.optString("event")
+                        EngineRegistry.objects(signal.optJSONArray("filters")).forEach { filter ->
+                            val a=filter.optJSONArray("compare") ?: return@forEach
+                            if(event=="input.clicks" && a.optString(0)=="[event.count]") a.optInt(2).takeIf { it in 1..99 }?.let(taps::add)
+                            if(event=="input.holdReached" && a.optString(0)=="[event.seconds]") a.optDouble(2).takeIf { it.isFinite() && it in 0.1..60.0 }?.let(holdThresholds::add)
+                        }
+                    }
+                    value.keys().forEach { scan(value.opt(it)) }
+                }
+                is org.json.JSONArray -> for(i in 0 until value.length()) scan(value.opt(i))
+            }
+        }
+        scan(root.opt("functions")); scan(root.opt("rules"))
+        maxTapCount=taps.maxOrNull() ?: 1
+    }
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
     // 反弹振动开关（由设置页控制）：开启后边界反弹触发轻微振动，强度随反弹速度变化。
@@ -1173,6 +1286,7 @@ class PetView @JvmOverloads constructor(
             clearConfiguredForage()
             dispatchFunctionEvent("animation.selection")
         }
+        if (usesFunctionEngine) automation.poll()
         dispatchFunctionEvent("state.scan")
         // Treat the previous animation chain as finished and ask the existing
         // function chooser again. Physical states retain their own priority.
@@ -1406,7 +1520,7 @@ class PetView @JvmOverloads constructor(
             val engine = configuredEngine
             if (root != null && engine != null) {
                 engine.reload(root)
-                configureProximity(root)
+                configureProximity(root); configureGestures(root)
                 if (imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
@@ -1461,8 +1575,12 @@ class PetView @JvmOverloads constructor(
                     else -> physics.vy = 0f
                 }
             }
+            if (physics.isClimbing != climbedPreviously) {
+                climbedPreviously = physics.isClimbing
+                dispatchFunctionEvent(if (climbedPreviously) "physics.climbStarted" else "physics.climbEnded")
+            }
             if (entering) dispatchFunctionEvent("physics.snapEntered")
-            else if (leaving) dispatchFunctionEvent("state.resume")
+            else if (leaving) { dispatchFunctionEvent("physics.snapExited"); dispatchFunctionEvent("state.resume") }
             else if (changed) dispatchFunctionEvent("config.movementChanged")
             return
         }
@@ -2457,7 +2575,7 @@ class PetView @JvmOverloads constructor(
                 if (event.action == MotionEvent.ACTION_DOWN) hitDownConsumed = true
             }
         }
-        gestureDetector.onTouchEvent(event)
+        if (!usesFunctionEngine) gestureDetector.onTouchEvent(event)
         when (event.action) {
             MotionEvent.ACTION_DOWN -> {
                 hitDownConsumed = true // 命中起点：允许后续拖拽/提起
@@ -2469,6 +2587,7 @@ class PetView @JvmOverloads constructor(
                 pressing = true
                 longPressTriggered = false
                 longPressConsumed = false
+                if (usesFunctionEngine) beginAuthoredPress()
                 lastTouchX = event.rawX
                 lastTouchY = event.rawY
                 lastMoveX = event.rawX
@@ -2496,6 +2615,7 @@ class PetView @JvmOverloads constructor(
                         // 真正进入拖拽：退出飞跃/攀岩态（仅清状态位，全局重力自始未被攀岩改动）。
                         // 仅在此时退出，避免“按下准备双击/单击”就误清攀爬态导致掉墙。
                         beginPhysicalDrag()
+                        if (usesFunctionEngine) { clearHold(); cancelTapSequence() }
                         dispatchFunctionEvent("input.dragStart")
                     }
                     dragging = true
@@ -2534,6 +2654,7 @@ class PetView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 // 守卫：透明起点（未命中）的手势，UP/CANCEL 不执行任何拖拽结束逻辑
                 if (!hitDownConsumed) return true
+                if (usesFunctionEngine) endAuthoredPress(event.action == MotionEvent.ACTION_CANCEL)
                 pressing = false
                 physics.isDragging = false
                 if (dragging) {
@@ -2598,6 +2719,7 @@ class PetView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        clearHold(); cancelTapSequence(); pressing=false
         imageManager.clearCache()
     }
 

@@ -558,6 +558,7 @@ class PetService : Service() {
 
     /** Service revoked mid-session: persist the safe fallback, without changing alpha or core sizes. */
     fun onAccessibilityUnavailable() {
+        currentForegroundApp=null; foregroundName=null; publishAuthoredEnvironment()
         engines.values.forEach { rt ->
             if (rt.config.getBlocking().interactionMode == "core-opaque") scope.launch {
                 rt.config.update { it.copy(interactionMode = "core-transparent",
@@ -957,16 +958,51 @@ class PetService : Service() {
      * 该回调与帧循环解耦：前台切换是低频事件，无需每帧刷新调试文本，仅记录最新值，
      * 由下一帧 updateDebug 自然带上。直接更新字段即可，无需额外 post/invalidate。
      */
+    private var foregroundName: String? = null
+    private var foregroundCandidate: String? = null
+    private var screenLit = true
+    private var batteryLevel: Int? = null
+    private var charging: Boolean? = null
+    private val settleForeground = Runnable {
+        val pkg=foregroundCandidate
+        if(pkg!=null && CakePetAccessibilityService.active!=null && pkg!=currentForegroundApp) {
+            currentForegroundApp=pkg
+            foregroundName=runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
+            publishAuthoredEnvironment()
+        }
+    }
+    private fun authoredEnvironment(): Map<String,Any?> = mapOf(
+        "appPackage" to currentForegroundApp,"appName" to foregroundName,
+        "keyboard" to keyboardUp,"screenOn" to screenLit,"battery" to batteryLevel,"charging" to charging,
+        "orientation" to if(resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait",
+        "darkMode" to ((resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES))
+    private fun publishAuthoredEnvironment() {
+        val values=authoredEnvironment()
+        pets.toList().forEach { it.view.updateAuthoredEnvironment(values) }
+    }
     fun onForegroundAppChanged(packageName: String) {
-        currentForegroundApp = packageName
+        if(packageName in setOf("com.android.systemui","android","com.android.permissioncontroller","com.google.android.permissioncontroller")) return
+        val inputMethods=(getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.enabledInputMethodList.orEmpty()
+        if(inputMethods.any { it.packageName==packageName }) return
+        foregroundCandidate=packageName
+        mainHandler.removeCallbacks(settleForeground)
+        mainHandler.postDelayed(settleForeground,150)
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> pause()
-                Intent.ACTION_SCREEN_ON -> resume()
+                Intent.ACTION_SCREEN_OFF -> { screenLit=false; publishAuthoredEnvironment(); pause() }
+                Intent.ACTION_SCREEN_ON -> { screenLit=true; publishAuthoredEnvironment(); resume() }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level=intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)
+                    val scale=intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,100)
+                    batteryLevel=if(level>=0 && scale>0) level*100/scale else null
+                    charging=intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)!=0
+                    publishAuthoredEnvironment()
+                }
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
+                    publishAuthoredEnvironment()
                     if (engines.isNotEmpty()) {
                         recalcBounds()
                         refreshCachedRotation()  // 旋转/折叠屏变化后更新体感重力方向基准
@@ -1007,6 +1043,7 @@ class PetService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
         registerReceiver(screenReceiver, filter)
 
@@ -1082,7 +1119,18 @@ class PetService : Service() {
         val (initialThinking, initialTexts) = view.currentThinkingConfiguration()
         petMsg.applyModeThinking(initialThinking, initialTexts)
 
-        view.onLongPress = { showMenu(view) }
+        view.onLongPress = { if (!view.usesFunctionEngine) showMenu(view) }
+        view.onAuthoredCommand = { command ->
+            when(command) {
+                "menu.open" -> showMenu(view)
+                "role.freeze" -> view.captureFreeze()?.let { addFreezeLayer(roleId,it) }
+                "role.returnHome" -> mainHandler.post { if (pets.any { it.view === view }) returnHome(roleId) }
+                "food.create" -> {
+                    val c=roleConfig(roleId)
+                    if(c.feedingEnabled && fishLayers.count { it.roleId==roleId }<c.feedingMaxCount) spawnFish(c,roleId)
+                }
+            }
+        }
         // 交互前先切到本实例所属角色（长按不拖动也会触发，确保菜单/双击等都落在正确角色配置上）。
         view.setOnTouchListener { v, e ->
             if (e.action == MotionEvent.ACTION_DOWN) {
@@ -1096,6 +1144,7 @@ class PetService : Service() {
         view.configuredGrowth = { value, limit -> applyFoodGrowth(roleId, value, limit) }
         view.configuredSizeChange = { operation, value -> changeConfiguredSize(roleId, operation, value) }
         view.authoredConfig = roleConfig(roleId)
+        view.updateAuthoredEnvironment(authoredEnvironment())
         view.onAuthoredSetting = { key, operation, raw, chain ->
             val rt = engines[roleId]
             val setting = RoleSettingCapabilities.entries[key]
@@ -3776,6 +3825,7 @@ class PetService : Service() {
         applyImeHide(keyboardUp)
         // Rebuild touch windows only on a real keyboard show/hide transition.
         if (wasKeyboardUp != keyboardUp) {
+            publishAuthoredEnvironment()
             for (roleId in engines.keys) {
                 syncDisplayWindows(roleId)
                 syncControlWindows(roleId)
@@ -4460,6 +4510,7 @@ class PetService : Service() {
         for (rt in engines.values) { rt.configJob?.cancel(); rt.randomJob?.cancel() }
         engines.clear()
         mainHandler.removeCallbacks(frameRunnable)
+        mainHandler.removeCallbacks(settleForeground)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         try { petMenu?.dismiss() } catch (_: Exception) {}
         // 注销体感重力传感器监听，避免泄漏

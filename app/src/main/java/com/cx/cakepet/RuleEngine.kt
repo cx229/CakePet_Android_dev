@@ -31,6 +31,8 @@ internal object RuleEngine {
         else setOf(fact(node))
     // Bounded authoring analysis. Unknown expressions are never treated as false.
     fun branches(node: JSONObject, limit: Int = 64): List<List<JSONObject>>? {
+        if (node.has("timeRange") || node.has("timerState")) return RoleAutomation.expand(node)?.let { branches(it,limit) }
+        if (node.optString("event") == "input.doubleTap") return listOf(listOf(JSONObject().put("event","input.clicks"),RoleAutomation.compare("event.count","==",2)))
         node.optJSONObject("signal")?.let { signal ->
             return listOf(listOf(JSONObject().put("event", signal.optString("event"))) + EngineRegistry.objects(signal.optJSONArray("filters")))
         }
