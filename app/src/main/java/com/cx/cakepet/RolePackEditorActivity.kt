@@ -4542,15 +4542,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         return "触发概率：" + v2DisplayValue(value)
     }
-    private fun v2RuleActionText(fn: JSONObject): String =
-        v2CompactList(v2Actions(fn).map { a ->
+    private fun v2RuleActionText(fn: JSONObject): String {
+        val summaries = v2Actions(fn).map { a ->
+            val value = v2FormulaDisplay(a.opt("value"))
             when (a.optString("type")) {
                 "animation.set" -> "动画：" + v2ActionSummary(a)
-                "thinking.set" -> v2ActionSummary(a)
-                "variable.set", "variable.clear" -> v2ActionSummary(a)
+                "thinking.set" -> "碎碎念：" + if (a.optString("policy", "cycle") == "off") "不播放" else v2ActionSummary(a)
+                "variable.set" -> v2ActionSummary(a)
+                "variable.clear" -> "清除变量：" + v2ActionSummary(a)
+                "size.set" -> "大小 = $value"
+                "size.add" -> "大小 + $value"
+                "size.subtract" -> "大小 − $value"
+                "size.multiply" -> "大小 × $value"
+                "size.reset" -> "恢复默认大小"
+                "facing.set" -> when (a.optString("direction")) {
+                    "left" -> "朝左"
+                    "right" -> "朝右"
+                    else -> "设置朝向"
+                }
+                "facing.randomize" -> "随机朝向"
+                "facing.reverse" -> "反转朝向"
+                "vibration.play" -> "振动 " + v2FormulaDisplay(a.opt("duration") ?: 30) + "ms"
                 else -> v2ActionLabel(a) + v2ActionSummary(a).takeIf { it.isNotBlank() }?.let { "：" + it }.orEmpty()
             }
-        }, 3).ifBlank { "未配置行为" }
+        }
+        return (summaries.take(3).joinToString("；") +
+            if (summaries.size > 3) "；共 ${summaries.size} 项行为" else "").ifBlank { "未配置行为" }
+    }
 
     private fun v2VariableUses(key: String, system: Boolean = false): List<Triple<String,String,String>> {
         val ref=if(system) key else "self.vars.$key"
@@ -4573,6 +4591,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(read(fn.opt("conditions"))) uses.add("条件读取")
                 if(write(fn.opt("conditions"))) uses.add("查询保存")
                 if(read(fn.opt("probability"))) uses.add("触发概率")
+                if(read(fn.opt("continuation"))) uses.add("持续动画条件")
+                if(write(fn.opt("continuation"))) uses.add("持续条件保存")
                 v2Actions(fn).forEach { a ->
                     if(read(a)) uses.add("读取（"+v2ActionLabel(a)+"）")
                     if(write(a)) uses.add("修改（"+v2ActionLabel(a)+"）")
@@ -5099,6 +5119,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     fn.put("conditions", if (items.size == 1) items.first() else JSONObject().put("any", v2Array(items)))
                     drawConditions()
                 }
+                fun openRelationship(branch: JSONObject) {
+                    val snapshot = JSONObject(fn.toString()).put("name",name.text.toString().ifBlank { "当前功能" })
+                        .put("scope",scope()).put("probability",probability)
+                    v2Rules(branch, scope(), V2RuleDraft(draftId,snapshot,pendingRules,ruleBaseline))
+                }
                 branches.forEachIndexed { index, branch ->
                     if (index > 0) conditions.addView(v2Text("或", 12f).apply { gravity = Gravity.CENTER; setTextColor(getColor(R.color.cp_note)) })
                     val block = v2Section()
@@ -5106,11 +5131,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val facts = if (branch.has("all")) EngineRegistry.objects(branch.optJSONArray("all")) else listOf(branch)
                     fun saveFacts(items: List<JSONObject>) = saveBranch(if (items.size == 1) items.first() else JSONObject().put("all", v2Array(items)))
                     val groupHeader = v2EditRow(if (branches.size == 1) "同时满足" else "条件组合 ${index + 1} · 同时满足",
-                        "查看执行关系", {
-                            val snapshot = JSONObject(fn.toString()).put("name",name.text.toString().ifBlank { "当前功能" })
-                                .put("scope",scope()).put("probability",probability)
-                            v2Rules(branch, scope(), V2RuleDraft(draftId,snapshot,pendingRules,ruleBaseline))
-                        }) {
+                        "查看执行关系", { openRelationship(branch) }) {
                         optionsDialog("条件组合", listOf("编辑逻辑组合", "复制组合", "删除组合")) { option ->
                             when (option) {
                                 0 -> v2EditCondition(branch, scope()) { saveBranch(it) }
@@ -5143,6 +5164,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 conditions.addView(v2Header("＋ 添加其他条件组合", "") {
                     v2ChooseCondition(scope()) { added -> saveBranches(if (branches.size == 1 && branches.first().optJSONArray("all")?.length() == 0) listOf(added) else branches + added) }
+                })
+                v2ShortDivider(conditions)
+                conditions.addView(v2Header("条件组合规则", "") {
+                    if (branches.size == 1) openRelationship(branches.first())
+                    else optionsDialog("选择条件组合", branches.mapIndexed { i, branch ->
+                        "条件组合 ${i + 1}：${v2ConditionLabel(branch)}"
+                    }) { index -> branches.getOrNull(index)?.let(::openRelationship) }
                 })
             }
             fun drawActions() {
@@ -6191,14 +6219,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
             ({ saves.forEach { it() }; require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
         }
     }
-    private fun v2ShowVariableUses(name: String, uses: List<Triple<String,String,String>>) {
-        editor("使用关系 · $name", readOnly = true) { form ->
-            if (uses.isEmpty()) form.addView(v2Text("尚未被功能或规则使用", 13f))
-            uses.forEach { (field, id, how) ->
-                form.addView(v2EditRow(if (field == "functions") v2Name(id) else "条件组合规则", how, {
-                    if (field == "functions") v2FunctionEditor(id) else v2RuleEditor(id, null)
-                }))
+    private fun v2RefreshVariableReferencesOnReturn(form: LinearLayout, redraw: () -> Unit) {
+        var displayedRoot = root
+        form.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
+            if (focused && displayedRoot !== root) {
+                displayedRoot = root
+                redraw()
             }
+        }
+    }
+
+    private fun v2ShowVariableUses(name: String, uses: () -> List<Triple<String,String,String>>) {
+        editor("使用关系 · $name", readOnly = true) { form ->
+            fun draw() {
+                form.removeAllViews()
+                val current = uses()
+                if (current.isEmpty()) form.addView(v2Text("尚未被功能或规则使用", 13f))
+                current.forEach { (field, id, how) ->
+                    val title = if (field == "functions") v2Name(id)
+                        else root.optJSONObject("rules")?.optJSONObject(id)?.optJSONObject("conditions")
+                            ?.let { "规则 · " + v2ConditionLabel(it) } ?: "条件组合规则"
+                    form.addView(v2EditRow(title, how, {
+                        if (field == "functions") v2FunctionEditor(id) else v2RuleEditor(id, null)
+                    }))
+                }
+            }
+            draw()
+            v2RefreshVariableReferencesOnReturn(form) { draw() }
             ({})
         }
     }
@@ -6232,7 +6279,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val card = v2Section()
                     card.addView(v2EditRow(v.optString("name", key), summary, { v2VariableEditor(key) { draw() } }) {
                         optionsDialog(v.optString("name", key), listOf("使用关系", "删除")) { option ->
-                            if (option == 0) v2ShowVariableUses(v.optString("name", key), v2VariableUses(key))
+                            if (option == 0) v2ShowVariableUses(v.optString("name", key)) { v2VariableUses(key) }
                             else if (v2VariableUses(key).isNotEmpty()) Toast.makeText(this, "请先移除使用该变量的条件或行为", Toast.LENGTH_LONG).show()
                             else showConfirmDialog(title="删除变量", bodyHtml="删除该变量定义。", positiveText="删除") {
                                 change { it.getJSONObject("variables").remove(key) }; draw()
@@ -6244,24 +6291,43 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val system = v2Section()
                 system.addView(v2Header("系统变量", "${EngineRegistry.Catalog.variableDefinitions.size} 项") {
                     editor("系统变量", readOnly = true) { box ->
-                        EngineRegistry.Catalog.variableDefinitions.values.groupBy { d ->
-                            when {
-                                d.switchValue || d.id.startsWith("self.config.") -> "角色设置"
-                                d.type == "boolean" -> "角色状态"
-                                else -> "角色属性"
+                        fun drawSystem() {
+                            box.removeAllViews()
+                            EngineRegistry.Catalog.variableDefinitions.values.groupBy { d ->
+                                when {
+                                    d.switchValue || d.id.startsWith("self.config.") -> "角色设置"
+                                    d.type == "boolean" -> "角色状态"
+                                    else -> "角色属性"
+                                }
+                            }.forEach { (category, definitions) ->
+                                val section = v2Section()
+                                section.addView(v2Text(category, 14f))
+                                definitions.forEach { d ->
+                                    val count = v2VariableUses(d.id, true).size
+                                    val row = v2EditRow(d.name, v2TypeLabel(d.type) + " · $count 处使用", {
+                                        v2ShowVariableUses(d.name) { v2VariableUses(d.id, true) }
+                                    })
+                                    val body = row.getChildAt(0) as LinearLayout
+                                    body.removeViewAt(0)
+                                    val title = v2TitleWithHelp(d.name, EngineRegistry.Catalog.help(d.id), 13f)
+                                    // Wrap the title and help as a unit, leaving the arrow at the far right.
+                                    val titleText = title.getChildAt(0)
+                                    titleText.layoutParams = (titleText.layoutParams as LinearLayout.LayoutParams).apply { weight = 1f }
+                                    body.addView(title, 0, LinearLayout.LayoutParams(-2, -2))
+                                    section.addView(row)
+                                }
+                                v2AddSection(box, section)
                             }
-                        }.forEach { (category, definitions) ->
-                            val section = v2Section()
-                            section.addView(v2Text(category, 14f))
-                            definitions.forEach { d -> section.addView(v2EditRow(d.name, v2TypeLabel(d.type), { v2ShowVariableUses(d.name, v2VariableUses(d.id, true)) })) }
-                            v2AddSection(box, section)
                         }
+                        drawSystem()
+                        v2RefreshVariableReferencesOnReturn(box) { drawSystem() }
                         ({})
                     }
                 })
                 v2AddSection(form, system)
             }
             draw()
+            v2RefreshVariableReferencesOnReturn(form) { draw() }
             ({})
         }
     }
@@ -6289,7 +6355,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             if(key!=null) {
                 form.addView(v2Header("使用关系", "${v2VariableUses(key).size} 处") {
-                    v2ShowVariableUses(v2ReferenceLabel("self.vars.$key"), v2VariableUses(key))
+                    v2ShowVariableUses(v2ReferenceLabel("self.vars.$key")) { v2VariableUses(key) }
                 })
                 form.addView(button("删除变量") {
                     val uses=v2VariableUses(key)
