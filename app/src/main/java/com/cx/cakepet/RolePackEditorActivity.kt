@@ -5459,6 +5459,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val title=EngineRegistry.Catalog.eventDefinitions[event]?.name ?: event
         return when(event) {
             "input.clicks" -> "点击角色 · " + (signalValue(signal,"count") ?: 1) + " 次"
+            "physics.edgeEntered","physics.edgeLeft" -> title + " · " + edgeName(signalValue(signal,"edge")?.toString().orEmpty()) + " · " + (signalValue(signal,"threshold") ?: 1) + " 倍角色宽度"
             "input.holdReached","input.holdReleased" -> title + " · " + (signalValue(signal,"seconds") ?: 0.5) + " 秒"
             "time.minute" -> "到达 " + formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 0)
             "timer.ended" -> "倒计时「" + (signalValue(signal,"timer") ?: "") + "」结束"
@@ -5466,6 +5467,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             else -> title
         }
     }
+    private fun edgeName(edge:String) = mapOf("left" to "左边","right" to "右边","top" to "上边","bottom" to "下边")[edge] ?: edge
     private fun formatMinute(minute:Int) = "%02d:%02d".format(java.util.Locale.ROOT,minute/60,minute%60)
     private fun parseMinute(value:String):Int {
         val p=value.trim().split(":"); require(p.size==2) { "请输入 HH:mm" }
@@ -5473,6 +5475,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         require(h in 0..23 && m in 0..59) { "时间无效" }; return h*60+m
     }
     private fun appLabel(pkg:String):String = if(pkg.isBlank()) "未选择" else runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
+    private fun chooseAuthoredSetting(done:(String)->Unit) {
+        val groups=RoleSettingCapabilities.entries.values.groupBy { RoleSettingCapabilities.group(it) }.toList()
+        optionsDialog("选择设置模块",groups.map { it.first }) { i ->
+            val (group,settings)=groups[i]
+            optionsDialog(group,settings.map { it.label }) { index -> done(settings[index].key) }
+        }
+    }
     private fun editSignal(signal: JSONObject, done: (JSONObject) -> Unit) {
         val event = signal.optString("event")
         if(event!="config.changed") { editOtherSignal(signal,done); return }
@@ -5484,7 +5493,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews()
                 val def = RoleSettingCapabilities.entries.getValue(chosen)
-                card.addView(v2Header("设置项",def.label) { optionsDialog("选择设置",settings.map { it.label }) { i -> chosen=settings[i].key; mode="any"; draw() } })
+                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; mode="any"; draw() } })
                 if (def.type == "boolean") card.addView(v2Header("触发方式", mapOf("on" to "被开启时","off" to "被关闭时","any" to "发生变化时").getValue(mode)) {
                     optionsDialog("触发方式",listOf("发生变化时","被开启时","被关闭时")) { i -> mode=listOf("any","on","off")[i]; draw() }
                 })
@@ -5526,6 +5535,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val input=entry(form,if(event=="input.holdReached") "达到时长（秒）" else "至少按住（秒）",(signalValue(signal,"seconds") ?: 0.5).toString())
                     input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
                     collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入时长"); require(n in 0.1..60.0); filters.put(signalFilter("seconds",n,if(event=="input.holdReached") "==" else ">=")) }
+                }
+                "physics.edgeEntered","physics.edgeLeft" -> {
+                    val keys=listOf("left","right","top","bottom")
+                    val edge=v2Select(form,"活动边缘",keys,keys.map(::edgeName),signalValue(signal,"edge")?.toString() ?: "bottom")
+                    val input=entry(form,"距离（角色宽度）",(signalValue(signal,"threshold") ?: 1).toString())
+                    input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入距离"); require(n.isFinite() && n>=0) { "距离无效" }; filters.put(signalFilter("edge",edge())).put(signalFilter("threshold",n)) }
                 }
                 "time.minute" -> {
                     val input=entry(form,"时间（HH:mm）",formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 420))
@@ -5623,7 +5639,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews()
                 val def=RoleSettingCapabilities.entries.getValue(chosen)
-                card.addView(v2Header("设置项",def.label) { optionsDialog("选择设置",settings.map { it.label }) { i -> chosen=settings[i].key; op="set"; value=null; draw() } })
+                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; op="set"; value=null; draw() } })
                 val ops=if(def.type=="boolean") listOf("set" to "设置为","toggle" to "反转开关","reset" to "恢复默认值") else listOf("set" to "设置为","add" to "增加","subtract" to "减少","multiply" to "乘以倍率","reset" to "恢复默认值")
                 if (ops.none { it.first==op }) op="set"
                 card.addView(v2Header("修改方式",ops.first { it.first==op }.second) { optionsDialog("修改方式",ops.map { it.second }) { i -> op=ops[i].first; draw() } })

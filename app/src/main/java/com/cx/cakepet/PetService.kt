@@ -558,6 +558,7 @@ class PetService : Service() {
 
     /** Service revoked mid-session: persist the safe fallback, without changing alpha or core sizes. */
     fun onAccessibilityUnavailable() {
+        mainHandler.removeCallbacks(settleForeground); foregroundCandidate=null
         currentForegroundApp=null; foregroundName=null; publishAuthoredEnvironment()
         engines.values.forEach { rt ->
             if (rt.config.getBlocking().interactionMode == "core-opaque") scope.launch {

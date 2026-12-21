@@ -15,6 +15,8 @@ internal object FunctionAvailability {
             when(value) {
                 is JSONObject -> {
                     value.optString("event").takeIf { it.isNotBlank() }?.let(events::add)
+                    if(value.optString("type")=="config.set") value.optString("setting").takeIf { it.isNotBlank() }?.let { refs.add("self.config.$it") }
+                    value.optJSONArray("compare")?.let { compare -> if(compare.optString(0)=="[event.setting]" && compare.optString(1)=="==") refs.add("self.config."+compare.optString(2)) }
                     value.keys().forEach { visit(value.opt(it)) }
                 }
                 is org.json.JSONArray -> (0 until value.length()).forEach { visit(value.opt(it)) }

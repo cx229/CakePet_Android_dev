@@ -7,7 +7,7 @@ import java.util.Calendar
 
 internal class RoleAutomation(private val emit: (String, Map<String,Any?>) -> Unit) {
     companion object {
-        val parameterizedEvents = setOf("config.changed","input.clicks","input.holdReached","input.holdReleased","time.minute","timer.ended","environment.appEntered","environment.appLeft")
+        val parameterizedEvents = setOf("config.changed","input.clicks","input.holdReached","input.holdReleased","time.minute","timer.ended","environment.appEntered","environment.appLeft","physics.edgeEntered","physics.edgeLeft")
         fun compare(key: String, op: String, value: Any) = JSONObject().put("compare",JSONArray().put("[$key]").put(op).put(value))
         fun validTimerName(name: String) = name.isNotBlank() && name.length <= 80 && name.none { it in ".[]" }
         fun expand(node: JSONObject): JSONObject? {

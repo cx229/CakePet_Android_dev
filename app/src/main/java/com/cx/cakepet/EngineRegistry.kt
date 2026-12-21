@@ -116,9 +116,15 @@ internal class EngineRegistry {
             return issues
         }
 
-        fun help(id: String): String = when (id) {
+        fun help(id: String): String {
+            RoleSettingCapabilities.entries[id.removePrefix("self.config.")]?.takeIf { id.startsWith("self.config.") }?.let { return "读取当前角色设置中的「"+it.label+"」。" }
+            return helpCore(id)
+        }
+        private fun helpCore(id: String): String = when (id) {
             "role.nearEntered" -> "其他角色进入设定距离时触发一次，可读取本次遇到的角色。"
             "role.nearLeft" -> "其他角色离开设定距离时触发一次。"
+            "physics.edgeEntered" -> "角色进入活动边缘指定距离时触发一次。"
+            "physics.edgeLeft" -> "角色离开活动边缘指定距离时触发一次。"
             "movement.position" -> "移动到活动范围内指定比例的位置。受移动、重力、攀岩及活动边界限制；无法到达时停止。"
             "input.clicks" -> "连续点击同一角色，按最终点击次数匹配，不重复触发较少次数的连击。"
             "input.holdReached" -> "持续按住且没有拖动，达到指定时长时触发一次。"
@@ -270,6 +276,8 @@ internal class EngineRegistry {
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
             "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
+            "edge" -> "活动边缘"; "threshold" -> "距离（角色宽度）"
+            "target.name" -> "目标名称"; "target.packName" -> "目标素材包名称"; "target.distance" -> "目标距离"
             "xRatio" -> "横向位置（0～1）"; "yRatio" -> "纵向位置（0～1）"
             "count" -> "点击次数"; "seconds" -> "时长（秒）"; "timer" -> "倒计时名称"; "minute" -> "一天中的分钟"; "weekday" -> "星期"; "package" -> "应用包名"; "oldPackage" -> "原应用包名"; "battery" -> "电量（%）"; "orientation" -> "屏幕方向"
             "setting" -> "设置项"; "oldValue" -> "修改前的值"; "newValue" -> "修改后的值"; "operation" -> "修改方式"
@@ -296,11 +304,13 @@ internal class EngineRegistry {
             Capability("environment.chargingStarted", "开始充电", listOf("role"), "environment"),
             Capability("environment.chargingStopped", "停止充电", listOf("role"), "environment"),
             Capability("environment.batteryChanged", "电量变化", listOf("role"), "environment", parameters = listOf(Parameter("battery", "number"))),
+            Capability("physics.edgeEntered", "靠近指定边缘时", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
+            Capability("physics.edgeLeft", "远离指定边缘时", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
             Capability("physics.snapExited", "退出吸附时", listOf("role"), "physics"),
             Capability("physics.climbStarted", "开始攀岩时", listOf("role"), "physics"),
             Capability("physics.climbEnded", "结束攀岩时", listOf("role"), "physics"),
-            Capability("movement.targetReached", "到达目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"))),
-            Capability("movement.targetLost", "失去目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"))),
+            Capability("movement.targetReached", "到达目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
+            Capability("movement.targetLost", "失去目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
             Capability("role.instanceCreated", "实例初始化", listOf("role"), "role"),
             Capability("config.changed", "设置发生变化", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("oldValue", "value"), Parameter("newValue", "value"))),
             Capability("role.nearEntered", "遇到角色", listOf("role"), "roleInteraction", parameters = roleEventFields),

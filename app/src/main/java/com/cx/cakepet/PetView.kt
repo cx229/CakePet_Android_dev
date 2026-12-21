@@ -90,6 +90,7 @@ class PetView @JvmOverloads constructor(
     private val proximityInside = mutableMapOf<Any, MutableSet<Double>>()
     private var movementTarget: Any? = null
     private var movementPosition: Pair<Double,Double>? = null
+    private var lastMovementTarget: Map<String,Any?>? = null
     private val positionIdentity=Any()
     private var movementSource = "role"
     private var movementAway = false
@@ -173,12 +174,17 @@ class PetView @JvmOverloads constructor(
         clearConfiguredForage()
         if (configuredLureSnap != null) endFoodLure(false)
         physics.vx = 0f; physics.vy = 0f
-        movementPosition=null
+        movementPosition=null; lastMovementTarget=target
         movementTarget = id; movementSource = source; movementAway = away
         movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0)
     }
 
-    private fun stopTargetMovement() { movementTarget = null; movementPosition=null }
+    private fun stopTargetMovement() { movementTarget = null; movementPosition=null; lastMovementTarget=null }
+    private fun finishTargetMovement(reached:Boolean,target:Map<String,Any?>?) {
+        val obj=target ?: lastMovementTarget
+        stopTargetMovement()
+        dispatchFunctionEvent(if(reached) "movement.targetReached" else "movement.targetLost",mapOf("target" to obj,"target.name" to obj?.get("name"),"target.packName" to obj?.get("packName"),"target.distance" to obj?.get("distance")))
+    }
     private fun positionTarget(): Map<String,Any?>? {
         val (rx,ry)=movementPosition ?: return null
         val x=(physics.minX+(physics.maxX-physics.minX)*rx).toFloat()
@@ -202,12 +208,13 @@ class PetView @JvmOverloads constructor(
         val identity = movementTarget ?: return
         val target = if(movementSource=="position") positionTarget() else (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
         if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
-            stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return
+            finishTargetMovement(false,target); return
         }
+        lastMovementTarget=target
         val dx = (target["relativeX"] as? Number)?.toFloat() ?: return
         val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
         val distance = (target["gapWidths"] as? Number)?.toDouble() ?: (target["distance"] as? Number)?.toDouble() ?: return
-        if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { stopTargetMovement(); dispatchFunctionEvent("movement.targetReached",mapOf("target" to target)); return }
+        if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { finishTargetMovement(true,target); return }
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val forward = mapLocalToScreen(1f, 0f, side)
         var projected = dx * forward.first + dy * forward.second
@@ -224,11 +231,11 @@ class PetView @JvmOverloads constructor(
             val to = perimeterArc(p.first, p.second, minX, maxX, minY, maxY, w, h)
             val perimeter = 2f * (w + h)
             val plus = ((to - from) % perimeter + perimeter) % perimeter
-            if (movementAway && kotlin.math.abs(plus - (perimeter - plus)) <= (width.coerceAtLeast(1) * movementSpeed * dt).toFloat() * 2f) { stopTargetMovement(); return }
+            if (movementAway && kotlin.math.abs(plus - (perimeter - plus)) <= (width.coerceAtLeast(1) * movementSpeed * dt).toFloat() * 2f) { finishTargetMovement(false,target); return }
             projected = if (plus <= perimeter - plus) plus else -(perimeter - plus)
         }
         if (kotlin.math.abs(projected) < 0.5f) {
-            if (!movementAway) { stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return }
+            if (!movementAway) { finishTargetMovement(false,target); return }
             projected = if (stateFlip) -1f else 1f
         }
         val direction = if ((projected < 0f) xor movementAway) -1f else 1f
@@ -243,7 +250,7 @@ class PetView @JvmOverloads constructor(
         physics.y = nextY.coerceIn(physics.minY, physics.maxY)
         val hitX = nextX != physics.x; val hitY = nextY != physics.y
         if (physics.isClimbing && wallClimb && climbReachedEnd(side, hitX, hitY)) setClimb(nextWallDir(side, mx to my))
-        else if (physics.x == oldX && physics.y == oldY) { stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return }
+        else if (physics.x == oldX && physics.y == oldY) { finishTargetMovement(false,target); return }
         targetMovedThisTick = true
         onPositionChanged?.invoke(physics.x, physics.y)
     }
@@ -310,6 +317,7 @@ class PetView @JvmOverloads constructor(
             registry.event("environment.chargingStarted")
             registry.event("environment.chargingStopped")
             registry.event("environment.batteryChanged")
+            registry.event("physics.edgeEntered"); registry.event("physics.edgeLeft")
             registry.event("physics.snapExited")
             registry.event("physics.climbStarted")
             registry.event("physics.climbEnded")
@@ -579,6 +587,18 @@ class PetView @JvmOverloads constructor(
     private var tapCount = 0
     private var maxTapCount = 2
     private val holdThresholds = linkedSetOf<Double>()
+    private var longReleaseThreshold = 0.5
+    private val watchedEdges=linkedSetOf<Pair<String,Double>>()
+    private val edgeStates=mutableMapOf<Pair<String,Double>,Boolean>()
+    private fun pollEdges() {
+        val distances=mapOf("left" to (physics.x-physics.minX)/width.coerceAtLeast(1),"right" to (physics.maxX-physics.x)/width.coerceAtLeast(1),"top" to (physics.y-physics.minY)/width.coerceAtLeast(1),"bottom" to (physics.maxY-physics.y)/width.coerceAtLeast(1))
+        watchedEdges.forEach { key ->
+            val distance=distances[key.first]?.toDouble() ?: return@forEach
+            val now=distance<=key.second
+            val before=edgeStates.put(key,now)
+            if(before!=null && before!=now) dispatchFunctionEvent(if(now) "physics.edgeEntered" else "physics.edgeLeft",mapOf("edge" to key.first,"threshold" to key.second))
+        }
+    }
     private val holdCallbacks = mutableListOf<Runnable>()
     private val finishTaps = Runnable { flushTaps() }
     private fun flushTaps() {
@@ -602,7 +622,7 @@ class PetView @JvmOverloads constructor(
         clearHold()
         if(cancelled || dragging) { cancelTapSequence(); return }
         val seconds=(SystemClock.uptimeMillis()-pressStarted).coerceAtLeast(0)/1000.0
-        if(seconds>=0.5 || holdThresholds.any { seconds>=it }) {
+        if(seconds>=longReleaseThreshold || holdThresholds.any { seconds>=it }) {
             cancelTapSequence(); dispatchFunctionEvent("input.holdReleased",mapOf("seconds" to seconds))
         } else {
             tapCount++
@@ -611,16 +631,25 @@ class PetView @JvmOverloads constructor(
     }
     private fun configureGestures(root: org.json.JSONObject) {
         val taps=mutableSetOf<Int>(); holdThresholds.clear()
+        var releaseThreshold: Double? = null
+        watchedEdges.clear()
         fun scan(value:Any?) {
             when(value) {
                 is org.json.JSONObject -> {
                     if(value.optString("event")=="input.doubleTap") taps.add(2)
                     value.optJSONObject("signal")?.let { signal ->
                         val event=signal.optString("event")
+                        if(event in setOf("physics.edgeEntered","physics.edgeLeft")) {
+                            val filters=EngineRegistry.objects(signal.optJSONArray("filters")).mapNotNull { it.optJSONArray("compare") }
+                            val edge=filters.firstOrNull { it.optString(0)=="[event.edge]" }?.optString(2)
+                            val distance=filters.firstOrNull { it.optString(0)=="[event.threshold]" }?.optDouble(2)
+                            if(edge!=null && edge in setOf("left","right","top","bottom") && distance!=null && distance.isFinite() && distance>=0) watchedEdges.add(edge to distance)
+                        }
                         EngineRegistry.objects(signal.optJSONArray("filters")).forEach { filter ->
                             val a=filter.optJSONArray("compare") ?: return@forEach
                             if(event=="input.clicks" && a.optString(0)=="[event.count]") a.optInt(2).takeIf { it in 1..99 }?.let(taps::add)
                             if(event=="input.holdReached" && a.optString(0)=="[event.seconds]") a.optDouble(2).takeIf { it.isFinite() && it in 0.1..60.0 }?.let(holdThresholds::add)
+                            if(event=="input.holdReleased" && a.optString(0)=="[event.seconds]") a.optDouble(2).takeIf { it.isFinite() && it in 0.1..60.0 }?.let { releaseThreshold=minOf(releaseThreshold ?: it,it) }
                         }
                     }
                     value.keys().forEach { scan(value.opt(it)) }
@@ -630,6 +659,8 @@ class PetView @JvmOverloads constructor(
         }
         scan(root.opt("functions")); scan(root.opt("rules"))
         maxTapCount=taps.maxOrNull() ?: 1
+        longReleaseThreshold=releaseThreshold ?: 0.5
+        edgeStates.keys.retainAll(watchedEdges)
     }
     private val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
 
@@ -1293,7 +1324,7 @@ class PetView @JvmOverloads constructor(
             val wall = landingWall(0f)
             if (wall >= 0) setClimb(wall)
         }
-        if (usesFunctionEngine) automation.poll()
+        if (usesFunctionEngine) { automation.poll(); if(configuredVisible) pollEdges() else edgeStates.clear() }
         // Flight is physics state; Mode duration, frames and nextMode remain independent.
         imageManager.isFlying = flying
         if (usesFunctionEngine && !configuredInitialized) {

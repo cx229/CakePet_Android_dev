@@ -62,6 +62,18 @@ internal object RoleSettingCapabilities {
         Setting("thinkingEmptyMin", "碎碎念最短空白时间（秒）", "number", "thinkingEmpty", side = "A", read = { it.thinkingEmptyMin }, write = { c,v -> c.copy(thinkingEmptyMin = (v as Number).toInt().coerceAtMost(c.thinkingEmptyMax)) }),
         Setting("thinkingEmptyMax", "碎碎念最长空白时间（秒）", "number", "thinkingEmpty", side = "B", read = { it.thinkingEmptyMax }, write = { c,v -> c.copy(thinkingEmptyMax = (v as Number).toInt().coerceAtLeast(c.thinkingEmptyMin)) })
     ).associateBy { it.key }
+    fun group(setting:Setting):String = when {
+        setting.key=="scale" || setting.key=="alpha" -> "角色外观"
+        setting.key.startsWith("snap") -> "吸附"
+        setting.key.startsWith("gravity") || setting.key=="tiltGravity" -> "重力"
+        setting.key.startsWith("rebound") || setting.key=="bounceVibrate" -> "反弹"
+        setting.key.startsWith("throw") -> "抛掷"
+        setting.key in setOf("wallClimb","leapEnabled","leapProbability") -> "攀岩与飞跃"
+        setting.key in setOf("autoForage","forageMultiplier") -> "自动觅食"
+        setting.key.startsWith("feed") -> "投食"
+        setting.key.startsWith("thinking") -> "碎碎念"
+        else -> "移动"
+    }
     fun variables() = entries.values.map { EngineRegistry.Capability("self.config." + it.key, it.label, listOf("role"), "config", it.type, switchValue = it.type == "boolean") }
     fun bindReads(registry: EngineRegistry, read: () -> PetConfigData) {
         entries.values.forEach { setting -> registry.variable("self.config." + setting.key) { setting.read(read()) } }
