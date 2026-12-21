@@ -10,6 +10,7 @@
   "anchorRes": 128,
   "note": "白酥：CakePet 通用模板角色。配置包含功能映射、动作帧和碎碎念，不需要修改 Android 引擎即可调整已有行为。 新版功能配置草案；原动画与文本资源保留。",
   "usage": "新版：functions 以独立 ID 定义条件与有序行为；条件 all/any/not 支持组合，compare 引用方括号变量，query 输出当前目标。rules 仅描述同一条件场景的选择关系；未涉及功能默认独立串行执行。动画 loopMode、duration、finishCycle、nextMode、frames 和 thinking 保持原资源定义。",
+  "gestureSchema": 1,
   "variables": {},
   "functionGroups": [
     "待机",

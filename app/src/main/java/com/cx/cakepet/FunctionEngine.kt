@@ -44,6 +44,7 @@ internal class FunctionEngine(
     private data class Dispatch(val event: String, val payload: Map<String, Any?>, val onlyFunction: String?)
     private val pending = java.util.ArrayDeque<Dispatch>()
     private var dispatching = false
+    private var settingChain: Any? = null
 
     fun reload(root: JSONObject) {
         val previousTypes = variableTypes.toMap()
@@ -128,13 +129,15 @@ internal class FunctionEngine(
 
     fun dispatch(event: String, payload: Map<String, Any?> = emptyMap(), onlyFunction: String? = null) {
         require(event in registry.events) { "Unregistered event: $event" }
-        pending.addLast(Dispatch(event, payload.toMap(), onlyFunction))
+        val inherited = if (settingChain!=null && "_settingChain" !in payload) payload + ("_settingChain" to settingChain) else payload
+        pending.addLast(Dispatch(event, inherited.toMap(), onlyFunction))
         if (dispatching) return
         dispatching = true
         try {
             var budget = 128
             while (pending.isNotEmpty() && budget-- > 0) {
                 val (id, data, requestedFunction) = pending.removeFirst()
+                settingChain=data["_settingChain"]
                 val snapshot = registry.variables.mapValues { it.value.read() }
                 val querySnapshot = registry.queries.mapValues { (_, source) ->
                     val objects = source.read()
@@ -230,6 +233,7 @@ internal class FunctionEngine(
             }
         } finally {
             pending.clear()
+            settingChain=null
             dispatching = false
         }
     }

@@ -4762,6 +4762,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         node.optJSONArray("compare")?.let { a ->
             val raw = a.optString(0).removeSurrounding("[", "]")
             val label = v2ReferenceLabel(raw)
+            if(raw=="self.appPackage" && a.optString(1)=="==" && a.opt(2) is String && !a.optString(2).startsWith("[")) return "当前处于 " + appLabel(a.optString(2))
             val value = when (val rawValue=a.opt(2)) { is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue); else -> if (raw == "self.previewSource") v2PreviewSourceLabel(rawValue.toString()) else v2DisplayValue(rawValue) }
             val op=when(a.optString(1)) { "=="->"="; "!="->"≠"; ">="->"≥"; "<="->"≤"; else->a.optString(1) }
             if (a.opt(2) is Boolean && a.optString(1) in listOf("==", "!=")) {
@@ -5321,6 +5322,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
                     .put("groups", v2Array(groups))
+                if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions"))) require(EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
                 if (key == null || currentScope != originalScope) {
                     val issues = EngineRegistry.Catalog.inspectFunction(fn, root.optJSONObject("variables")).filterNot { it == "未配置行为" }
                     require(issues.isEmpty()) { issues.joinToString("；") }
@@ -5418,6 +5420,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val catalog = EngineRegistry.Catalog
         if (node.has("timeRange")) return "判断手机当前时间是否处于指定范围，支持跨午夜。"
         if (node.has("timerState")) return "读取本角色指定倒计时的状态或剩余时间。"
+        if (node.optJSONObject("signal")?.optString("event")=="environment.appCurrent") return "判断当前手机前台应用，需要启用无障碍服务。"
         if (node.has("signal")) return catalog.help(node.getJSONObject("signal").optString("event"))
         if (node.has("event")) return catalog.help(node.optString("event"))
         if (node.has("type")) return catalog.help(node.optString("type"))
@@ -5490,9 +5493,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
             ({ val filters=JSONArray().put(signalFilter("setting",chosen)); if (mode!="any") filters.put(signalFilter("newValue",mode=="on")); done(JSONObject().put("signal",JSONObject().put("event",event).put("filters",filters))) })
         }
     }
+    private fun timerNameEntry(form:LinearLayout,initial:String):EditText {
+        val input=entry(form,"倒计时名称",initial)
+        val names=linkedSetOf<String>()
+        fun visit(value:Any?) {
+            when(value) {
+                is JSONObject -> {
+                    if(value.optString("type").startsWith("timer.")) value.optString("timer").takeIf(RoleAutomation::validTimerName)?.let(names::add)
+                    value.optJSONObject("timerState")?.optString("name")?.takeIf(RoleAutomation::validTimerName)?.let(names::add)
+                    value.optJSONObject("signal")?.takeIf { it.optString("event")=="timer.ended" }?.let { signalValue(it,"timer")?.toString()?.takeIf(RoleAutomation::validTimerName)?.let(names::add) }
+                    value.keys().forEach { visit(value.opt(it)) }
+                }
+                is JSONArray -> for(i in 0 until value.length()) visit(value.opt(i))
+            }
+        }
+        visit(root.opt("functions"))
+        if(names.isNotEmpty()) form.addView(v2Header("引用已有倒计时","选择") { optionsDialog("选择倒计时",names.toList()) { i -> input.setText(names.elementAt(i)) } })
+        return input
+    }
     private fun editOtherSignal(signal:JSONObject,done:(JSONObject)->Unit) {
         val event=signal.optString("event")
-        editor(EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件",compact=true) { form ->
+        editor(if(event=="environment.appCurrent") "当前处于指定应用" else EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件",compact=true) { form ->
             val filters=JSONArray()
             var collect:()->Unit={}
             when(event) {
@@ -5511,7 +5532,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     collect={ filters.put(signalFilter("minute",parseMinute(input.text.toString()))) }
                 }
                 "timer.ended" -> {
-                    val input=entry(form,"倒计时名称",signalValue(signal,"timer")?.toString().orEmpty())
+                    val input=timerNameEntry(form,signalValue(signal,"timer")?.toString().orEmpty())
                     collect={ val name=input.text.toString().trim(); require(RoleAutomation.validTimerName(name)) { "请输入有效名称（不含 . 或方括号）" }; filters.put(signalFilter("timer",name)) }
                 }
                 "environment.appEntered","environment.appLeft","environment.appCurrent" -> {
@@ -5547,7 +5568,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editTimerAction(original:JSONObject,scope:String,locals:List<String>,context:JSONObject?,done:(JSONObject)->Unit) {
         val a=JSONObject(original.toString()); val type=a.optString("type")
         editor(v2ActionLabel(a),compact=true) { form ->
-            val name=entry(form,"倒计时名称",a.optString("timer"))
+            val name=timerNameEntry(form,a.optString("timer"))
             val time=if(type=="timer.start") v2ValueSource(form,"时长",a.opt("seconds") ?: 60,"number",scope,locals,context) else null
             val unit=if(type=="timer.start") v2Select(form,"单位",listOf("1","60","3600"),listOf("秒","分钟","小时"),"1") else null
             v2AddSection(form,v2ActionGuardCard(a,scope))
@@ -5562,15 +5583,32 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editTimerState(node:JSONObject,done:(JSONObject)->Unit) {
         val old=node.optJSONObject("timerState") ?: JSONObject()
         editor("倒计时状态",compact=true) { form ->
-            val name=entry(form,"倒计时名称",old.optString("name"))
-            val field=v2Select(form,"判断内容",listOf("state","remaining"),listOf("运行状态","剩余时间（秒）"),old.optString("field","state"))
-            val state=v2Select(form,"运行状态",listOf("running","paused","stopped","ended"),listOf("运行中","已暂停","已停止","已结束"),old.optString("value","running"))
-            val op=v2Select(form,"剩余时间比较",listOf("==","<=",">=","<",">"),listOf("=","≤","≥","<",">"),old.optString("op","<="))
-            val remaining=entry(form,"剩余时间（秒）",if(old.optString("field")=="remaining") old.optString("value") else "10")
-            remaining.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            ({ val n=name.text.toString().trim(); require(RoleAutomation.validTimerName(n)) { "请输入有效名称" }
-                val value:Any=if(field()=="state") state() else (remaining.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it>=0 } ?: error("剩余时间无效"))
-                done(JSONObject().put("timerState",JSONObject().put("name",n).put("field",field()).put("op",if(field()=="state") "==" else op()).put("value",value)))
+            val name=timerNameEntry(form,old.optString("name"))
+            var field=old.optString("field","state")
+            var state=if(field=="state") old.optString("value","running") else "running"
+            var op=old.optString("op","<=")
+            var remain=if(field=="remaining") old.optString("value","10") else "10"
+            val card=v2Section()
+            var read:()->Unit={}
+            fun draw() {
+                card.removeAllViews()
+                card.addView(v2Header("判断内容",if(field=="state") "运行状态" else "剩余时间") {
+                    read(); optionsDialog("判断内容",listOf("运行状态","剩余时间")) { field=if(it==0) "state" else "remaining"; draw() }
+                })
+                if(field=="state") {
+                    val pick=v2Select(card,"运行状态",listOf("running","paused","stopped","ended"),listOf("运行中","已暂停","已停止","已结束"),state)
+                    read={ state=pick() }
+                } else {
+                    val pick=v2Select(card,"比较方式",listOf("==","<=",">=","<",">"),listOf("=","≤","≥","<",">"),op)
+                    val input=entry(card,"剩余时间（秒）",remain)
+                    input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    read={ op=pick(); remain=input.text.toString() }
+                }
+            }
+            draw(); v2AddSection(form,card)
+            ({ read(); val n=name.text.toString().trim(); require(RoleAutomation.validTimerName(n)) { "请输入有效名称" }
+                val value:Any=if(field=="state") state else (remain.toDoubleOrNull()?.takeIf { it.isFinite() && it>=0 } ?: error("剩余时间无效"))
+                done(JSONObject().put("timerState",JSONObject().put("name",n).put("field",field).put("op",if(field=="state") "==" else op).put("value",value)))
             })
         }
     }
@@ -5670,13 +5708,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
+        val initializing=RoleSettingCapabilities.hasInitialization(context)
+        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = catalog.actionGroup(c, scope)
             groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
         }
-        if (scope == "role") groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify"), "修改朝向" to JSONObject().put("type", "facing.modify")))
+        if (scope == "role") groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify")) + if(initializing) emptyList() else listOf("修改朝向" to JSONObject().put("type", "facing.modify")))
         val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
         v2GroupedPicker("添加行为", ordered, setOf("表现")) { node, finish ->
             v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
@@ -5685,6 +5724,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
         val node = JSONObject(original.toString())
+        node.optJSONArray("compare")?.let { a ->
+            if(a.optString(0)=="[self.appPackage]" && a.optString(1)=="==" && a.opt(2) is String && !a.optString(2).startsWith("[")) {
+                editOtherSignal(JSONObject().put("event","environment.appCurrent").put("filters",JSONArray().put(signalFilter("package",a.optString(2)))),done); return
+            }
+        }
         if(node.has("timeRange")) { editTimeRange(node,done); return }
         if(node.has("timerState")) { editTimerState(node,done); return }
         if(node.optString("event")=="input.doubleTap" && scope=="role") { editOtherSignal(JSONObject().put("event","input.clicks").put("filters",JSONArray().put(signalFilter("count",2))),done); return }

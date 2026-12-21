@@ -52,7 +52,7 @@ internal class EngineRegistry {
         }
         fun actionGroup(d: Capability, scope: String): String = when (d.id) {
             "animation.set", "thinking.set", "animation.reselect" -> "表现"
-            "movement.approach", "movement.retreat", "movement.targetStop", "physics.leapTo" -> "目标移动"
+            "movement.approach", "movement.retreat", "movement.targetStop", "movement.position", "physics.leapTo" -> "目标移动"
             "movement.forage", "movement.forageStop", "facing.food" -> "食物交互"
             else -> when (d.category) {
                 "physics", "movement", "velocity" -> "移动与物理"
@@ -80,7 +80,7 @@ internal class EngineRegistry {
             "size.add", "size.subtract", "size.set", "size.multiply", "size.reset" -> "system:size"
             "velocity.set" -> "system:velocity"
             "facing.food", "facing.target", "facing.randomize", "facing.reverse", "facing.set" -> "system:facing"
-            "movement.approach", "movement.retreat", "movement.targetStop", "movement.forage", "movement.forageStop", "physics.leapTo", "physics.leap" -> "system:velocity"
+            "movement.approach", "movement.retreat", "movement.targetStop", "movement.position", "movement.stop", "movement.forage", "movement.forageStop", "physics.leapTo", "physics.leap" -> "system:velocity"
             "config.set" -> "setting:" + action.optString("setting")
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
@@ -98,6 +98,7 @@ internal class EngineRegistry {
             if (condition == null || !ConditionEvaluator.valid(condition, registry)) issues.add("条件结构或引用不受支持")
             if (fn.has("continuation") && fn.optJSONObject("continuation")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("持续动画条件不受支持")
             val actions = fn.optJSONArray("actions")
+            if (RoleSettingCapabilities.hasInitialization(condition) && EngineRegistry.objects(actions).any { it.optString("type") !in RoleSettingCapabilities.initializationActions }) issues.add("实例初始化仅支持修改角色设置和大小")
             if (actions == null || actions.length() == 0) issues.add("未配置行为")
             EngineRegistry.items(actions).forEachIndexed { index, item ->
                 val action = item as? JSONObject
@@ -118,6 +119,7 @@ internal class EngineRegistry {
         fun help(id: String): String = when (id) {
             "role.nearEntered" -> "其他角色进入设定距离时触发一次，可读取本次遇到的角色。"
             "role.nearLeft" -> "其他角色离开设定距离时触发一次。"
+            "movement.position" -> "移动到活动范围内指定比例的位置。受移动、重力、攀岩及活动边界限制；无法到达时停止。"
             "input.clicks" -> "连续点击同一角色，按最终点击次数匹配，不重复触发较少次数的连击。"
             "input.holdReached" -> "持续按住且没有拖动，达到指定时长时触发一次。"
             "input.holdReleased" -> "长按后松手，拖动或取消手势不会触发。"
@@ -268,6 +270,7 @@ internal class EngineRegistry {
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
             "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
+            "xRatio" -> "横向位置（0～1）"; "yRatio" -> "纵向位置（0～1）"
             "count" -> "点击次数"; "seconds" -> "时长（秒）"; "timer" -> "倒计时名称"; "minute" -> "一天中的分钟"; "weekday" -> "星期"; "package" -> "应用包名"; "oldPackage" -> "原应用包名"; "battery" -> "电量（%）"; "orientation" -> "屏幕方向"
             "setting" -> "设置项"; "oldValue" -> "修改前的值"; "newValue" -> "修改后的值"; "operation" -> "修改方式"
             "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长（ms）"
@@ -397,6 +400,7 @@ internal class EngineRegistry {
             Capability("menu.open", "打开角色菜单", listOf("role"), "menu"),
             Capability("role.freeze", "定格当前画面", listOf("role"), "property"),
             Capability("role.returnHome", "角色归位", listOf("role"), "property"),
+            Capability("movement.position", "移动到指定位置", listOf("role"), "movement", parameters = listOf(Parameter("xRatio","number"),Parameter("yRatio","number"),Parameter("speed","number",false,defaultValue="1"))),
             Capability("movement.stop", "停止移动", listOf("role"), "movement"),
             Capability("food.create", "创建食物", listOf("role"), "food"),
             Capability("config.set", "修改角色设置", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("operation", "string"), Parameter("value", "value", false))),

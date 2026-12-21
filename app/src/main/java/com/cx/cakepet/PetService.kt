@@ -1045,7 +1045,9 @@ class PetService : Service() {
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
+        screenLit=(getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isInteractive ?: true
         registerReceiver(screenReceiver, filter)
+        CakePetAccessibilityService.latestWindowPackage?.let(::onForegroundAppChanged)
 
         // 角色召唤交由 onStartCommand 处理（指定角色或按玩家上次实际召唤状态恢复）。
     }
@@ -1124,7 +1126,9 @@ class PetService : Service() {
             when(command) {
                 "menu.open" -> showMenu(view)
                 "role.freeze" -> view.captureFreeze()?.let { addFreezeLayer(roleId,it) }
-                "role.returnHome" -> mainHandler.post { if (pets.any { it.view === view }) returnHome(roleId) }
+                "role.returnHome" -> mainHandler.post { pets.firstOrNull { it.view === view }?.let { inst ->
+                    inst.view.forceReset(); recalcBounds(); placeAtHome(inst); alignPetWindows(inst)
+                } }
                 "food.create" -> {
                     val c=roleConfig(roleId)
                     if(c.feedingEnabled && fishLayers.count { it.roleId==roleId }<c.feedingMaxCount) spawnFish(c,roleId)
@@ -1152,8 +1156,10 @@ class PetService : Service() {
                 val limits = RoleSettingCapabilities.limits(rt.bounds, setting)
                 rt.config.update { current ->
                     val next = RoleSettingCapabilities.apply(current,key,operation,raw,limits)
-                    val changed = setting.read(next)
-                    if (changed != setting.read(current)) rt.settingOrigins[key] = changed to chain
+                    RoleSettingCapabilities.entries.values.forEach { item ->
+                        val changed=item.read(next)
+                        if(changed!=item.read(current)) rt.settingOrigins[item.key]=changed to chain
+                    }
                     next
                 }
             }

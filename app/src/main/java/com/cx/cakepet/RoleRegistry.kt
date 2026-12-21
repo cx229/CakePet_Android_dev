@@ -24,6 +24,7 @@ object RoleRegistry {
     fun init(ctx: Context) {
         refreshPresets(ctx)
         refreshUserRoles(ctx)
+        cachedUser.forEach { RolePackEditing.migrateGestureManifest(ctx,it) }
     }
 
     /**

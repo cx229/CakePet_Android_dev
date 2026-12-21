@@ -68,7 +68,15 @@ internal object RoleSettingCapabilities {
     }
     data class Limits(val low: Float, val high: Float, val default: Any)
     fun limits(bounds: PetBounds, setting: Setting): Limits? {
-        for (page in SettingsPage.entries) {
+        if (setting.key=="alpha") return Limits(0f,100f,ConfigDefaults.ALPHA*100f)
+        val page = when(setting.bound) {
+            "scale" -> SettingsPage.MAIN
+            "snapEnabled","snapTop","snapBottom","snapLeft","snapRight","snapThreshold" -> SettingsPage.SNAP
+            "feedScale","feedAlpha","feedMaxCount","feedExpire","feedGrow","feedPeriod","feedingEnabled","feedingAutoExpire","feedingFullScreen","feedingEdgeRefresh","feedGrowEnabled" -> SettingsPage.FEEDING
+            "thinkingEnabled","thinkingFlashIn","thinkingFlashOut","thinkingTextSize","thinkingAlpha","thinkingOffset","thinkingEmpty" -> SettingsPage.THINKING
+            else -> SettingsPage.MOVEMENT
+        }
+        for (page in listOf(page)) {
             val p = bounds.getBlocking(page)
             p.switches.firstOrNull { it.key == setting.bound }?.let { return Limits(0f, 1f, it.default) }
             p.sliders.firstOrNull { it.key == setting.bound }?.let { return Limits(it.from, it.to, it.default) }
@@ -96,12 +104,34 @@ internal object RoleSettingCapabilities {
             if (limits == null) return current
             number.coerceIn(limits.low, limits.high.coerceAtLeast(limits.low))
         } else value
-        return def.write(current, safe)
+        val next=def.write(current, safe)
+        return when(key) {
+            "gravityLeft" -> if(next.gravityLeft) next.copy(gravityRight=false) else next
+            "gravityRight" -> if(next.gravityRight) next.copy(gravityLeft=false) else next
+            "gravityTop" -> if(next.gravityTop) next.copy(gravityBottom=false) else next
+            "gravityBottom" -> if(next.gravityBottom) next.copy(gravityTop=false) else next
+            else -> next
+        }
     }
+    fun hasInitialization(node: JSONObject?): Boolean {
+        if(node==null) return false
+        if(node.optString("event")=="role.instanceCreated") return true
+        return listOf("all","any").any { field -> EngineRegistry.objects(node.optJSONArray(field)).any(::hasInitialization) }
+    }
+    val initializationActions = setOf("config.set","size.set","size.add","size.subtract","size.multiply","size.reset")
     /** Creation is not a render event. Use the normal selector with only supported non-visual actions. */
     fun initialize(ctx: Context, instanceId: String) {
         val root = MaterialFunctionSupport.read(ctx, instanceId) ?: return
         if (!FunctionAvailability.isConfigured(root)) return
+        val functions=root.optJSONObject("functions") ?: return
+        val filtered=JSONObject()
+        functions.keys().forEach { id ->
+            val fn=functions.optJSONObject(id) ?: return@forEach
+            if(fn.optString("scope","role")=="role" && hasInitialization(fn.optJSONObject("conditions")) &&
+                EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in initializationActions }) filtered.put(id,fn)
+        }
+        if(filtered.length()==0) return
+        val initRoot=JSONObject().put("functions",filtered).put("rules",root.optJSONObject("rules") ?: JSONObject()).put("variables",root.optJSONObject("variables") ?: JSONObject())
         val config = PetConfig.forRole(ctx, instanceId)
         val bounds = PetBounds.forRole(ctx, instanceId)
         var value = config.getBlocking()
@@ -125,7 +155,7 @@ internal object RoleSettingCapabilities {
                 c.updateValue("self.config.scale",value.scale)
             }
         }
-        FunctionEngine(root, registry).dispatch("role.instanceCreated")
+        FunctionEngine(initRoot, registry).dispatch("role.instanceCreated")
         runBlocking { config.update { value } }
     }
 }

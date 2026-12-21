@@ -89,6 +89,8 @@ class PetView @JvmOverloads constructor(
     private var proximityRanges = emptySet<Double>()
     private val proximityInside = mutableMapOf<Any, MutableSet<Double>>()
     private var movementTarget: Any? = null
+    private var movementPosition: Pair<Double,Double>? = null
+    private val positionIdentity=Any()
     private var movementSource = "role"
     private var movementAway = false
     private var movementDistance = 0.5
@@ -171,17 +173,34 @@ class PetView @JvmOverloads constructor(
         clearConfiguredForage()
         if (configuredLureSnap != null) endFoodLure(false)
         physics.vx = 0f; physics.vy = 0f
+        movementPosition=null
         movementTarget = id; movementSource = source; movementAway = away
         movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0)
     }
 
-    private fun stopTargetMovement() { movementTarget = null }
+    private fun stopTargetMovement() { movementTarget = null; movementPosition=null }
+    private fun positionTarget(): Map<String,Any?>? {
+        val (rx,ry)=movementPosition ?: return null
+        val x=(physics.minX+(physics.maxX-physics.minX)*rx).toFloat()
+        val y=(physics.minY+(physics.maxY-physics.minY)*ry).toFloat()
+        val dx=x-physics.x; val dy=y-physics.y
+        val distance=kotlin.math.hypot(dx.toDouble(),dy.toDouble())/width.coerceAtLeast(1)
+        val (ax,ay)=getBaseAnchorScaled()
+        return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to (x+ax),"y" to (y+ay),"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"inActivityRange" to true)
+    }
+    private fun startPositionMovement(x:Double,y:Double,speed:Double) {
+        if(!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || x !in 0.0..1.0 || y !in 0.0..1.0 || speed<=0 || !speed.isFinite()) return
+        if(movementSource=="position" && movementPosition==(x to y) && movementTarget===positionIdentity && movementSpeed==speed.coerceAtMost(10.0)) return
+        clearConfiguredForage(); if(configuredLureSnap!=null) endFoodLure(false)
+        physics.vx=0f; physics.vy=0f
+        movementPosition=x to y; movementTarget=positionIdentity; movementSource="position"; movementAway=false; movementDistance=0.025; movementSpeed=speed.coerceAtMost(10.0)
+    }
 
     // Explicit target travel owns only bounded locomotion, not food consumption or animations.
     private fun updateTargetMovement(dt: Float) {
         targetMovedThisTick = false
         val identity = movementTarget ?: return
-        val target = (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
+        val target = if(movementSource=="position") positionTarget() else (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
         if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
             stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return
         }
@@ -209,7 +228,7 @@ class PetView @JvmOverloads constructor(
             projected = if (plus <= perimeter - plus) plus else -(perimeter - plus)
         }
         if (kotlin.math.abs(projected) < 0.5f) {
-            if (!movementAway) { stopTargetMovement(); return }
+            if (!movementAway) { stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return }
             projected = if (stateFlip) -1f else 1f
         }
         val direction = if ((projected < 0f) xor movementAway) -1f else 1f
@@ -224,7 +243,7 @@ class PetView @JvmOverloads constructor(
         physics.y = nextY.coerceIn(physics.minY, physics.maxY)
         val hitX = nextX != physics.x; val hitY = nextY != physics.y
         if (physics.isClimbing && wallClimb && climbReachedEnd(side, hitX, hitY)) setClimb(nextWallDir(side, mx to my))
-        else if (physics.x == oldX && physics.y == oldY) { stopTargetMovement(); return }
+        else if (physics.x == oldX && physics.y == oldY) { stopTargetMovement(); dispatchFunctionEvent("movement.targetLost",mapOf("target" to target)); return }
         targetMovedThisTick = true
         onPositionChanged?.invoke(physics.x, physics.y)
     }
@@ -255,7 +274,7 @@ class PetView @JvmOverloads constructor(
     private var appearedAt = SystemClock.elapsedRealtime()
     private var lastInteractionAt = appearedAt
     private var climbedPreviously = false
-    private fun currentTargetObject(): Map<String,Any?>? = movementTarget?.let { id -> (if (movementSource=="role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === id } }
+    private fun currentTargetObject(): Map<String,Any?>? = if(movementSource=="position") positionTarget() else movementTarget?.let { id -> (if (movementSource=="role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === id } }
     internal var authoredConfig = PetConfigData()
     internal var onAuthoredSetting: ((String,String,Any?,Set<String>) -> Unit)? = null
     private fun changeAuthoredSize(operation: String, action: org.json.JSONObject, context: FunctionContext) {
@@ -320,9 +339,13 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.foodCount") { foodQueryObjects.size }
             registry.action("menu.open") { _,_ -> onAuthoredCommand?.invoke("menu.open") }
             registry.action("role.freeze") { _,_ -> onAuthoredCommand?.invoke("role.freeze") }
-            registry.action("role.returnHome") { _,_ -> onAuthoredCommand?.invoke("role.returnHome") }
+            registry.action("role.returnHome") { _,c -> if(c.event!="role.reset") onAuthoredCommand?.invoke("role.returnHome") }
             registry.action("food.create") { _,_ -> onAuthoredCommand?.invoke("food.create") }
-            registry.action("movement.stop") { _,_ -> stopTargetMovement(); clearConfiguredForage(); physics.vx=0f; physics.vy=0f }
+            registry.action("movement.position") { a,c ->
+                val x=c.number(a.opt("xRatio")) ?: return@action; val y=c.number(a.opt("yRatio")) ?: return@action
+                startPositionMovement(x,y,c.number(a.opt("speed")) ?: 1.0)
+            }
+            registry.action("movement.stop") { _,_ -> stopTargetMovement(); clearConfiguredForage(); if(canTriggerInteraction()) { physics.vx=0f; physics.vy=0f } }
             RoleSettingCapabilities.bindReads(registry) { authoredConfig }
             registry.action("config.set") { a,c ->
                 val chain = (c.payload["_settingChain"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
@@ -1270,6 +1293,7 @@ class PetView @JvmOverloads constructor(
             val wall = landingWall(0f)
             if (wall >= 0) setClimb(wall)
         }
+        if (usesFunctionEngine) automation.poll()
         // Flight is physics state; Mode duration, frames and nextMode remain independent.
         imageManager.isFlying = flying
         if (usesFunctionEngine && !configuredInitialized) {
@@ -1286,7 +1310,6 @@ class PetView @JvmOverloads constructor(
             clearConfiguredForage()
             dispatchFunctionEvent("animation.selection")
         }
-        if (usesFunctionEngine) automation.poll()
         dispatchFunctionEvent("state.scan")
         // Treat the previous animation chain as finished and ask the existing
         // function chooser again. Physical states retain their own priority.
@@ -2654,8 +2677,8 @@ class PetView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 // 守卫：透明起点（未命中）的手势，UP/CANCEL 不执行任何拖拽结束逻辑
                 if (!hitDownConsumed) return true
-                if (usesFunctionEngine) endAuthoredPress(event.action == MotionEvent.ACTION_CANCEL)
                 pressing = false
+                if (usesFunctionEngine) endAuthoredPress(event.action == MotionEvent.ACTION_CANCEL)
                 physics.isDragging = false
                 if (dragging) {
                     onDragStateChanged?.invoke(false)

@@ -20,6 +20,8 @@ class CakePetAccessibilityService : AccessibilityService() {
         const val MODE_SPLIT = 2
         var active: CakePetAccessibilityService? = null
             private set
+        var latestWindowPackage: String? = null
+            private set
     }
 
     private var stage: AccessibilityHitTestView? = null
@@ -164,6 +166,7 @@ class CakePetAccessibilityService : AccessibilityService() {
         hideHitTest()
         if (active === this) {
             active = null
+            latestWindowPackage=null
             PetService.instance?.onAccessibilityUnavailable()
         }
         super.onDestroy()
@@ -172,7 +175,7 @@ class CakePetAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
-            if (!pkg.isNullOrEmpty()) PetService.instance?.onForegroundAppChanged(pkg)
+            if (!pkg.isNullOrEmpty()) { latestWindowPackage=pkg; PetService.instance?.onForegroundAppChanged(pkg) }
         }
     }
 

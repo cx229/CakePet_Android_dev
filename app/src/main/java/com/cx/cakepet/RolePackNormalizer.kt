@@ -90,6 +90,21 @@ internal object RolePackNormalizer {
      * Repair known structural types, but keep unknown keys untouched.
      * A backup is required whenever an incoming value has to be replaced.
      */
+    fun migrateGestureFunctions(root:JSONObject):Boolean {
+        if(!FunctionAvailability.isConfigured(root) || root.optInt("gestureSchema")>=1) return false
+        val functions=root.optJSONObject("functions") ?: return false
+        if(functions.keys().asSequence().none { id -> EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions")).any { it.optString("type")=="menu.open" } }) {
+            fun add(base:String,name:String,event:String,op:String,action:JSONObject) {
+                var id=base; var n=1; while(functions.has(id)) { id=base+"_"+n; n++ }
+                val condition=JSONObject().put("signal",JSONObject().put("event",event).put("filters",JSONArray().put(RoleAutomation.compare("event.seconds",op,0.5))))
+                functions.put(id,JSONObject().put("name",name).put("scope","role").put("groups",JSONArray().put("其他")).put("conditions",condition).put("actions",JSONArray().put(action)))
+            }
+            add("f_menu_open","打开菜单","input.holdReleased",">=",JSONObject().put("type","menu.open"))
+            add("f_menu_vibrate","长按振动","input.holdReached","==",JSONObject().put("type","vibration.play").put("duration",30))
+        }
+        root.put("gestureSchema",1)
+        return true
+    }
     fun normalize(root: JSONObject): List<Issue> {
         val issues = mutableListOf<Issue>()
         for ((field, default) in listOf(
@@ -139,6 +154,7 @@ internal object RolePackNormalizer {
         }
         normalizePlaybackFields(root)
         if (FunctionAvailability.isConfigured(root)) {
+            if(migrateGestureFunctions(root)) issues += Issue("已补全","gestureSchema","原长按菜单已迁移为可编辑功能")
             for (field in listOf("variables", "rules")) {
                 val old = root.opt(field)
                 if (old !is JSONObject) {

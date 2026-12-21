@@ -30,13 +30,14 @@ internal class RoleAutomation(private val emit: (String, Map<String,Any?>) -> Un
     private val timers = linkedMapOf<String,Timer>()
     private var lastMinute: String? = null
     private var lastDate: String? = null
+    private val emittedMinutes=linkedSetOf<String>()
     private var lastPoll = 0L
     private var environment: Map<String,Any?>? = null
     private var appSince = SystemClock.elapsedRealtime()
     var minute = 0; private set
     var weekday = 1; private set
     var date = ""; private set
-    fun reset() { timers.clear(); lastMinute=null; lastDate=null; environment=null; lastPoll=0; appSince=SystemClock.elapsedRealtime() }
+    fun reset() { timers.clear(); lastMinute=null; lastDate=null; emittedMinutes.clear(); lastPoll=0; appSince=SystemClock.elapsedRealtime() }
     fun bind(registry: EngineRegistry) {
         registry.variable("self.timeMinute") { minute }
         registry.variable("self.weekday") { weekday }
@@ -79,7 +80,8 @@ internal class RoleAutomation(private val emit: (String, Map<String,Any?>) -> Un
             val oldDate=lastDate; val oldMinute=lastMinute
             lastDate=date; lastMinute=key
             if(oldDate!=null && oldDate!=date) emit("time.dateChanged",emptyMap())
-            if(oldMinute!=null && oldMinute!=key) emit("time.minute",mapOf("minute" to minute,"weekday" to weekday))
+            if(oldMinute!=null && oldMinute!=key && emittedMinutes.add(key)) emit("time.minute",mapOf("minute" to minute,"weekday" to weekday))
+            if(emittedMinutes.size>3000) emittedMinutes.remove(emittedMinutes.first())
         }
         val expired=timers.filterValues { it.state=="running" && it.deadline<=now }.keys.toList()
         expired.forEach { name ->

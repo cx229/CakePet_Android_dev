@@ -62,6 +62,18 @@ object RolePackEditing {
     }
 
     fun newId() = "custom_" + UUID.randomUUID().toString().replace("-", "").take(16)
+    fun migrateGestureManifest(ctx:Context,role:RoleDescriptor) {
+        if(role.source!=RoleSource.FILES) return
+        val file=File(dir(ctx,role.rootPath),"modes.jsonc")
+        runCatching {
+            val old=file.readText(); val root=parseJsonc(old)
+            if(!RolePackNormalizer.migrateGestureFunctions(root)) return@runCatching
+            val atomic=android.util.AtomicFile(file); val stream=atomic.startWrite()
+            try { stream.write(CompactJsoncWriter.write(root,old).toByteArray(Charsets.UTF_8)); atomic.finishWrite(stream) }
+            catch(e:Exception) { atomic.failWrite(stream); throw e }
+            markChanged(role.id)
+        }.onFailure { android.util.Log.w("RolePackEditing","Unable to migrate gestures for "+role.id,it) }
+    }
     fun dir(ctx: Context, id: String): File {
         val live = File(ctx.filesDir, "roles/$id")
         val backup = File(live.parentFile, "$id.bak")
