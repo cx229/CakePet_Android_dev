@@ -89,6 +89,7 @@ internal class FunctionEngine(
         root.optJSONObject("rules")?.let { rs ->
             for (id in rs.keys().asSequence().sorted()) {
                 val rule = rs.optJSONObject(id) ?: continue
+                if (rule.optString("scope").isNotBlank() && rule.optString("scope") != scope) continue
                 val condition = rule.optJSONObject("conditions") ?: continue
                 if (ConditionEvaluator.valid(condition, registry)) rules += rule
             }

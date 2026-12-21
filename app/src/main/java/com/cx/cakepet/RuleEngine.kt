@@ -29,10 +29,119 @@ internal object RuleEngine {
     private fun atoms(node: JSONObject): Set<String> =
         if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")).flatMap { atoms(it) }.toSet()
         else setOf(fact(node))
-    /** A configured scene is a set of asserted facts, not a running pet.
-     * Unknown facts remain unknown; no probabilities or object queries are executed.
+    // Bounded authoring analysis. Unknown expressions are never treated as false.
+    fun branches(node: JSONObject, limit: Int = 64): List<List<JSONObject>>? {
+        node.optJSONArray("any")?.let { array ->
+            val result = mutableListOf<List<JSONObject>>()
+            for (child in EngineRegistry.objects(array)) {
+                result.addAll(branches(child, limit) ?: return null)
+                if (result.size > limit) return null
+            }
+            return result
+        }
+        node.optJSONArray("all")?.let { array ->
+            var result = listOf(emptyList<JSONObject>())
+            for (child in EngineRegistry.objects(array)) {
+                val next = branches(child, limit) ?: return null
+                if (result.size.toLong() * next.size > limit) return null
+                result = result.flatMap { a -> next.map { b -> a + b } }
+            }
+            return result
+        }
+        return listOf(listOf(node))
+    }
+
+    private data class Comparison(val key: String, val op: String, val value: Any)
+    private fun comparison(node: JSONObject): Comparison? {
+        val negated = node.optJSONObject("not")
+        val arr = (negated ?: node).optJSONArray("compare") ?: return null
+        val lhs = arr.opt(0) as? String ?: return null
+        if (!lhs.startsWith("[") || !lhs.endsWith("]")) return null
+        val rhs = arr.opt(2) ?: return null
+        if (rhs !is Number && rhs !is Boolean && rhs !is String) return null
+        if (rhs is String && rhs.startsWith("[")) return null
+        val raw = arr.optString(1)
+        val op = if (negated == null) raw else when (raw) {
+            "==" -> "!="; "!=" -> "=="; ">" -> "<="; ">=" -> "<"; "<" -> ">="; "<=" -> ">"; else -> return null
+        }
+        if (op !in setOf("==", "!=", ">", ">=", "<", "<=")) return null
+        return if (rhs is Boolean && op == "!=") Comparison(lhs, "==", !rhs) else Comparison(lhs, op, rhs)
+    }
+    private fun opposite(a: JSONObject, b: JSONObject): Boolean =
+        a.optJSONObject("not")?.let { fact(it) == fact(b) } == true ||
+            b.optJSONObject("not")?.let { fact(it) == fact(a) } == true
+
+    private fun accepts(op: String, x: Double, y: Double): Boolean = when (op) {
+        "==" -> x == y; "!=" -> x != y; ">" -> x > y; ">=" -> x >= y; "<" -> x < y; "<=" -> x <= y; else -> false
+    }
+    // Checking representatives of intervals separated by the numeric boundaries is exact for simple comparisons.
+    private fun numericPossible(a: Comparison, b: Comparison, invertB: Boolean): Boolean? {
+        val x = (a.value as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+        val y = (b.value as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+        val lo = minOf(x,y); val hi = maxOf(x,y)
+        val values = listOf(Math.nextDown(lo), lo, lo / 2.0 + hi / 2.0, hi, Math.nextUp(hi)).filter { it.isFinite() }
+        return values.any { v -> accepts(a.op,v,x) && (accepts(b.op,v,y) != invertB) }
+    }
+    private fun implies(a: JSONObject, b: JSONObject): Boolean {
+        if (fact(a) == fact(b)) return true
+        val x = comparison(a) ?: return false
+        val y = comparison(b) ?: return false
+        if (x.key != y.key) return false
+        numericPossible(x,y,true)?.let { return !it }
+        if (x.value is Number || y.value is Number || x.value::class != y.value::class) return false
+        if (x.op == "==" && y.op == "!=") return x.value != y.value
+        return x.op == y.op && x.value == y.value
+    }
+    private fun conflicts(a: JSONObject, b: JSONObject): Boolean {
+        if (opposite(a,b)) return true
+        val ae = a.optString("event"); val be = b.optString("event")
+        if (ae.isNotBlank() && be.isNotBlank()) return ae != be
+        val x = comparison(a) ?: return false
+        val y = comparison(b) ?: return false
+        if (x.key != y.key) return false
+        numericPossible(x,y,false)?.let { return !it }
+        if (x.value is Number || y.value is Number || x.value::class != y.value::class) return false
+        return when {
+            x.op == "==" && y.op == "==" -> x.value != y.value
+            x.op == "==" && y.op == "!=" -> x.value == y.value
+            x.op == "!=" && y.op == "==" -> x.value == y.value
+            else -> false
+        }
+    }
+    fun consistent(facts: List<JSONObject>): Boolean = facts.indices.none { i ->
+        (i+1 until facts.size).any { j -> conflicts(facts[i],facts[j]) }
+    }
+    /** Null = known incompatible; empty list = already satisfied; otherwise alternative additions.
+     * Unsupported logical expansions are retained as an unknown whole condition, not guessed.
      */
+    fun additions(condition: JSONObject, scene: JSONObject, forDispatch: Boolean = false): List<List<JSONObject>> {
+        val scenarios = branches(scene) ?: return listOf(listOf(condition))
+        val alternatives = branches(condition) ?: return listOf(listOf(condition))
+        val results = mutableListOf<List<JSONObject>>()
+        for (facts in scenarios.filter(::consistent)) {
+            val events = facts.map { it.optString("event") }.filter { it.isNotBlank() }
+            val instant = events.any { (EngineRegistry.Catalog.eventDefinitions[it]?.dispatchPolicy ?: "event") == "event" }
+            for (candidate in alternatives) {
+                // State-only functions do not participate in ordinary instantaneous event dispatch.
+                if (forDispatch && instant && candidate.none { it.has("event") }) continue
+                if (!consistent(facts + candidate)) continue
+                val missing = candidate.filterNot { target -> facts.any { implies(it,target) } }
+                if (missing.isEmpty()) return listOf(emptyList())
+                if (results.none { old -> old.map(::fact).toSet() == missing.map(::fact).toSet() }) results.add(missing)
+                if (results.size >= 64) return results
+            }
+        }
+        return results
+    }
     fun sceneMatches(condition: JSONObject, scene: JSONObject): Boolean {
+        val scenarios = branches(scene)
+        val alternatives = branches(condition)
+        if (scenarios != null && alternatives != null) {
+            val valid = scenarios.filter(::consistent)
+            return valid.isNotEmpty() && valid.all { facts ->
+                alternatives.any { needed -> needed.all { target -> facts.any { implies(it,target) } } }
+            }
+        }
         val facts = atoms(scene)
         fun match(node: JSONObject): Boolean = when {
             fact(node) in facts -> true
@@ -42,12 +151,14 @@ internal object RuleEngine {
         }
         return match(condition)
     }
-    fun sameScene(a: JSONObject, b: JSONObject): Boolean = atoms(a) == atoms(b)
+    fun sameScene(a: JSONObject, b: JSONObject): Boolean =
+        atoms(a) == atoms(b) || (sceneMatches(a,b) && sceneMatches(b,a))
     fun effective(matched: List<JSONObject>): List<JSONObject> {
         return matched.filterIndexed { i, _ ->
             matched.indices.none { j -> j != i &&
                 sceneMatches(matched[i].getJSONObject("conditions"), matched[j].getJSONObject("conditions")) &&
-                !sceneMatches(matched[j].getJSONObject("conditions"), matched[i].getJSONObject("conditions")) }
+                (!sceneMatches(matched[j].getJSONObject("conditions"), matched[i].getJSONObject("conditions")) ||
+                    (matched[i].optString("scope").isBlank() && matched[j].optString("scope").isNotBlank())) }
         }
     }
     fun select(eligible: List<String>, rules: List<JSONObject>, random: Random): List<String> {
@@ -61,17 +172,22 @@ internal object RuleEngine {
                     is JSONObject -> it.optString("id").takeIf(String::isNotBlank)
                     else -> null
                 } }
-                val candidates = ids.filter { it in selected }
+                val candidates = ids.filter { it in selected }.distinct()
                 if (candidates.isEmpty()) continue
                 val winner = when (group.optString("type")) {
                     "priority" -> candidates.first()
-                    "random" -> {
-                        val weights = candidates.map { id ->
-                            entries.filterIsInstance<JSONObject>().firstOrNull { it.optString("id") == id }
-                                ?.optDouble("weight", 1.0)?.takeIf { it.isFinite() && it > 0 } ?: 1.0
-                        }
-                        var draw = random.nextDouble() * weights.sum()
-                        candidates[weights.indexOfFirst { w -> draw -= w; draw < 0 }.let { if (it < 0) weights.lastIndex else it }]
+                    "random", "ranked" -> {
+                        fun entry(id: String) = entries.filterIsInstance<JSONObject>().firstOrNull { it.optString("id") == id }
+                        fun rank(id: String) = entry(id)?.optInt("priority", 1)?.coerceAtLeast(1) ?: 1
+                        val pool = if (group.optString("type") == "ranked") {
+                            val best = candidates.minOf(::rank)
+                            candidates.filter { rank(it) == best }
+                        } else candidates
+                        val weights = pool.map { id -> entry(id)?.optDouble("weight", 1.0)?.takeIf { it.isFinite() && it > 0 } ?: 1.0 }
+                        val max = weights.maxOrNull() ?: 1.0
+                        val normalized = weights.map { it / max }
+                        var draw = random.nextDouble() * normalized.sum()
+                        pool[normalized.indexOfFirst { w -> draw -= w; draw < 0 }.let { if (it < 0) normalized.lastIndex else it }]
                     }
                     else -> continue
                 }
