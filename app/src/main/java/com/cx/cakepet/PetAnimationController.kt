@@ -58,6 +58,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun curDx(): Int = if (frozenDisplay) 0 else clip?.currentDx ?: 0
     fun curDy(): Int = if (frozenDisplay) 0 else clip?.currentDy ?: 0
     fun getMode(): String = clip?.currentModeId ?: ""
+    internal fun needsConfiguredSelection(): Boolean = clip == null || frozenDisplay
     fun isPlayingForced(): Boolean = forced
     fun executingSnapFunction(): Boolean = currentFunctionPath.firstOrNull() == "snap"
     fun executingFunction(path: List<String>): Boolean = currentFunctionPath == path

@@ -5287,11 +5287,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 styleExtra(continuationCard, !hasContinuation)
                 if (hasProbability) v2AddSection(configuredExtras, probabilityCard)
                 if (hasContinuation) v2AddSection(configuredExtras, continuationCard)
+                otherCard.visibility = if (hasProbability && (!supportsContinuation || hasContinuation)) View.GONE else View.VISIBLE
                 otherCard.addView(v2Header("其他配置", if (otherOpen) "收起" else "展开") { otherOpen = !otherOpen; drawOther() })
                 if (otherOpen) {
                     if (!hasProbability) { v2ShortDivider(otherCard); otherCard.addView(probabilityCard) }
                     if (supportsContinuation && !hasContinuation) { v2ShortDivider(otherCard); otherCard.addView(continuationCard) }
-                    if (hasProbability && (!supportsContinuation || hasContinuation)) otherCard.addView(v2Note("其他配置已在上方显示"))
                 }
             }
             redrawOther = { drawOther() }
@@ -5316,7 +5316,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
                     .put("groups", v2Array(groups))
                 if (key == null || currentScope != originalScope) {
-                    val issues = EngineRegistry.Catalog.inspectFunction(fn, root.optJSONObject("variables"))
+                    val issues = EngineRegistry.Catalog.inspectFunction(fn, root.optJSONObject("variables")).filterNot { it == "未配置行为" }
                     require(issues.isEmpty()) { issues.joinToString("；") }
                 }
                 val pendingRules = pendingRules()
@@ -5446,16 +5446,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
             add(group, it.name, JSONObject().put("event", it.id))
         }
         if (queryAlias != null) (if (queryAlias.startsWith("role")) catalog.roleProperties else catalog.foodProperties).forEach {
-            add("对象与事件属性", v2FoodPropertyLabel(it.id), compare("$queryAlias.${it.id}", it.type))
+            add("目标与事件属性", v2FoodPropertyLabel(it.id), compare("$queryAlias.${it.id}", it.type))
         }
         catalog.variableDefinitions.values.filter { scope == "all" || scope in it.scopes }.forEach {
-            val group = catalog.variableGroup(it)
+            val group = catalog.variableGroup(it, scope)
             add(group, it.name, compare(it.id, it.type))
         }
         v2Entries(field = "variables").forEach { (id, v) ->
             add("自定义变量", v.optString("name", id), compare("self.vars.$id", v.optString("type")))
             if (v.optString("type") == "object") catalog.objectProperties.forEach { p ->
-                add("对象与事件属性", v.optString("name", id) + "的" + v2FoodPropertyLabel(p.id), compare("self.vars.$id.${p.id}", p.type))
+                add("目标与事件属性", v.optString("name", id) + "的" + v2FoodPropertyLabel(p.id), compare("self.vars.$id.${p.id}", p.type))
             }
         }
         add("自定义变量", "＋ 新建变量", JSONObject().put("newUserVariable", true))
@@ -5463,11 +5463,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
             v2QueryOutputs(context).forEach { alias ->
                 val role = alias.startsWith("role")
                 (if (role) catalog.roleProperties else catalog.foodProperties).forEach { p ->
-                    add("对象与事件属性", (if (role) "查询角色的" else "查询食物的") + v2FoodPropertyLabel(p.id), compare("$alias.${p.id}", p.type))
+                    add("目标与事件属性", (if (role) "查询角色的" else "查询食物的") + v2FoodPropertyLabel(p.id), compare("$alias.${p.id}", p.type))
                 }
             }
             events.filter { it.id in selectedEvents }.flatMap { it.parameters }.distinctBy { it.id }.forEach {
-                add("对象与事件属性", catalog.parameterLabel(it.id), compare("event.${it.id}", it.type))
+                add("目标与事件属性", catalog.parameterLabel(it.id), compare("event.${it.id}", it.type))
             }
             val currentFields = events.filter { it.id in selectedEvents }.flatMap { it.parameters }.map { it.id }.toSet()
             events.filter { it.id !in selectedEvents }.flatMap { it.parameters }.distinctBy { it.id }.filter { it.id !in currentFields }.forEach {
@@ -5483,7 +5483,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         add("逻辑组合", "同时满足", JSONObject().put("all", JSONArray()))
         add("逻辑组合", "任一满足", JSONObject().put("any", JSONArray()))
         add("逻辑组合", "不满足", JSONObject().put("not", JSONObject()))
-        val groups = v2OrderedGroups(choices, catalog.conditionGroupOrder)
+        val groups = v2OrderedGroups(choices, catalog.conditionGroupOrder(scope))
         v2GroupedPicker("添加条件", groups) { node, finish ->
             val accept: (JSONObject) -> Unit = { done(it); finish() }
             if (node.optBoolean("newUserVariable")) v2CreateVariable { id ->
@@ -5498,11 +5498,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
-            val group = catalog.actionGroup(c)
+            val group = catalog.actionGroup(c, scope)
             groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
         }
-        if (scope == "role") groups.getOrPut("对象属性") { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify"), "修改朝向" to JSONObject().put("type", "facing.modify")))
-        val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder)
+        if (scope == "role") groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify"), "修改朝向" to JSONObject().put("type", "facing.modify")))
+        val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
         v2GroupedPicker("添加行为", ordered, setOf("表现")) { node, finish ->
             v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
         }

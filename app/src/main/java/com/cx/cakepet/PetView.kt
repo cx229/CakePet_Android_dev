@@ -118,7 +118,7 @@ class PetView @JvmOverloads constructor(
         }
         visit(root)
         proximityRanges = ranges
-        proximityInside.clear()
+        proximityInside.values.forEach { it.retainAll(ranges) }
     }
 
     internal fun dispatchRoleProximity() {
@@ -1158,6 +1158,7 @@ class PetView @JvmOverloads constructor(
         if (usesFunctionEngine && !configuredInitialized) {
             configuredInitialized = true
             dispatchFunctionEvent("role.initialized")
+            if (imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
         }
         updateAnimByState()
         if (usesFunctionEngine) {
@@ -1402,7 +1403,7 @@ class PetView @JvmOverloads constructor(
             if (root != null && engine != null) {
                 engine.reload(root)
                 configureProximity(root)
-                dispatchFunctionEvent("animation.selection")
+                if (imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
                 val (gw, gh) = imageManager.globalMaxSize()
@@ -1423,6 +1424,7 @@ class PetView @JvmOverloads constructor(
         installFunctionEngine()
         configuredInitialized = usesFunctionEngine
         dispatchFunctionEvent("role.initialized")
+        if (usesFunctionEngine && imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
         val (thinking, texts) = imageManager.currentThinkingConfig()
         onThinkingModeEntered?.invoke(thinking, texts)
         val (gw, gh) = imageManager.globalMaxSize()

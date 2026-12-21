@@ -27,8 +27,10 @@ internal class EngineRegistry {
             "反弹振动" to setOf("physics.bounce", "vibration.bounce", "self.config.bounceVibrate")
         )
 
-        val conditionGroupOrder = listOf("逻辑组合", "自定义变量", "用户交互", "角色状态", "移动与物理", "角色交互", "食物交互", "对象属性", "对象设置", "其他引擎事件", "对象与事件属性", "其他事件参数")
-        val actionGroupOrder = listOf("表现", "自定义变量", "对象属性", "目标移动", "移动与物理", "食物交互", "反馈", "其他行为")
+        fun ownPropertyGroup(scope: String) = when (scope) { "role" -> "角色属性"; "food" -> "食物属性"; "preview" -> "预览属性"; else -> "自身属性" }
+        fun ownSettingGroup(scope: String) = when (scope) { "role" -> "角色设置"; "food" -> "食物设置"; "preview" -> "预览设置"; else -> "自身设置" }
+        fun conditionGroupOrder(scope: String) = listOf("逻辑组合", "自定义变量", "用户交互", "角色状态", "移动与物理", "角色交互", "食物交互", ownPropertyGroup(scope), ownSettingGroup(scope), "目标与事件属性", "其他引擎事件", "其他事件参数")
+        fun actionGroupOrder(scope: String) = listOf("表现", "自定义变量", ownPropertyGroup(scope), "目标移动", "移动与物理", "食物交互", "反馈", "其他行为")
         fun eventGroup(d: Capability): String = when (d.category) {
             "input", "menu" -> "用户交互"
             "physics" -> "移动与物理"
@@ -36,20 +38,20 @@ internal class EngineRegistry {
             "food", "object" -> "食物交互"
             else -> "其他引擎事件"
         }
-        fun variableGroup(d: Capability): String = when {
-            d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> "对象设置"
+        fun variableGroup(d: Capability, scope: String): String = when {
+            d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> ownSettingGroup(scope)
             d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable") -> "食物交互"
             d.type == "boolean" && d.scopes == listOf("role") -> "角色状态"
-            else -> "对象属性"
+            else -> ownPropertyGroup(scope)
         }
-        fun actionGroup(d: Capability): String = when (d.id) {
+        fun actionGroup(d: Capability, scope: String): String = when (d.id) {
             "animation.set", "thinking.set", "animation.reselect" -> "表现"
             "movement.approach", "movement.retreat", "movement.targetStop", "physics.leapTo" -> "目标移动"
             "movement.forage", "movement.forageStop", "facing.food" -> "食物交互"
             else -> when (d.category) {
                 "physics", "movement", "velocity" -> "移动与物理"
                 "food" -> "食物交互"
-                "size", "facing", "property" -> "对象属性"
+                "size", "facing", "property" -> ownPropertyGroup(scope)
                 "vibration" -> "反馈"
                 "variable" -> "自定义变量"
                 else -> "其他行为"
