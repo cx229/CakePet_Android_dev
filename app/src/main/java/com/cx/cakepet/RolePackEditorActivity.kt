@@ -4682,8 +4682,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             return if (property.isEmpty()) name else "${name}的${v2FoodPropertyLabel(property)}"
         }
         if (id == "food") return "查询到的食物"
+        if (id == "role") return "查询到的角色"
         val property = id.substringAfter('.', "")
-        if (catalog.foodProperties.any { it.id == property }) return "食物的" + v2FoodPropertyLabel(property)
+        if (catalog.objectProperties.any { it.id == property }) return (if (id.startsWith("role")) "角色的" else "食物的") + v2FoodPropertyLabel(property)
         return "未找到的变量"
     }
 
@@ -4735,6 +4736,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2PreviewSourceLabel(value: String): String = v2PreviewSources[value] ?: value
 
     private fun v2ConditionLabel(node: JSONObject): String {
+        node.optJSONObject("proximity")?.let { return (if (it.optString("mode") == "leave") "角色离开" else "遇到角色") + " · " + it.optDouble("distance", 1.0) + " 倍角色宽度" }
         val event = node.optString("event")
         if (event.isNotBlank()) return EngineRegistry.Catalog.eventDefinitions[event]?.name ?: event
         node.optJSONArray("compare")?.let { a ->
@@ -4751,7 +4753,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         node.optJSONObject("query")?.let {
             val selector = if (it.optString("select") == "nearest") "最近" else "沿墙最近"
             val filter = it.optJSONObject("where")?.let(::v2ConditionLabel).orEmpty()
-            return "寻找食物 · $selector" + if (filter.isBlank()) "" else "（$filter）"
+            return (if (it.optString("source") == "role") "附近角色" else "寻找食物") + " · $selector" + if (filter.isBlank()) "" else "（$filter）"
         }
         node.optJSONObject("not")?.let { return "非（${v2ConditionLabel(it)}）" }
         for (key in listOf("all", "any")) node.optJSONArray(key)?.let {
@@ -5283,6 +5285,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2EventIds(node: JSONObject?): Set<String> {
+        node?.optJSONObject("proximity")?.let { return setOf(if (it.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered") }
         if (node == null) return emptySet()
         return buildSet {
             node.optString("event").takeIf { it.isNotBlank() }?.let { add(it) }
@@ -5361,7 +5364,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             when (type) { "boolean" -> true; "number" -> 0; "object" -> JSONObject.NULL; else -> "" }))
         val events = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }
         val selectedEvents = v2EventIds(context)
-        if (queryAlias == null) events.forEach {
+        if (queryAlias == null) events.filter { it.category != "roleInteraction" }.forEach {
             val group = when (it.category) {
                 "input", "menu" -> "交互事件"
                 "physics" -> "移动与物理事件"
@@ -5370,8 +5373,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             add(group, it.name, JSONObject().put("event", it.id))
         }
-        if (queryAlias != null) catalog.foodProperties.forEach {
-            add("食物属性", v2FoodPropertyLabel(it.id), compare("$queryAlias.${it.id}", it.type))
+        if (queryAlias != null) (if (queryAlias.startsWith("role")) catalog.roleProperties else catalog.foodProperties).forEach {
+            add("对象属性", v2FoodPropertyLabel(it.id), compare("$queryAlias.${it.id}", it.type))
         }
         catalog.variableDefinitions.values.filter { scope == "all" || scope in it.scopes }.forEach {
             val group = when {
@@ -5383,7 +5386,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         v2Entries(field = "variables").forEach { (id, v) ->
             add("自定义变量", v.optString("name", id), compare("self.vars.$id", v.optString("type")))
-            if (v.optString("type") == "object") catalog.foodProperties.forEach { p ->
+            if (v.optString("type") == "object") catalog.objectProperties.forEach { p ->
                 add("对象属性", v.optString("name", id) + "的" + v2FoodPropertyLabel(p.id), compare("self.vars.$id.${p.id}", p.type))
             }
         }
@@ -5396,12 +5399,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             events.filter { it.id !in selectedEvents }.flatMap { it.parameters }.distinctBy { it.id }.filter { it.id !in currentFields }.forEach {
                 add("其他事件参数", catalog.parameterLabel(it.id), compare("event.${it.id}", it.type))
             }
-            if (scope == "role" || scope == "all") add("对象与查询", "寻找食物", JSONObject().put("query", JSONObject()))
+            if (scope == "role" || scope == "all") {
+                add("角色交互", "遇到角色", JSONObject().put("proximity", JSONObject().put("mode", "enter").put("distance", 1.0)))
+                add("角色交互", "角色离开", JSONObject().put("proximity", JSONObject().put("mode", "leave").put("distance", 1.0)))
+                add("角色交互", "附近存在角色", JSONObject().put("query", JSONObject().put("source", "role")))
+                add("对象与查询", "寻找食物", JSONObject().put("query", JSONObject()))
+            }
         }
         add("逻辑组合", "同时满足", JSONObject().put("all", JSONArray()))
         add("逻辑组合", "任一满足", JSONObject().put("any", JSONArray()))
         add("逻辑组合", "不满足", JSONObject().put("not", JSONObject()))
-        val groups = v2OrderedGroups(choices, listOf("逻辑组合", "自定义变量", "交互事件", "角色状态", "角色设置", "角色属性", "移动与物理事件", "食物事件", "对象与查询", "食物属性", "对象属性", "其他引擎事件", "当前事件参数", "其他事件参数"))
+        val groups = v2OrderedGroups(choices, listOf("逻辑组合", "自定义变量", "交互事件", "角色交互", "角色状态", "角色设置", "角色属性", "移动与物理事件", "食物事件", "对象与查询", "食物属性", "对象属性", "其他引擎事件", "当前事件参数", "其他事件参数"))
         v2GroupedPicker("添加条件", groups) { node, finish ->
             val accept: (JSONObject) -> Unit = { done(it); finish() }
             if (node.optBoolean("newUserVariable")) v2CreateVariable { id ->
@@ -5439,6 +5447,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
         val node = JSONObject(original.toString())
+        node.optJSONObject("proximity")?.let { p ->
+            editor(if (p.optString("mode") == "leave") "角色离开" else "遇到角色", compact = true) { form ->
+                val range = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(p.optDouble("distance", 1.0).toString()) }
+                form.addView(v2Text("距离（自身角色宽度的倍数）", 13f)); form.addView(range)
+                ({ val d = range.text.toString().toDoubleOrNull() ?: error("请输入距离"); require(d.isFinite() && d >= 0) { "距离不能为负数" }; done(JSONObject().put("proximity", p.put("distance", d))) })
+            }
+            return
+        }
         editor("编辑条件", compact = true) { form ->
             val typeNames=linkedMapOf("all" to "同时满足","any" to "任一满足","not" to "不满足","event" to "事件","compare" to "变量比较","query" to "寻找食物")
             if(scope!="role" && scope!="all" && !node.has("query")) typeNames.remove("query")
@@ -5489,12 +5505,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val catalog = EngineRegistry.Catalog
                         val defs = catalog.variableDefinitions.values.filter { scope == "all" || scope in it.scopes }
                         val custom = v2Entries(field = "variables")
-                        val properties = if (queryAlias == null) emptyList() else catalog.foodProperties
+                        val properties = if (queryAlias == null) emptyList() else if (queryAlias.startsWith("role")) catalog.roleProperties else catalog.foodProperties
                         val fields = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }.flatMap { it.parameters }.distinctBy { it.id }
                         val typesById = linkedMapOf<String, String>()
                         custom.forEach { (id, variable) ->
                             typesById["self.vars.$id"] = variable.optString("type")
-                            if (variable.optString("type") == "object") catalog.foodProperties.forEach { typesById["self.vars.$id.${it.id}"] = it.type }
+                            if (variable.optString("type") == "object") catalog.objectProperties.forEach { typesById["self.vars.$id.${it.id}"] = it.type }
                         }
                         defs.forEach { typesById[it.id] = it.type }
                         fields.forEach { typesById["event.${it.id}"] = it.type }
@@ -5554,7 +5570,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     else -> {
                         val q = node.optJSONObject("query")?.let { JSONObject(it.toString()) } ?: JSONObject()
-                        val selector = v2Select(content,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select"))
+                        val isRole = q.optString("source") == "role"
+                        val alias = q.optString("as", if (isRole) "roleCandidate" else "candidate")
+                        val selector = if (isRole) ({ "nearest" }) else v2Select(content,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select"))
                         var saved = q.optString("saveAs")
                         val saveCard = v2Section()
                         fun drawSaved() {
@@ -5564,11 +5582,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             })
                         }
                         drawSaved(); v2AddSection(content, saveCard)
-                        var where = q.optJSONObject("where") ?: JSONObject().put("compare",JSONArray().put("[candidate.held]").put("==").put(true))
+                        var where = q.optJSONObject("where") ?: JSONObject().put("compare", if (isRole) JSONArray().put("[$alias.distance]").put("<=").put(1.0) else JSONArray().put("[$alias.held]").put("==").put(true))
                         val filter = v2Text(v2ConditionLabel(where),12f)
                         content.addView(filter)
-                        content.addView(button("编辑筛选条件") { v2EditCondition(where,scope,q.optString("as","candidate")) { where=it; filter.text=v2ConditionLabel(it) } })
-                        collect = { JSONObject().put("query",q.put("source","food").put("as",q.optString("as","candidate")).put("output",q.optString("output","food")).put("where",where).put("select",selector()).apply {
+                        content.addView(button("编辑筛选条件") { v2EditCondition(where,scope,alias) { where=it; filter.text=v2ConditionLabel(it) } })
+                        collect = { JSONObject().put("query",q.put("source",if (isRole) "role" else "food").put("as",alias).put("output",q.optString("output",if (isRole) "role" else "food")).put("where",where).put("select",selector()).apply {
                             if(saved.isBlank()) remove("saveAs") else put("saveAs",saved)
                         }) }
                     }
@@ -5603,11 +5621,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val name = v.optString("name", id)
             val type = v.optString("type")
             val base = if (compatible(type)) listOf("self.vars.$id" to name) else emptyList()
-            base + if (type == "object") catalog.foodProperties.filter { compatible(it.type) }.map { "self.vars.$id.${it.id}" to "${name}的${v2FoodPropertyLabel(it.id)}" } else emptyList()
+            base + if (type == "object") catalog.objectProperties.filter { compatible(it.type) }.map { "self.vars.$id.${it.id}" to "${name}的${v2FoodPropertyLabel(it.id)}" } else emptyList()
         }
         val locals = local.flatMap { id ->
-            (if (compatible("object")) listOf(id to "查询到的食物") else emptyList()) +
-                catalog.foodProperties.filter { compatible(it.type) }.map { "$id.${it.id}" to "查询食物的${v2FoodPropertyLabel(it.id)}" }
+            val role = id.startsWith("role")
+            val label = if (role) "角色" else "食物"
+            (if (compatible("object")) listOf(id to "查询到的$label") else emptyList()) +
+                (if (role) catalog.roleProperties else catalog.foodProperties).filter { compatible(it.type) }.map { "$id.${it.id}" to "查询${label}的${v2FoodPropertyLabel(it.id)}" }
         }
         val current = events.filter { it.second.startsWith("当前事件") }
         return (custom + system + current + locals + events).distinctBy { it.first }

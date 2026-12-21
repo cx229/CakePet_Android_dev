@@ -40,7 +40,8 @@ internal class EngineRegistry {
             "thinking.set" -> "thinking"
             "size.add", "size.subtract", "size.set", "size.multiply", "size.reset" -> "system:size"
             "velocity.set" -> "system:velocity"
-            "facing.food", "facing.randomize", "facing.reverse", "facing.set" -> "system:facing"
+            "facing.food", "facing.target", "facing.randomize", "facing.reverse", "facing.set" -> "system:facing"
+            "movement.approach", "movement.retreat", "movement.targetStop", "physics.leapTo" -> "system:velocity"
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
         }
@@ -52,7 +53,7 @@ internal class EngineRegistry {
             eventDefinitions.values.filter { scope in it.scopes }.forEach { registry.event(it.id) }
             variableDefinitions.values.filter { scope in it.scopes }.forEach { registry.variable(it.id) { null } }
             variables?.keys()?.forEach { id -> registry.userVariable("self.vars.$id", id) { null } }
-            if (scope == "role") registry.bindFoodQuery { emptyList() }
+            if (scope == "role") { registry.bindFoodQuery { emptyList() }; registry.bindRoleQuery { emptyList() } }
             val condition = fn.optJSONObject("conditions")
             if (condition == null || !ConditionEvaluator.valid(condition, registry)) issues.add("条件结构或引用不受支持")
             if (fn.has("continuation") && fn.optJSONObject("continuation")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("持续动画条件不受支持")
@@ -75,6 +76,16 @@ internal class EngineRegistry {
         }
 
         fun help(id: String): String = when (id) {
+            "role.nearEntered" -> "其他角色进入设定距离时触发一次，可读取本次遇到的角色。"
+            "role.nearLeft" -> "其他角色离开设定距离时触发一次。"
+            "self.name" -> "当前角色的名称，可由玩家单独修改。"
+            "self.packName" -> "当前角色使用的素材包名称。"
+            "self.targetMoving" -> "角色是否正在向目标靠近或远离。"
+            "facing.target" -> "朝向查询或事件提供的对象。"
+            "movement.approach" -> "沿可活动方向靠近目标，达到指定间距后结束。距离和速度以自身角色宽度为单位。"
+            "movement.retreat" -> "沿可活动方向远离目标，达到指定间距后结束。"
+            "movement.targetStop" -> "结束当前目标移动。"
+            "physics.leapTo" -> "使用现有飞跃能力飞向目标附近的可落地边缘。"
             "input.doubleTap" -> "双击角色时触发，可用于摸头等互动。"
             "input.tap" -> "在预览中单击角色时触发。"
             "menu.actionSelected" -> "玩家选择角色菜单中的动作时触发，可根据所选动作区分反应。"
@@ -191,6 +202,7 @@ internal class EngineRegistry {
             else -> id
         }
         fun parameterLabel(id: String): String = when(id) {
+            "role" -> "本次互动角色"; "role.name" -> "对方角色名称"; "role.packName" -> "对方素材包名称"; "role.scale" -> "对方大小"; "role.distance" -> "对方距离（角色宽度）"; "role.viewWidth" -> "对方显示宽度"; "role.snapped" -> "对方吸附状态"; "role.dragging" -> "对方拖动状态"; "role.throwing" -> "对方抛掷状态"; "role.flying" -> "对方飞跃状态"; "role.climbing" -> "对方攀岩状态"; "role.relativeX" -> "对方相对横向位置"; "role.relativeY" -> "对方相对纵向位置"; "range" -> "互动范围（角色宽度）"; "food.name" -> "食物名称"; "food.ownerName" -> "食物所属角色名称"; "name" -> "名称"; "ownerName" -> "所属角色名称"; "packName" -> "素材包名称"; "scale" -> "大小"; "viewWidth" -> "显示宽度"; "distance" -> "间距（角色宽度）"; "snapped" -> "吸附状态"; "dragging" -> "拖动状态"; "throwing" -> "抛掷状态"; "flying" -> "飞跃状态"; "climbing" -> "攀岩状态";
             "mode" -> "所选动画"; "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
@@ -200,7 +212,10 @@ internal class EngineRegistry {
             else -> id
         }
     
+        val roleEventFields = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("role.distance", "number"), Parameter("role.snapped", "boolean"), Parameter("role.dragging", "boolean"), Parameter("role.throwing", "boolean"), Parameter("role.flying", "boolean"), Parameter("role.climbing", "boolean"), Parameter("role.viewWidth", "number"), Parameter("role.relativeX", "number"), Parameter("role.relativeY", "number"), Parameter("range", "number"))
         val eventDefinitions = listOf(
+            Capability("role.nearEntered", "遇到角色", listOf("role"), "roleInteraction", parameters = roleEventFields),
+            Capability("role.nearLeft", "角色离开", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("menu.actionSelected", "选择菜单动作", listOf("role"), "menu", "", listOf(Parameter("mode", "string", true, listOf(), null))),
             Capability("input.dragStart", "开始拖动", listOf("role"), "input", "", listOf()),
@@ -211,7 +226,7 @@ internal class EngineRegistry {
             Capability("role.reset", "复位", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
+            Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf()),
             Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
             Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
@@ -227,6 +242,9 @@ internal class EngineRegistry {
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
         val variableDefinitions = listOf(
+            Capability("self.name", "角色名称", listOf("role"), "self", "string"),
+            Capability("self.packName", "素材包名称", listOf("role"), "self", "string"),
+            Capability("self.targetMoving", "目标移动状态", listOf("role"), "self", "boolean"),
             Capability("self.scale", "当前大小", listOf("role"), "self", "number"),
             Capability("self.climbing", "攀岩状态", listOf("role"), "self", "boolean"),
             Capability("self.vy", "纵向速度", listOf("role"), "self", "number"),
@@ -259,6 +277,11 @@ internal class EngineRegistry {
             Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf(), switchValue = true)
         ).associateBy { it.id }
         val actionDefinitions = listOf(
+            Capability("facing.target", "朝向对象", listOf("role"), "facing", parameters = listOf(Parameter("target", "object"))),
+            Capability("movement.approach", "靠近对象", listOf("role"), "movement", parameters = listOf(Parameter("target", "object"), Parameter("distance", "number", false, defaultValue = "0.5"), Parameter("speed", "number", false, defaultValue = "1"))),
+            Capability("movement.retreat", "远离对象", listOf("role"), "movement", parameters = listOf(Parameter("target", "object"), Parameter("distance", "number", false, defaultValue = "2"), Parameter("speed", "number", false, defaultValue = "1"))),
+            Capability("movement.targetStop", "停止目标移动", listOf("role"), "movement"),
+            Capability("physics.leapTo", "向对象飞跃", listOf("role"), "physics", parameters = listOf(Parameter("target", "object"))),
             Capability("physics.detach", "退出吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.climbExit", "退出攀爬", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
@@ -291,10 +314,13 @@ internal class EngineRegistry {
             Capability("variable.set", "修改变量", listOf("role", "preview", "food"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null), Parameter("value", "value", true, listOf(), null))),
             Capability("variable.clear", "清除变量", listOf("role", "preview", "food"), "variable", "", listOf(Parameter("variable", "variable", true, listOf(), null)))
         ).associateBy { it.id }
-        val foodProperties = listOf(Parameter("object", "object"), Parameter("x", "number"),
+        val foodProperties = listOf(Parameter("object", "object"), Parameter("name", "string"), Parameter("ownerName", "string"), Parameter("x", "number"),
             Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"),
             Parameter("held", "boolean"), Parameter("distance", "number"),
             Parameter("routeDistance", "number"), Parameter("inActivityRange", "boolean"))
+        val roleProperties = listOf(Parameter("object", "object"), Parameter("name", "string"), Parameter("packName", "string"), Parameter("scale", "number"), Parameter("viewWidth", "number"), Parameter("x", "number"), Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"), Parameter("distance", "number"), Parameter("snapped", "boolean"), Parameter("dragging", "boolean"), Parameter("throwing", "boolean"), Parameter("flying", "boolean"), Parameter("climbing", "boolean"), Parameter("inActivityRange", "boolean"))
+        val objectProperties = (foodProperties + roleProperties).distinctBy { it.id }
+        val roleSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>("nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } })
         val foodSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>(
             "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
             "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
@@ -330,6 +356,7 @@ internal class EngineRegistry {
     fun bindFoodQuery(read: () -> List<Map<String, Any?>>) {
         query("food", read, Catalog.foodSelectors)
     }
+    fun bindRoleQuery(read: () -> List<Map<String, Any?>>) { query("role", read, Catalog.roleSelectors) }
     fun supportsAction(a: JSONObject): Boolean {
         val entry = actions[a.optString("type")] ?: return false
         return entry.required.all { a.has(it) && !a.isNull(it) }
@@ -467,6 +494,11 @@ internal class FunctionContext(
 
 internal object ConditionEvaluator {
     fun matches(node: JSONObject, ctx: FunctionContext): Boolean = when {
+        node.has("proximity") -> {
+            val p = node.optJSONObject("proximity")
+            val event = if (p?.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered"
+            (p != null && ctx.event == event && (ctx.payload["range"] as? Number)?.toDouble() == p.optDouble("distance")).also { if (it) ctx.matchedEvent = true }
+        }
         node.has("event") -> (ctx.event == node.optString("event")).also { if (it) ctx.matchedEvent = true }
         node.has("all") -> node.optJSONArray("all")?.let { a ->
             val branch = ctx.fork()
@@ -555,6 +587,7 @@ internal object ConditionEvaluator {
             return true
         }
         return when {
+            node.has("proximity") -> node.optJSONObject("proximity")?.let { it.optString("mode") in setOf("enter", "leave") && it.optDouble("distance").let { d -> d.isFinite() && d >= 0.0 } && "role.nearEntered" in registry.events } == true
             node.has("event") -> node.optString("event") in registry.events
             node.has("all") || node.has("any") -> {
                 val arr = node.optJSONArray(if (node.has("all")) "all" else "any") ?: return false

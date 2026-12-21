@@ -733,7 +733,15 @@ class PetService : Service() {
             // Local lift is an event-based alignment, not a periodic physics correction.
             // Do not re-snap a moving / climbing pet each 200ms into a fake fall.
 
-            // Publish object facts before functional selection.
+            // Publish a shared pre-dispatch snapshot of visible role instances.
+            refreshInteractionNames(now)
+            for (inst in pets) {
+                inst.view.configuredVisible = inst.displayAdded && inst.displayLp != null && rolePetVisible(inst.roleId)
+            }
+            val roleFacts = pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
+                val lp = inst.displayLp ?: return@mapNotNull null
+                Triple(inst, lp, inst.view.roleObjectFacts() + mapOf("x" to (lp.x + lp.width / 2f), "y" to (lp.y + lp.height / 2f)))
+            }
             for (inst in pets) {
                 val v = inst.view
                 val lp = inst.displayLp
@@ -742,16 +750,29 @@ class PetService : Service() {
                 val cx = (lp?.x ?: 0) + (lp?.width ?: 0) / 2f
                 val cy = (lp?.y ?: 0) + (lp?.height ?: 0) / 2f
                 val area = roleActivityRect(inst.roleId)
+                val ownWidth = (lp?.width ?: 1).coerceAtLeast(1).toFloat()
+                val ownHeight = (lp?.height ?: 1).coerceAtLeast(1).toFloat()
+                v.updateRoleQuery(if (!v.configuredVisible) emptyList() else roleFacts.filter { it.first.view !== v }.map { (_, otherLp, facts) ->
+                    val x = (facts["x"] as Number).toFloat(); val y = (facts["y"] as Number).toFloat()
+                    val dx = x - cx; val dy = y - cy
+                    val gx = (kotlin.math.abs(dx) - (ownWidth + otherLp.width) / 2f).coerceAtLeast(0f)
+                    val gy = (kotlin.math.abs(dy) - (ownHeight + otherLp.height) / 2f).coerceAtLeast(0f)
+                    val gap = kotlin.math.hypot(gx, gy) / ownWidth
+                    facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap,
+                        "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
+                })
                 v.updateFoodQuery(fishLayers.map { fish ->
                     val x = fish.lp.x + fish.lp.width / 2f
                     val y = fish.lp.y + fish.lp.height / 2f
                     val dx = x - cx; val dy = y - cy
-                    mapOf("object" to fish.iv, "x" to x, "y" to y,
+                    mapOf("object" to fish.iv, "source" to "food", "name" to fish.modeId, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
+                        "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
                         "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
                         "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
                         "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
                 })
             }
+            for (inst in pets.toList()) inst.view.dispatchRoleProximity()
             // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
             // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
             for (inst in pets) {
@@ -1018,6 +1039,18 @@ class PetService : Service() {
     }
 
     // 创建第 index 个宠物实例：独立 View / 物理 / 碎碎念 / 位置。主实例额外挂吸附线浮层。
+    private val interactionNames = mutableMapOf<String, Pair<String, String>>()
+    private var lastInteractionNameRefresh = 0L
+    private fun refreshInteractionNames(now: Long) {
+        val ids = (pets.map { it.roleId } + fishLayers.map { it.roleId }).distinct()
+        if (now - lastInteractionNameRefresh >= 1000L || ids.any { it !in interactionNames }) {
+            lastInteractionNameRefresh = now
+            interactionNames.keys.retainAll(ids.toSet())
+            ids.forEach { id -> interactionNames[id] = RoleStore.resolveDisplayName(this, id) to (RoleStore.descriptorForInstance(this, id)?.displayName ?: "") }
+        }
+        pets.forEach { inst -> interactionNames[inst.roleId]?.let { (name, pack) -> inst.view.configuredRoleName = name; inst.view.configuredPackName = pack } }
+    }
+
     private fun createPetInstance(index: Int, roleId: String): PetInstance {
         val view = PetView(this)
         val lp = WindowManager.LayoutParams().apply {

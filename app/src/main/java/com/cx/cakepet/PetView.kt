@@ -61,7 +61,7 @@ class PetView @JvmOverloads constructor(
         }
     }
     private fun updateDefaultFoodInteraction() {
-        if (!configuredVisible || !canTriggerInteraction() || imageManager.isPlayingForced()) return
+        if (!configuredVisible || movementTarget != null || !canTriggerInteraction() || imageManager.isPlayingForced()) return
         if (wallClimb && autoForage && !useStaticPool && !physics.isSnapped) {
             if (configuredForageTarget == null && configuredLureTarget == null) {
                 val target = foodQueryObjects.filter { it["inActivityRange"] == true }.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
@@ -83,6 +83,150 @@ class PetView @JvmOverloads constructor(
             dispatchFunctionEvent("food.lureStarted")
         }
     }
+    private var roleQueryObjects: List<Map<String, Any?>> = emptyList()
+    internal var configuredRoleName = ""
+    internal var configuredPackName = ""
+    private var proximityRanges = emptySet<Double>()
+    private val proximityInside = mutableMapOf<Any, MutableSet<Double>>()
+    private var movementTarget: Any? = null
+    private var movementSource = "role"
+    private var movementAway = false
+    private var movementDistance = 0.5
+    private var movementSpeed = 1.0
+    private var movementSeconds = 0f
+    private var directedLeapPoint: Pair<Float, Float>? = null
+
+    internal fun roleObjectFacts(): Map<String, Any?> = mapOf(
+        "object" to this, "source" to "role", "name" to configuredRoleName, "packName" to configuredPackName,
+        "scale" to getScale(), "viewWidth" to width, "snapped" to physics.isSnapped,
+        "dragging" to physics.isDragging, "throwing" to physics.isThrowing,
+        "flying" to flying, "climbing" to physics.isClimbing)
+
+    internal fun updateRoleQuery(objects: List<Map<String, Any?>>) { roleQueryObjects = objects }
+
+    private fun configureProximity(root: org.json.JSONObject) {
+        val ranges = mutableSetOf<Double>()
+        fun visit(value: Any?) {
+            when (value) {
+                is org.json.JSONObject -> {
+                    value.optJSONObject("proximity")?.optDouble("distance")?.takeIf { it.isFinite() && it >= 0.0 }?.let { ranges.add(it) }
+                    if (value.optString("event") in setOf("role.nearEntered", "role.nearLeft")) ranges.add(1.0)
+                    value.keys().forEach { visit(value.opt(it)) }
+                }
+                is org.json.JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
+            }
+        }
+        visit(root)
+        proximityRanges = ranges
+        proximityInside.clear()
+    }
+
+    internal fun dispatchRoleProximity() {
+        if (!configuredVisible || !usesFunctionEngine) { proximityInside.clear(); return }
+        val live = roleQueryObjects.mapNotNull { it["object"] }.toSet()
+        proximityInside.keys.retainAll(live)
+        if (proximityRanges.isEmpty()) return
+        for (other in roleQueryObjects) {
+            val identity = other["object"] ?: continue
+            val distance = (other["distance"] as? Number)?.toDouble() ?: continue
+            val inside = proximityInside.getOrPut(identity) { mutableSetOf() }
+            for (range in proximityRanges) {
+                val wasInside = range in inside
+                val nowInside = if (wasInside) distance <= range + 0.08 else distance <= range
+                if (wasInside == nowInside) continue
+                if (nowInside) inside.add(range) else inside.remove(range)
+                val payload = mutableMapOf<String, Any?>("role" to other, "range" to range)
+                other.forEach { (k,v) -> payload["role.$k"] = v }
+                dispatchFunctionEvent(if (nowInside) "role.nearEntered" else "role.nearLeft", payload)
+            }
+        }
+    }
+
+    private fun liveTarget(raw: Any?): Map<String, Any?>? {
+        val obj = raw as? Map<*, *> ?: return null
+        val identity = obj["object"] ?: return null
+        val list = if (obj["source"] == "role") roleQueryObjects else foodQueryObjects
+        return list.firstOrNull { it["object"] === identity }
+    }
+
+    private fun faceTarget(dx: Float, dy: Float) {
+        val side = if (physics.isClimbing) physics.climbSide else gravityDir
+        val forward = if (physics.isSnapped) {
+            val angle = Math.toRadians(snapRotation.toDouble())
+            kotlin.math.cos(angle).toFloat() to kotlin.math.sin(angle).toFloat()
+        } else mapLocalToScreen(1f, 0f, side)
+        val projection = dx * forward.first + dy * forward.second
+        if (kotlin.math.abs(projection) < 1f) return
+        val left = projection < 0f
+        when { flying -> flipX = left; physics.isClimbing -> climbFlipX = left; physics.isSnapped -> snapFlipX = left; else -> flipX = left }
+    }
+
+    private fun startTargetMovement(raw: Any?, away: Boolean, distance: Double, speed: Double) {
+        val target = liveTarget(raw) ?: return
+        if (!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool) return
+        if (!distance.isFinite() || distance < 0 || !speed.isFinite() || speed <= 0) return
+        val id = target["object"] ?: return
+        val source = target["source"] as? String ?: "food"
+        if (movementTarget === id && movementAway == away && movementDistance == distance && movementSpeed == speed) return
+        clearConfiguredForage()
+        if (configuredLureSnap != null) endFoodLure(false)
+        movementTarget = id; movementSource = source; movementAway = away
+        movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0); movementSeconds = 0f
+    }
+
+    private fun stopTargetMovement() { movementTarget = null; movementSeconds = 0f }
+
+    // Explicit target travel owns only bounded locomotion, not food consumption or animations.
+    private fun updateTargetMovement(dt: Float) {
+        val identity = movementTarget ?: return
+        val target = (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
+        if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
+            stopTargetMovement(); return
+        }
+        val dx = (target["relativeX"] as? Number)?.toFloat() ?: return
+        val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
+        val distance = (target["gapWidths"] as? Number)?.toDouble() ?: (target["distance"] as? Number)?.toDouble() ?: return
+        if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { stopTargetMovement(); return }
+        movementSeconds += dt
+        if (movementSeconds > 30f) { stopTargetMovement(); return }
+        val side = if (physics.isClimbing) physics.climbSide else gravityDir
+        val forward = mapLocalToScreen(1f, 0f, side)
+        var projected = dx * forward.first + dy * forward.second
+        if (physics.isClimbing && wallClimb) {
+            val minX = physics.snapMinX; val maxX = physics.snapMaxX
+            val minY = physics.snapMinY; val maxY = physics.snapMaxY
+            val w = (maxX - minX).coerceAtLeast(1f); val h = (maxY - minY).coerceAtLeast(1f)
+            val (ax, ay) = getBaseAnchorScaled()
+            val coord = if (side == 1 || side == 2) physics.y + ay else physics.x + ax
+            val from = perimeterArc(side, coord, minX, maxX, minY, maxY, w, h)
+            val x = (target["x"] as? Number)?.toFloat() ?: return
+            val y = (target["y"] as? Number)?.toFloat() ?: return
+            val p = nearestPerimeterPoint(x, y, minX, maxX, minY, maxY)
+            val to = perimeterArc(p.first, p.second, minX, maxX, minY, maxY, w, h)
+            val perimeter = 2f * (w + h)
+            val plus = ((to - from) % perimeter + perimeter) % perimeter
+            projected = if (plus <= perimeter - plus) plus else -(perimeter - plus)
+        }
+        if (kotlin.math.abs(projected) < 0.5f) {
+            if (!movementAway) { stopTargetMovement(); return }
+            projected = if (stateFlip) -1f else 1f
+        }
+        val direction = if ((projected < 0f) xor movementAway) -1f else 1f
+        val step = (width.coerceAtLeast(1) * movementSpeed * dt).toFloat()
+        val remaining = (kotlin.math.abs(distance - movementDistance) * width.coerceAtLeast(1)).toFloat()
+        val amount = minOf(step, remaining.coerceAtLeast(0.5f), if (movementAway) step else kotlin.math.abs(projected))
+        val (mx,my) = mapLocalToScreen(amount * direction, 0f, side)
+        if (physics.isClimbing) climbFlipX = direction < 0 else flipX = direction < 0
+        val oldX = physics.x; val oldY = physics.y
+        val nextX = oldX + mx; val nextY = oldY + my
+        physics.x = nextX.coerceIn(physics.minX, physics.maxX)
+        physics.y = nextY.coerceIn(physics.minY, physics.maxY)
+        val hitX = nextX != physics.x; val hitY = nextY != physics.y
+        if (physics.isClimbing && wallClimb && climbReachedEnd(side, hitX, hitY)) setClimb(nextWallDir(side, mx to my))
+        else if (physics.x == oldX && physics.y == oldY) { stopTargetMovement(); return }
+        onPositionChanged?.invoke(physics.x, physics.y)
+    }
+
     private var foodQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredVisible = true
     internal var configuredFoodAvailable = false
@@ -94,12 +238,13 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
+        val eaten = foodQueryObjects.firstOrNull { it["object"] === food }
         consume?.invoke()
         endFoodLure(false)
         clearConfiguredForage()
         configuredFaceFood?.invoke(x, y)
         if (growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
-        dispatchFunctionEvent("food.consumed", mapOf("food" to food, "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        dispatchFunctionEvent("food.consumed", mapOf("food" to (eaten ?: food), "food.name" to eaten?.get("name"), "food.ownerName" to eaten?.get("ownerName"), "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
     private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
@@ -108,8 +253,29 @@ class PetView @JvmOverloads constructor(
 
     private fun installFunctionEngine() {
         configuredInitialized = false
+        proximityRanges = emptySet(); proximityInside.clear(); stopTargetMovement()
         configuredEngine = imageManager.functionConfig?.let { root ->
+            configureProximity(root)
             val registry = EngineRegistry()
+            registry.event("role.nearEntered"); registry.event("role.nearLeft")
+            registry.bindRoleQuery { roleQueryObjects }
+            registry.variable("self.name") { configuredRoleName }
+            registry.variable("self.packName") { configuredPackName }
+            registry.variable("self.targetMoving") { movementTarget != null }
+            registry.action("facing.target") { a, c ->
+                val t = liveTarget(c.value(a.opt("target"))) ?: return@action
+                faceTarget((t["relativeX"] as Number).toFloat(), (t["relativeY"] as Number).toFloat())
+            }
+            registry.action("movement.approach") { a,c -> startTargetMovement(c.value(a.opt("target")), false, c.number(a.opt("distance")) ?: 0.5, c.number(a.opt("speed")) ?: 1.0) }
+            registry.action("movement.retreat") { a,c -> startTargetMovement(c.value(a.opt("target")), true, c.number(a.opt("distance")) ?: 2.0, c.number(a.opt("speed")) ?: 1.0) }
+            registry.action("movement.targetStop") { _,_ -> stopTargetMovement() }
+            registry.action("physics.leapTo") { a,c ->
+                val t = liveTarget(c.value(a.opt("target"))) ?: return@action
+                if (t["inActivityRange"] == true && canStartLeap()) {
+                    stopTargetMovement()
+                    startLeapFlight("", (t["x"] as Number).toFloat() to (t["y"] as Number).toFloat())
+                }
+            }
             registry.event("input.doubleTap")
             registry.event("menu.actionSelected")
             registry.event("input.dragStart")
@@ -170,7 +336,7 @@ class PetView @JvmOverloads constructor(
             registry.bindFoodQuery { foodQueryObjects }
             registry.action("food.lure.start") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
-                if (target?.get("object") != null) {
+                if (target?.get("object") != null && target["source"] != "role") {
                     configuredLureTarget = target["object"]
                     configuredLureSnap = physics.isSnapped
                     imageManager.forageSelected = false
@@ -184,7 +350,7 @@ class PetView @JvmOverloads constructor(
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
-                if (x != null && y != null && target?.get("object") != null && canTriggerInteraction() && !physics.isSnapped && !useStaticPool) {
+                if (x != null && y != null && target?.get("object") != null && target["source"] != "role" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool) {
                     configuredForageTarget = target["object"]
                     forageActive = true
                     forageTargetX = x; forageTargetY = y
@@ -273,7 +439,7 @@ class PetView @JvmOverloads constructor(
         }
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial
-            if (canStartLeap() && !(autoForage && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
+            if (movementTarget == null && canStartLeap() && !(autoForage && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
             else dispatchFunctionEvent("animation.selection")
             imageManager.configuredPlaybackSerial != before
         })
@@ -925,7 +1091,7 @@ class PetView @JvmOverloads constructor(
     private fun applyFrameMotion() {
         val (dx, dy) = imageManager.consumeFrameDisplacement() ?: return
         if (dx == 0 && dy == 0) return
-        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool) return
+        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null) return
         val navigating = isForageNavigationDriving()
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val multiplier = if (navigating) forageMultiplier.coerceAtLeast(0f) else 1f
@@ -1003,6 +1169,7 @@ class PetView @JvmOverloads constructor(
             else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()
+        updateTargetMovement(dt)
         // 注意：窗口尺寸 = 统一画布 × scale（恒定），切模式只是换 currentBitmap + 居中重绘，
         // 不触发 WindowManager resize（避免落地连续切模式导致 overlay 重排卡顿）。
         // 所有帧已在 ImageModeManager 加载时居中 padding 到统一画布，居中偏移恒为 0、锚点连续，
@@ -1113,6 +1280,10 @@ class PetView @JvmOverloads constructor(
                 } else {
                     leapFreeX = physics.minX + kotlin.random.Random.nextFloat() * (physics.maxX - physics.minX)
                     leapFreeY = physics.minY + kotlin.random.Random.nextFloat() * (physics.maxY - physics.minY)
+                    directedLeapPoint?.let { (x,y) ->
+                        leapFreeX = (x - width / 2f).coerceIn(physics.minX, physics.maxX)
+                        leapFreeY = (y - height / 2f).coerceIn(physics.minY, physics.maxY)
+                    }
                     val (tx0, ty0) = leapTargetPos(leapTargetWall)
                     leapTargetX = tx0; leapTargetY = ty0
                     // 只算一次固定方向（指向目标墙边界上的落点），飞行中恒定，不再每帧重算 → 杜绝过冲折返。
@@ -2009,7 +2180,8 @@ class PetView @JvmOverloads constructor(
     // 引擎批准飞跃后，从 Functions 获得 Mode 并启动物理飞行。
     // 飞行全程：脚朝向【永远朝手机底部】(gravityDir=0)，不随起跳墙/目标墙变；
     // 镜像只看目标相对原位置的水平方向（目标在右→镜像、在左→不镜像）。落地后进入攀爬态（setClimb）脚朝目标墙。
-    private fun startLeapFlight(jumpUp: String) {
+    private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null) {
+        directedLeapPoint = target
         // Mode 由 Engine 的飞跃决策在功能映射中选择，不能重新随机选择第二个。
         // The chooser has already committed the exact selected function/Mode.
         if (!usesFunctionEngine) imageManager.setActiveStateFunction(leapPath)
@@ -2024,7 +2196,9 @@ class PetView @JvmOverloads constructor(
         leapLaunchWalls = launchTouched
         // 目标墙只从“当前没贴着”的墙选（矩形最多贴2面 → 候选≥2，永不为空），必是跨屏的真目的地。
         val choices = listOf(0, 1, 2, 3) - launchTouched
-        leapTargetWall = choices.random()
+        leapTargetWall = if (target == null) choices.random() else choices.minByOrNull { wall ->
+            when (wall) { 1 -> kotlin.math.abs(target.first - physics.minX); 2 -> kotlin.math.abs(target.first - physics.maxX); 3 -> kotlin.math.abs(target.second - physics.minY); else -> kotlin.math.abs(target.second - physics.maxY) }
+        } ?: choices.random()
         // 飞行中脚永远朝底部（仅渲染用 gravityDir=0；全局重力由 physics.inLeapFlight 屏蔽，不污染重力开关）。
         gravityDir = 0
         // 飞跃是独立态：起飞前先退出攀爬态（清专用状态位），否则飞行中 isClimbing 仍为 true，
@@ -2057,6 +2231,7 @@ class PetView @JvmOverloads constructor(
 
     /** 强制复位（召回）：清除所有动画并切回静坐 sit_clam */
     fun forceReset() {
+        stopTargetMovement(); proximityInside.clear(); directedLeapPoint = null
         pendingLeapMode = null
         endFoodLure(resume = false)
         imageManager.forceReset()
