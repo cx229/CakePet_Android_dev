@@ -114,7 +114,9 @@ class PetService : Service() {
         var lastFreezeBorderShow: Boolean = ConfigDefaults.FREEZE_BORDER_SHOW,
         // 随机切换周期：按角色独立检测变更
         var lastRandomPeriodMin: Int = ConfigDefaults.RANDOM_PERIOD_MIN,
-        var lastRandomPeriodMax: Int = ConfigDefaults.RANDOM_PERIOD_MAX
+        var lastRandomPeriodMax: Int = ConfigDefaults.RANDOM_PERIOD_MAX,
+        var authoredSnapshot: PetConfigData? = null,
+        val settingOrigins: MutableMap<String, Pair<Any,Set<String>>> = java.util.concurrent.ConcurrentHashMap()
     )
     private val engines = LinkedHashMap<String, RoleRuntime>()
 
@@ -1093,6 +1095,20 @@ class PetService : Service() {
         view.configuredScaleMax = { foodGrowthLimit(roleId) }
         view.configuredGrowth = { value, limit -> applyFoodGrowth(roleId, value, limit) }
         view.configuredSizeChange = { operation, value -> changeConfiguredSize(roleId, operation, value) }
+        view.authoredConfig = roleConfig(roleId)
+        view.onAuthoredSetting = { key, operation, raw, chain ->
+            val rt = engines[roleId]
+            val setting = RoleSettingCapabilities.entries[key]
+            if (rt != null && setting != null) scope.launch {
+                val limits = RoleSettingCapabilities.limits(rt.bounds, setting)
+                rt.config.update { current ->
+                    val next = RoleSettingCapabilities.apply(current,key,operation,raw,limits)
+                    val changed = setting.read(next)
+                    if (changed != setting.read(current)) rt.settingOrigins[key] = changed to chain
+                    next
+                }
+            }
+        }
         view.onSizeChanged = { recalcBounds() }
         // 拖拽拉出吸附态：PetView 归零残留朝向后会回调，按非吸附态重算活动范围（minX/maxX 等）
         view.onSnapExit = { recalcBounds() }
@@ -2037,6 +2053,9 @@ class PetService : Service() {
 
     private fun registerConfigObserver(rt: RoleRuntime) {
         rt.config.configFlow.onEach { c ->
+            val previousAuthored = rt.authoredSnapshot
+            rt.authoredSnapshot = c
+            pets.filter { it.roleId == rt.roleId }.forEach { it.view.authoredConfig = c }
             // 宠物数量（酥的数量）变化：多退少补，保留现有宠物，仅增删差异部分（见 adjustPetCount）。
             if (c.petCount != lastPetCount) {
                 lastPetCount = c.petCount
@@ -2228,6 +2247,16 @@ class PetService : Service() {
                 pause()
             } else {
                 resume()
+            }
+            if (previousAuthored != null) RoleSettingCapabilities.entries.values.forEach { setting ->
+                val old = setting.read(previousAuthored); val next = setting.read(c)
+                if (old != next) {
+                    val origin = rt.settingOrigins.remove(setting.key)?.takeIf { it.first == next }?.second.orEmpty()
+                    if (setting.key !in origin) {
+                        val payload = mapOf("setting" to setting.key, "oldValue" to old, "newValue" to next, "_settingChain" to (origin + setting.key))
+                        pets.filter { it.roleId == rt.roleId }.forEach { it.view.dispatchFunctionEvent("config.changed", payload) }
+                    }
+                }
             }
         }.launchIn(scope).also { rt.configJob = it }
     }

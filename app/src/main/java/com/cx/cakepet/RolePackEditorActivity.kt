@@ -4753,6 +4753,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2PreviewSourceLabel(value: String): String = v2PreviewSources[value] ?: value
 
     private fun v2ConditionLabel(node: JSONObject): String {
+        node.optJSONObject("signal")?.let { return signalLabel(it) }
         node.optJSONObject("proximity")?.let { return (if (it.optString("mode") == "leave") "角色离开" else "遇到角色") + " · " + it.optDouble("distance", 1.0) + " 倍角色宽度" }
         val event = node.optString("event")
         if (event.isNotBlank()) return EngineRegistry.Catalog.eventDefinitions[event]?.name ?: event
@@ -4843,6 +4844,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2ActionSummary(a: JSONObject): String = when(a.optString("type")) {
+        "config.set" -> (RoleSettingCapabilities.entries[a.optString("setting")]?.label ?: a.optString("setting")) + " · " + when(a.optString("operation")) {
+            "reset" -> "恢复默认"; "toggle" -> "反转"; "add" -> "增加 " + v2DisplayValue(a.opt("value")); "subtract" -> "减少 " + v2DisplayValue(a.opt("value")); else -> if (a.opt("value") is Boolean) (if (a.optBoolean("value")) "开" else "关") else v2DisplayValue(a.opt("value"))
+        }
         "variable.set" -> {
             val name = v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars."))
             val value = v2DisplayValue(a.opt("value"))
@@ -5363,6 +5367,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2EventIds(node: JSONObject?): Set<String> {
         node?.optJSONObject("proximity")?.let { return setOf(if (it.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered") }
         if (node == null) return emptySet()
+        node.optJSONObject("signal")?.let { return setOf(it.optString("event")) }
         return buildSet {
             node.optString("event").takeIf { it.isNotBlank() }?.let { add(it) }
             for (kind in listOf("all", "any")) EngineRegistry.objects(node.optJSONArray(kind)).forEach { addAll(v2EventIds(it)) }
@@ -5409,6 +5414,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2PickerHelp(node: JSONObject): String {
         val catalog = EngineRegistry.Catalog
+        if (node.has("signal")) return catalog.help(node.getJSONObject("signal").optString("event"))
         if (node.has("event")) return catalog.help(node.optString("event"))
         if (node.has("type")) return catalog.help(node.optString("type"))
         if (node.has("all")) return "组合中的所有条件都满足时，组合才满足。"
@@ -5431,6 +5437,66 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2OrderedGroups(groups: Map<String, List<Pair<String, JSONObject>>>, order: List<String>): Map<String, List<Pair<String, JSONObject>>> =
         (order + groups.keys.filter { it !in order }).distinct().mapNotNull { key -> groups[key]?.let { key to it } }.toMap(linkedMapOf())
 
+    private fun signalFilter(key: String, value: Any, op: String = "==") =
+        JSONObject().put("compare", JSONArray().put("[event.$key]").put(op).put(value))
+    private fun signalValue(signal: JSONObject, key: String): Any? =
+        EngineRegistry.objects(signal.optJSONArray("filters")).mapNotNull { it.optJSONArray("compare") }
+            .firstOrNull { it.optString(0) == "[event.$key]" }?.opt(2)
+    private fun signalLabel(signal: JSONObject): String {
+        val event = signal.optString("event")
+        if (event == "config.changed") {
+            val key = signalValue(signal,"setting")?.toString()
+            val name = RoleSettingCapabilities.entries[key]?.label ?: "设置"
+            return name + when (signalValue(signal,"newValue")) { true -> "被开启时"; false -> "被关闭时"; else -> "发生变化时" }
+        }
+        return EngineRegistry.Catalog.eventDefinitions[event]?.name ?: event
+    }
+    private fun editSignal(signal: JSONObject, done: (JSONObject) -> Unit) {
+        val event = signal.optString("event")
+        editor("设置发生变化",compact = true) { form ->
+            val settings = RoleSettingCapabilities.entries.values.toList()
+            var chosen = signalValue(signal,"setting")?.toString()?.takeIf { it in RoleSettingCapabilities.entries } ?: settings.first().key
+            var mode = when (signalValue(signal,"newValue")) { true -> "on"; false -> "off"; else -> "any" }
+            val card = v2Section()
+            fun draw() {
+                card.removeAllViews()
+                val def = RoleSettingCapabilities.entries.getValue(chosen)
+                card.addView(v2Header("设置项",def.label) { optionsDialog("选择设置",settings.map { it.label }) { i -> chosen=settings[i].key; mode="any"; draw() } })
+                if (def.type == "boolean") card.addView(v2Header("触发方式", mapOf("on" to "被开启时","off" to "被关闭时","any" to "发生变化时").getValue(mode)) {
+                    optionsDialog("触发方式",listOf("发生变化时","被开启时","被关闭时")) { i -> mode=listOf("any","on","off")[i]; draw() }
+                })
+            }
+            draw(); v2AddSection(form,card)
+            ({ val filters=JSONArray().put(signalFilter("setting",chosen)); if (mode!="any") filters.put(signalFilter("newValue",mode=="on")); done(JSONObject().put("signal",JSONObject().put("event",event).put("filters",filters))) })
+        }
+    }
+    private fun editSettingAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject)->Unit) {
+        val a=JSONObject(original.toString())
+        val settings=RoleSettingCapabilities.entries.values.toList()
+        editor("修改角色设置",compact=true) { form ->
+            var chosen=a.optString("setting").takeIf { it in RoleSettingCapabilities.entries } ?: settings.first().key
+            var op=a.optString("operation","set")
+            var value: Any?=a.opt("value")
+            val card=v2Section()
+            fun draw() {
+                card.removeAllViews()
+                val def=RoleSettingCapabilities.entries.getValue(chosen)
+                card.addView(v2Header("设置项",def.label) { optionsDialog("选择设置",settings.map { it.label }) { i -> chosen=settings[i].key; op="set"; value=null; draw() } })
+                val ops=if(def.type=="boolean") listOf("set" to "设置为","toggle" to "反转开关","reset" to "恢复默认值") else listOf("set" to "设置为","add" to "增加","subtract" to "减少","multiply" to "乘以倍率","reset" to "恢复默认值")
+                if (ops.none { it.first==op }) op="set"
+                card.addView(v2Header("修改方式",ops.first { it.first==op }.second) { optionsDialog("修改方式",ops.map { it.second }) { i -> op=ops[i].first; draw() } })
+                if (op !in setOf("reset","toggle")) card.addView(v2Header("值",value?.let(::v2DisplayValue) ?: "未设置") {
+                    editor(def.label,compact=true) { box ->
+                        val read=v2ValueSource(box,"值",value,def.type,scope,locals,context,def.type=="number",def.type=="number")
+                        ({ value=read(); draw() })
+                    }
+                })
+            }
+            draw(); v2AddSection(form,card); v2AddSection(form,v2ActionGuardCard(a,scope))
+            ({ a.put("setting",chosen).put("operation",op); if(op in setOf("reset","toggle")) a.remove("value") else a.put("value",value ?: error("请设置值")); done(a) })
+        }
+    }
+
     private fun v2ChooseCondition(scope: String, queryAlias: String? = null, context: JSONObject? = null, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
         val choices = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
@@ -5443,7 +5509,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val selectedEvents = v2EventIds(context)
         if (queryAlias == null) events.filter { it.category != "roleInteraction" }.forEach {
             val group = catalog.eventGroup(it)
-            add(group, it.name, JSONObject().put("event", it.id))
+            add(group, it.name, if (it.id == "config.changed") JSONObject().put("signal", JSONObject().put("event", it.id)) else JSONObject().put("event", it.id))
         }
         if (queryAlias != null) (if (queryAlias.startsWith("role")) catalog.roleProperties else catalog.foodProperties).forEach {
             add("目标与事件属性", v2FoodPropertyLabel(it.id), compare("$queryAlias.${it.id}", it.type))
@@ -5510,6 +5576,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
         val node = JSONObject(original.toString())
+        node.optJSONObject("signal")?.let { editSignal(it, done); return }
         node.optJSONObject("proximity")?.let { p ->
             editor(if (p.optString("mode") == "leave") "角色离开" else "遇到角色", compact = true) { form ->
                 val range = EditText(this).apply { inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL; setText(p.optDouble("distance", 1.0).toString()) }
@@ -6222,6 +6289,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
+        if (original.optString("type") == "config.set") { editSettingAction(original,scope,locals,context,done); return }
         if (original.optString("type") == "thinking.set") { v2EditThinkingAction(original, scope, done); return }
         if (original.optString("type").startsWith("size.")) {
             v2EditSizeAction(original, scope, locals, context, done); return

@@ -1,0 +1,131 @@
+package com.cx.cakepet
+
+import android.content.Context
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+
+/** Only authored, role-local settings. UI, runtime and initialization share this vocabulary. */
+internal object RoleSettingCapabilities {
+    data class Setting(val key: String, val label: String, val type: String, val bound: String = key,
+                       val factor: Float = 1f, val side: String = "",
+                       val read: (PetConfigData) -> Any, val write: (PetConfigData, Any) -> PetConfigData)
+    val entries = listOf(
+        Setting("moveEnabled", "移动开关", "boolean", read = { it.moveEnabled }, write = { c,v -> c.copy(moveEnabled = v as Boolean) }),
+        Setting("gravityEnabled", "重力开关", "boolean", read = { it.gravityEnabled }, write = { c,v -> c.copy(gravityEnabled = v as Boolean) }),
+        Setting("tiltGravity", "体感重力", "boolean", read = { it.tiltGravity }, write = { c,v -> c.copy(tiltGravity = v as Boolean) }),
+        Setting("gravityTop", "上方重力", "boolean", read = { it.gravityTop }, write = { c,v -> c.copy(gravityTop = v as Boolean) }),
+        Setting("gravityBottom", "下方重力", "boolean", read = { it.gravityBottom }, write = { c,v -> c.copy(gravityBottom = v as Boolean) }),
+        Setting("gravityLeft", "左方重力", "boolean", read = { it.gravityLeft }, write = { c,v -> c.copy(gravityLeft = v as Boolean) }),
+        Setting("gravityRight", "右方重力", "boolean", read = { it.gravityRight }, write = { c,v -> c.copy(gravityRight = v as Boolean) }),
+        Setting("reboundEnabled", "反弹开关", "boolean", read = { it.reboundEnabled }, write = { c,v -> c.copy(reboundEnabled = v as Boolean) }),
+        Setting("reboundTop", "上边反弹", "boolean", read = { it.reboundTop }, write = { c,v -> c.copy(reboundTop = v as Boolean) }),
+        Setting("reboundBottom", "下边反弹", "boolean", read = { it.reboundBottom }, write = { c,v -> c.copy(reboundBottom = v as Boolean) }),
+        Setting("reboundLeft", "左边反弹", "boolean", read = { it.reboundLeft }, write = { c,v -> c.copy(reboundLeft = v as Boolean) }),
+        Setting("reboundRight", "右边反弹", "boolean", read = { it.reboundRight }, write = { c,v -> c.copy(reboundRight = v as Boolean) }),
+        Setting("bounceVibrate", "反弹振动", "boolean", read = { it.bounceVibrate }, write = { c,v -> c.copy(bounceVibrate = v as Boolean) }),
+        Setting("snapEnabled", "吸附开关", "boolean", read = { it.snapEnabled }, write = { c,v -> c.copy(snapEnabled = v as Boolean) }),
+        Setting("snapTop", "上边吸附", "boolean", read = { it.snapTop }, write = { c,v -> c.copy(snapTop = v as Boolean) }),
+        Setting("snapBottom", "下边吸附", "boolean", read = { it.snapBottom }, write = { c,v -> c.copy(snapBottom = v as Boolean) }),
+        Setting("snapLeft", "左边吸附", "boolean", read = { it.snapLeft }, write = { c,v -> c.copy(snapLeft = v as Boolean) }),
+        Setting("snapRight", "右边吸附", "boolean", read = { it.snapRight }, write = { c,v -> c.copy(snapRight = v as Boolean) }),
+        Setting("throwEnabled", "抛掷开关", "boolean", read = { it.throwEnabled }, write = { c,v -> c.copy(throwEnabled = v as Boolean) }),
+        Setting("wallClimb", "攀岩开关", "boolean", read = { it.wallClimb }, write = { c,v -> c.copy(wallClimb = v as Boolean) }),
+        Setting("leapEnabled", "飞跃开关", "boolean", read = { it.leapEnabled }, write = { c,v -> c.copy(leapEnabled = v as Boolean) }),
+        Setting("autoForage", "自动觅食开关", "boolean", read = { it.autoForage }, write = { c,v -> c.copy(autoForage = v as Boolean) }),
+        Setting("feedingEnabled", "投食开关", "boolean", read = { it.feedingEnabled }, write = { c,v -> c.copy(feedingEnabled = v as Boolean) }),
+        Setting("feedingAutoExpire", "食物自动过期", "boolean", read = { it.feedingAutoExpire }, write = { c,v -> c.copy(feedingAutoExpire = v as Boolean) }),
+        Setting("feedingFullScreen", "全屏刷新食物", "boolean", read = { it.feedingFullScreen }, write = { c,v -> c.copy(feedingFullScreen = v as Boolean) }),
+        Setting("feedingEdgeRefresh", "边缘刷新食物", "boolean", read = { it.feedingEdgeRefresh }, write = { c,v -> c.copy(feedingEdgeRefresh = v as Boolean) }),
+        Setting("feedGrowEnabled", "投食变大开关", "boolean", read = { it.feedGrowEnabled }, write = { c,v -> c.copy(feedGrowEnabled = v as Boolean) }),
+        Setting("thinkingEnabled", "碎碎念开关", "boolean", read = { it.thinkingEnabled }, write = { c,v -> c.copy(thinkingEnabled = v as Boolean) }),
+        Setting("thinkingFlashIn", "碎碎念淡入", "boolean", read = { it.thinkingFlashIn }, write = { c,v -> c.copy(thinkingFlashIn = v as Boolean) }),
+        Setting("thinkingFlashOut", "碎碎念淡出", "boolean", read = { it.thinkingFlashOut }, write = { c,v -> c.copy(thinkingFlashOut = v as Boolean) }),
+        Setting("scale", "大小", "number", "scale", 1f, read = { it.scale }, write = { c,v -> c.copy(scale = (v as Number).toFloat()) }),
+        Setting("alpha", "透明度（%）", "number", "alpha", 100f, read = { it.alpha * 100f }, write = { c,v -> c.copy(alpha = (v as Number).toFloat() / 100f) }),
+        Setting("gravity", "重力强度", "number", "gravity", 1f, read = { it.gravity }, write = { c,v -> c.copy(gravity = (v as Number).toFloat()) }),
+        Setting("reboundRatio", "反弹系数", "number", "rebound", 1f, read = { it.reboundRatio }, write = { c,v -> c.copy(reboundRatio = (v as Number).toFloat()) }),
+        Setting("maxSpeed", "最大速度", "number", "maxSpeed", 1f, read = { it.maxSpeed }, write = { c,v -> c.copy(maxSpeed = (v as Number).toFloat()) }),
+        Setting("throwCoeff", "抛掷系数", "number", "throwCoeff", 1f, read = { it.throwCoeff }, write = { c,v -> c.copy(throwCoeff = (v as Number).toFloat()) }),
+        Setting("snapThreshold", "吸附距离", "number", "snapThreshold", 1f, read = { it.snapThreshold }, write = { c,v -> c.copy(snapThreshold = (v as Number).toFloat()) }),
+        Setting("leapProbability", "飞跃概率（0～1）", "number", "leapProbability", 1f, read = { it.leapProbability }, write = { c,v -> c.copy(leapProbability = (v as Number).toFloat()) }),
+        Setting("forageMultiplier", "觅食移动倍率", "number", "forageMultiplier", 1f, read = { it.forageMultiplier }, write = { c,v -> c.copy(forageMultiplier = (v as Number).toFloat()) }),
+        Setting("feedingFishScale", "食物大小", "number", "feedScale", 1f, read = { it.feedingFishScale }, write = { c,v -> c.copy(feedingFishScale = (v as Number).toFloat()) }),
+        Setting("feedingFishAlpha", "食物透明度（%）", "number", "feedAlpha", 1f, read = { it.feedingFishAlpha }, write = { c,v -> c.copy(feedingFishAlpha = (v as Number).toFloat()) }),
+        Setting("feedingMaxCount", "食物数量上限", "number", "feedMaxCount", 1f, read = { it.feedingMaxCount }, write = { c,v -> c.copy(feedingMaxCount = (v as Number).toInt()) }),
+        Setting("feedingExpireTime", "食物过期时间（秒）", "number", "feedExpire", 1f, read = { it.feedingExpireTime }, write = { c,v -> c.copy(feedingExpireTime = (v as Number).toInt()) }),
+        Setting("feedGrowFactor", "投食变大系数", "number", "feedGrow", 1f, read = { it.feedGrowFactor }, write = { c,v -> c.copy(feedGrowFactor = (v as Number).toFloat()) }),
+        Setting("thinkingTextSize", "碎碎念字号", "number", "thinkingTextSize", 1f, read = { it.thinkingTextSize }, write = { c,v -> c.copy(thinkingTextSize = (v as Number).toFloat()) }),
+        Setting("thinkingAlpha", "碎碎念透明度（%）", "number", "thinkingAlpha", 100f, read = { it.thinkingAlpha * 100f }, write = { c,v -> c.copy(thinkingAlpha = (v as Number).toFloat() / 100f) }),
+        Setting("thinkingOffset", "碎碎念偏移", "number", "thinkingOffset", 1f, read = { it.thinkingOffset }, write = { c,v -> c.copy(thinkingOffset = (v as Number).toFloat()) }),
+        Setting("feedingPeriodMin", "食物刷新最短时间（秒）", "number", "feedPeriod", side = "A", read = { it.feedingPeriodMin }, write = { c,v -> c.copy(feedingPeriodMin = (v as Number).toInt().coerceAtMost(c.feedingPeriodMax)) }),
+        Setting("feedingPeriodMax", "食物刷新最长时间（秒）", "number", "feedPeriod", side = "B", read = { it.feedingPeriodMax }, write = { c,v -> c.copy(feedingPeriodMax = (v as Number).toInt().coerceAtLeast(c.feedingPeriodMin)) }),
+        Setting("thinkingEmptyMin", "碎碎念最短空白时间（秒）", "number", "thinkingEmpty", side = "A", read = { it.thinkingEmptyMin }, write = { c,v -> c.copy(thinkingEmptyMin = (v as Number).toInt().coerceAtMost(c.thinkingEmptyMax)) }),
+        Setting("thinkingEmptyMax", "碎碎念最长空白时间（秒）", "number", "thinkingEmpty", side = "B", read = { it.thinkingEmptyMax }, write = { c,v -> c.copy(thinkingEmptyMax = (v as Number).toInt().coerceAtLeast(c.thinkingEmptyMin)) })
+    ).associateBy { it.key }
+    fun variables() = entries.values.map { EngineRegistry.Capability("self.config." + it.key, it.label, listOf("role"), "config", it.type, switchValue = it.type == "boolean") }
+    fun bindReads(registry: EngineRegistry, read: () -> PetConfigData) {
+        entries.values.forEach { setting -> registry.variable("self.config." + setting.key) { setting.read(read()) } }
+    }
+    data class Limits(val low: Float, val high: Float, val default: Any)
+    fun limits(bounds: PetBounds, setting: Setting): Limits? {
+        for (page in SettingsPage.entries) {
+            val p = bounds.getBlocking(page)
+            p.switches.firstOrNull { it.key == setting.bound }?.let { return Limits(0f, 1f, it.default) }
+            p.sliders.firstOrNull { it.key == setting.bound }?.let { return Limits(it.from, it.to, it.default) }
+            p.duals.firstOrNull { it.key == setting.bound }?.let {
+                return if (setting.side == "A") Limits(it.fromA,it.toA,it.defaultA) else Limits(it.fromB,it.toB,it.defaultB)
+            }
+        }
+        return null
+    }
+    fun apply(current: PetConfigData, key: String, operation: String, raw: Any?, limits: Limits?): PetConfigData {
+        val def = entries[key] ?: return current
+        val old = def.read(current)
+        val value: Any = when {
+            operation == "reset" -> limits?.default ?: def.read(PetConfigData())
+            operation == "toggle" -> !(old as? Boolean ?: return current)
+            def.type == "boolean" -> raw as? Boolean ?: return current
+            else -> {
+                val n = (raw as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return current
+                val previous = (old as Number).toDouble()
+                when (operation) { "add" -> previous+n; "subtract" -> previous-n; "multiply" -> previous*n; else -> n }
+            }
+        }
+        val safe = if (def.type == "number") {
+            val number = (value as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: return current
+            if (limits == null) return current
+            number.coerceIn(limits.low, limits.high.coerceAtLeast(limits.low))
+        } else value
+        return def.write(current, safe)
+    }
+    /** Creation is not a render event. Use the normal selector with only supported non-visual actions. */
+    fun initialize(ctx: Context, instanceId: String) {
+        val root = MaterialFunctionSupport.read(ctx, instanceId) ?: return
+        if (!FunctionAvailability.isConfigured(root)) return
+        val config = PetConfig.forRole(ctx, instanceId)
+        val bounds = PetBounds.forRole(ctx, instanceId)
+        var value = config.getBlocking()
+        val registry = EngineRegistry()
+        registry.event("role.instanceCreated")
+        bindReads(registry) { value }
+        registry.variable("self.scale") { value.scale }
+        registry.variable("self.name") { RoleStore.resolveDisplayName(ctx, instanceId) }
+        registry.variable("self.packName") { RoleStore.descriptorForInstance(ctx,instanceId)?.displayName }
+        registry.action("config.set") { a,c ->
+            val key = a.optString("setting")
+            val def = entries[key] ?: return@action
+            value = apply(value,key,a.optString("operation","set"),c.value(a.opt("value")),limits(bounds,def))
+            c.updateValue("self.config.$key",def.read(value))
+            c.updateValue("self.scale", value.scale)
+        }
+        listOf("size.set","size.add","size.subtract","size.multiply","size.reset").forEach { id ->
+            registry.action(id) { a,c ->
+                value = apply(value,"scale",id.substringAfter('.'),c.value(a.opt("value")),limits(bounds,entries.getValue("scale")))
+                c.updateValue("self.scale",value.scale)
+                c.updateValue("self.config.scale",value.scale)
+            }
+        }
+        FunctionEngine(root, registry).dispatch("role.instanceCreated")
+        runBlocking { config.update { value } }
+    }
+}

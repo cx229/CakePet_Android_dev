@@ -199,6 +199,7 @@ object RoleStore {
         }
         }
         UserHabits.applyToNewRole(ctx, inst.instanceId)
+        RoleSettingCapabilities.initialize(ctx, inst.instanceId)
     }
 
     /** 级联删除：移除某模板下的全部首页实例。 */

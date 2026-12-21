@@ -31,6 +31,9 @@ internal object RuleEngine {
         else setOf(fact(node))
     // Bounded authoring analysis. Unknown expressions are never treated as false.
     fun branches(node: JSONObject, limit: Int = 64): List<List<JSONObject>>? {
+        node.optJSONObject("signal")?.let { signal ->
+            return listOf(listOf(JSONObject().put("event", signal.optString("event"))) + EngineRegistry.objects(signal.optJSONArray("filters")))
+        }
         node.optJSONArray("any")?.let { array ->
             val result = mutableListOf<List<JSONObject>>()
             for (child in EngineRegistry.objects(array)) {

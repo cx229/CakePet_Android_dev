@@ -249,7 +249,13 @@ class PetView @JvmOverloads constructor(
         dispatchFunctionEvent("food.consumed", mapOf("food" to (eaten ?: food), "food.name" to eaten?.get("name"), "food.ownerName" to eaten?.get("ownerName"), "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
-    private fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
+    internal var authoredConfig = PetConfigData()
+    internal var onAuthoredSetting: ((String,String,Any?,Set<String>) -> Unit)? = null
+    private fun changeAuthoredSize(operation: String, action: org.json.JSONObject, context: FunctionContext) {
+        val chain = (context.payload["_settingChain"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+        onAuthoredSetting?.invoke("scale",operation,context.value(action.opt("value")),chain)
+    }
+    internal fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
         configuredEngine?.dispatch(event, payload)
     }
 
@@ -259,6 +265,12 @@ class PetView @JvmOverloads constructor(
         configuredEngine = imageManager.functionConfig?.let { root ->
             configureProximity(root)
             val registry = EngineRegistry()
+            registry.event("role.instanceCreated"); registry.event("config.changed")
+            RoleSettingCapabilities.bindReads(registry) { authoredConfig }
+            registry.action("config.set") { a,c ->
+                val chain = (c.payload["_settingChain"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
+                onAuthoredSetting?.invoke(a.optString("setting"), a.optString("operation","set"), c.value(a.opt("value")), chain)
+            }
             registry.event("role.nearEntered"); registry.event("role.nearLeft")
             registry.bindRoleQuery { roleQueryObjects }
             registry.variable("self.name") { configuredRoleName }
@@ -318,15 +330,15 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.scale") { getScale() }
             registry.variable("self.climbing") { physics.isClimbing }
             registry.variable("self.vy") { physics.vy }
-            registry.action("size.subtract") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("subtract", it) } }
-            registry.action("size.set") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("set", it) } }
-            registry.action("size.reset") { _, _ -> configuredSizeChange?.invoke("reset", 0f) }
+            registry.action("size.subtract") { a, c -> changeAuthoredSize("subtract",a,c) }
+            registry.action("size.set") { a, c -> changeAuthoredSize("set",a,c) }
+            registry.action("size.reset") { a, c -> changeAuthoredSize("reset",a,c) }
             registry.action("facing.reverse") { _, _ ->
                 when { flying -> flipX = !flipX; physics.isClimbing -> climbFlipX = !climbFlipX; physics.isSnapped -> snapFlipX = !snapFlipX; else -> flipX = !flipX }
             }
             registry.variable("self.bounds.scaleMax") { configuredScaleMax?.invoke() }
-            registry.action("size.add") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("add", it) } }
-            registry.action("size.multiply") { a, c -> c.number(a.opt("value"))?.toFloat()?.let { configuredSizeChange?.invoke("multiply", it) } }
+            registry.action("size.add") { a, c -> changeAuthoredSize("add",a,c) }
+            registry.action("size.multiply") { a, c -> changeAuthoredSize("multiply",a,c) }
             registry.action("facing.set") { a, _ ->
                 val left = when (a.optString("direction")) { "left" -> true; "right" -> false; else -> return@action }
                 when { flying -> flipX = left; physics.isClimbing -> climbFlipX = left; physics.isSnapped -> snapFlipX = left; else -> flipX = left }
@@ -337,7 +349,6 @@ class PetView @JvmOverloads constructor(
             registry.event("food.lureStarted")
             registry.event("physics.leapStarted")
             registry.variable("self.visible") { configuredVisible }
-            registry.variable("self.config.autoForage") { autoForage }
             registry.bindFoodQuery { foodQueryObjects }
             registry.action("food.lure.start") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
@@ -374,8 +385,6 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
             registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
             registry.variable("self.forageAvailable") { configuredFoodAvailable }
-            registry.variable("self.config.leapEnabled") { leapEnabled }
-            registry.variable("self.config.leapProbability") { leapProbability }
             registry.action("physics.leap") { a, _ ->
                 if (a.optString("target") == "randomOtherWall" && canStartLeap()) startLeapFlight("")
             }
@@ -394,11 +403,6 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.dragging") { physics.isDragging }
             registry.variable("self.throwing") { physics.isThrowing }
             registry.variable("self.flying") { flying }
-            registry.variable("self.config.moveEnabled") { !useStaticPool }
-            registry.variable("self.config.throwEnabled") { physics.throwEnabled }
-            registry.variable("self.config.throwCoeff") { physics.throwCoeff }
-            registry.variable("self.config.wallClimb") { wallClimb }
-            registry.variable("self.config.bounceVibrate") { bounceVibrateEnabled }
             registry.isPresentationProtected = imageManager::isPlayingForced
             registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
             registry.appendAnimation = imageManager::appendConfiguredMode
