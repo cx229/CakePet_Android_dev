@@ -144,7 +144,8 @@ class PetService : Service() {
         var expireRunnable: Runnable? = null,
         var visual: ImageModeManager.ModeVisual? = null, // 统一裁剪位图及其逻辑尺寸
         var animation: ImageModeManager.ModeClip? = null, // 每条食物自己的完整 Mode 播放位置
-        var modeId: String = "",         // 素材作者自定的 Mode ID（由 Functions 获取，不由代码指定）
+        var modeId: String = "",         // 当前食物动画入口
+        var foodName: String = modeId,   // 独立于动画的食物名称；创建后只由名称行为修改
         val packId: Int = 1,
         val roleId: String = ""
     )
@@ -765,7 +766,7 @@ class PetService : Service() {
                     val x = fish.lp.x + fish.lp.width / 2f
                     val y = fish.lp.y + fish.lp.height / 2f
                     val dx = x - cx; val dy = y - cy
-                    mapOf("object" to fish.iv, "source" to "food", "name" to fish.modeId, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
+                    mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
                         "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
                         "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
                         "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
@@ -1582,7 +1583,7 @@ class PetService : Service() {
         // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
         // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
         val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
-        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.let { layer -> mapOf("object" to layer.iv, "source" to "food", "name" to layer.modeId, "ownerName" to (interactionNames[layer.roleId]?.first ?: RoleStore.resolveDisplayName(this, layer.roleId))) }, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
+        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.let { layer -> mapOf("object" to layer.iv, "source" to "food", "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first ?: RoleStore.resolveDisplayName(this, layer.roleId))) }, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")
@@ -1693,15 +1694,26 @@ class PetService : Service() {
     }
 
     // 刷出一条食物：通过 functions.feed.food 选择完整 Mode，并保留原有位置/拖动/过期规则。
-    private fun configuredFoodEngine(roleId: String, iv: ImageView, onMode: (String) -> Unit): FunctionEngine? {
+    private fun configuredFoodEngine(roleId: String, iv: ImageView, onName: (String) -> Unit, onMode: (String) -> Unit): FunctionEngine? {
         val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
         registry.event("object.created")
+        var chosenName = ""
         registry.variable("self") { iv }
-        registry.bindAnimation { modes, _, _ ->
+        registry.variable("self.foodName") { fishLayers.firstOrNull { it.iv === iv }?.foodName ?: chosenName }
+        registry.action("food.name.set") { a, c ->
+            val name = (c.value(a.opt("name")) as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@action
+            chosenName = name
+            onName(name)
+            c.updateValue("self.foodName", name)
+        }
+        var chosenMode: String? = null
+        registry.bindAnimation { modes, _, avoid ->
             val manager = modeAssetsForRole(roleId)
-            val selected = modes.filter { manager.createClip(it) != null }.randomOrNull()
+            val candidates = modes.filter { manager.isPlayableMode(it) }
+            val selected = (if (avoid) candidates.filter { it != chosenMode }.ifEmpty { candidates } else candidates).randomOrNull()
             if (selected != null) {
+                chosenMode = selected
                 onMode(selected)
             }
         }
@@ -1718,7 +1730,11 @@ class PetService : Service() {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
         var initialMode: String? = null
-        val engine = configuredFoodEngine(roleId, iv) { selected ->
+        var initialName: String? = null
+        val engine = configuredFoodEngine(roleId, iv, onName = { name ->
+            initialName = name
+            fishLayers.firstOrNull { it.iv === iv }?.foodName = name
+        }) { selected ->
             initialMode = selected
             fishLayers.firstOrNull { it.iv === iv }?.let { layer ->
                 applyFoodMode(layer, selected)
@@ -1779,7 +1795,7 @@ class PetService : Service() {
         iv.setOnTouchListener(fishDragListener)
         try { windowManager.addView(iv, lp) } catch (_: Exception) { return }
         val layer = FishLayer(iv, lp, visual = visual, animation = clip, modeId = modeId,
-            packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId)
+            foodName = initialName ?: modeId, packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId)
         fishLayers.add(layer)
         if (engine != null) fishFunctionEngines[iv] = engine
         if (c.feedingBorderShow) setFishBorder(layer, true)
@@ -4156,7 +4172,7 @@ class PetService : Service() {
     private fun startRole(roleId: String) {
         // External intents and service restoration must obey the same minimum
         // requirement as the home-screen summon button; never erase the instance.
-        if (!MaterialFunctionSupport.hasPlayable(this, roleId, MaterialFunctionSupport.NORMAL)) return
+        if (!MaterialFunctionSupport.hasDisplay(this, roleId)) return
         val descriptor = RoleStore.descriptorForInstance(this, roleId) ?: RoleRegistry.byId(roleId) ?: return
         val rt = engines.getOrPut(roleId) {
             RoleRuntime(roleId, PetConfig.forRole(this, roleId), PetBounds.forRole(this, roleId))

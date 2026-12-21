@@ -17,6 +17,13 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private var modeChanged = true
     private val pendingFunctionForMode = mutableMapOf<String, List<String>>()
     private var frameMotionPending = true
+    private var frozenDisplay = false
+    private var fallbackLoaded = false
+    private var fallbackFrame: Pair<Bitmap, Pair<Int, Int>>? = null
+    private fun displayFallback(): Pair<Bitmap, Pair<Int, Int>>? {
+        if (!fallbackLoaded) { fallbackLoaded = true; fallbackFrame = assets.staticDisplayFrame() }
+        return fallbackFrame
+    }
     /** Active state-owned Functions path. A finished action chain resumes from this pool. */
     private var activeStateFunction: List<String>? = null
     /** Engine may choose an automatic function at a natural action boundary. */
@@ -44,12 +51,12 @@ class PetAnimationController(private val assets: ImageModeManager) {
     val globalH: Int get() = assets.globalH
     fun globalMaxSize(): Pair<Int, Int> = assets.globalMaxSize()
     fun currentBitmapSize(): Pair<Int, Int> = assets.currentBitmapSize()
-    fun currentBitmap(): Bitmap? = clip?.currentBitmap()
-    fun currentAnchor(): Pair<Int, Int> = clip?.currentAnchor() ?: (80 to 160)
+    fun currentBitmap(): Bitmap? = clip?.currentBitmap() ?: displayFallback()?.first
+    fun currentAnchor(): Pair<Int, Int> = clip?.currentAnchor() ?: displayFallback()?.second ?: (80 to 160)
     fun previewFrame(res: String): Bitmap? = assets.previewFrame(res)
     fun currentResName(): String? = clip?.currentResName
-    fun curDx(): Int = clip?.currentDx ?: 0
-    fun curDy(): Int = clip?.currentDy ?: 0
+    fun curDx(): Int = if (frozenDisplay) 0 else clip?.currentDx ?: 0
+    fun curDy(): Int = if (frozenDisplay) 0 else clip?.currentDy ?: 0
     fun getMode(): String = clip?.currentModeId ?: ""
     fun isPlayingForced(): Boolean = forced
     fun executingSnapFunction(): Boolean = currentFunctionPath.firstOrNull() == "snap"
@@ -101,7 +108,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     }
     /** Frame impulse is consumed once for initial frame, every advance and loop wrap. */
     fun consumeFrameDisplacement(): Pair<Int, Int>? {
-        if (!frameMotionPending) return null
+        if (!frameMotionPending || frozenDisplay) return null
         frameMotionPending = false
         return curDx() to curDy()
     }
@@ -220,6 +227,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (forced) return
         val next = assets.createClip(id) ?: return
         clip = next
+        frozenDisplay = false
         currentFunctionPath = consumeFunction(id)
         if (currentFunctionPath.isNotEmpty()) independentThinking = null
         normalFunctionPath = currentFunctionPath
@@ -231,6 +239,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun playOnce(id: String, endMode: String? = null, functionPath: List<String>? = null) {
         val next = assets.createClip(id) ?: return
         clip = next
+        frozenDisplay = false
         currentFunctionPath = consumeFunction(id, functionPath)
         if (currentFunctionPath.isNotEmpty()) independentThinking = null
         forced = true
@@ -252,6 +261,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         forcedReturn = null
         forcedStart = null
         clip = assets.createClip(currentName)
+        frozenDisplay = false
         currentFunctionPath = normalFunctionPath
         pendingFunctionForMode.clear()
         modeChanged = true
@@ -274,6 +284,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         configuredQueue.clear()
         val previousMode = getMode()
         assets.setPack(pack, refresh)
+        fallbackLoaded = false; fallbackFrame = null
         if (refresh && functionConfig != null) {
             clip = assets.createClip(previousMode)
             modeChanged = true
@@ -290,6 +301,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         currentFunctionPath = if (functionConfig != null) emptyList() else standbyPath()
         normalFunctionPath = currentFunctionPath
         clip = null
+        frozenDisplay = false
         if (functionConfig == null) selectInitialStandby()?.let { setMode(it) }
     }
 
@@ -311,6 +323,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
 
     /** 每帧只调用通用动画游标，待机池、飞跃等行为仍由宠物控制器决定。 */
     fun nextFrame(dtMs: Long): ImageModeManager.FrameStep {
+        if (frozenDisplay) return ImageModeManager.FrameStep(false)
         val current = clip ?: return ImageModeManager.FrameStep(false)
         // Physical flight never pauses a Mode's own frame timer or nextMode chain.
         val previousCycle = current.debugCycleCount
@@ -345,6 +358,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
             }
             if (endMode == null && onConfiguredSelection != null) {
                 val selected = onConfiguredSelection?.invoke() == true
+                if (!selected) { frozenDisplay = true; frameMotionPending = false }
                 return ImageModeManager.FrameStep(selected || step.changed)
             }
             val desired = endMode ?: activeStateMode() ?: pickStandbyMode(getMode())

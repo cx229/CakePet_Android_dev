@@ -1401,7 +1401,8 @@ class PetView @JvmOverloads constructor(
             val engine = configuredEngine
             if (root != null && engine != null) {
                 engine.reload(root)
-                if (imageManager.getMode().isEmpty()) dispatchFunctionEvent("animation.selection")
+                configureProximity(root)
+                dispatchFunctionEvent("animation.selection")
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
                 val (gw, gh) = imageManager.globalMaxSize()

@@ -47,7 +47,18 @@ object RolePackEditing {
     }
 
     fun showMissingStandby(activity: android.app.Activity, instanceId: String) {
-        showMissingFunctions(activity, instanceId, listOf(MaterialFunctionSupport.NORMAL))
+        val descriptor = RoleStore.descriptorForInstance(activity, instanceId)
+        val dialog = android.app.AlertDialog.Builder(activity)
+            .setTitle("素材包无法显示")
+            .setMessage("没有可显示的图片帧，请检查素材包中的动画资源。")
+            .setNegativeButton("关闭", null)
+        if (descriptor?.source == RoleSource.FILES) dialog.setPositiveButton("检查动画") { _, _ ->
+            activity.startActivity(android.content.Intent(activity, RolePackEditorActivity::class.java).apply {
+                putExtra("role_id", descriptor.id)
+                putExtra("initial_modes_page", true)
+            })
+        }
+        dialog.show()
     }
 
     fun newId() = "custom_" + UUID.randomUUID().toString().replace("-", "").take(16)

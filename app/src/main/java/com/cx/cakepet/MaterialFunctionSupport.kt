@@ -22,7 +22,8 @@ internal object MaterialFunctionSupport {
 
     fun available(root: JSONObject, path: List<String>, imageAvailable: (String) -> Boolean = { true }): Boolean {
         val modes = root.optJSONObject("modes") ?: return false
-        val candidates = if (FunctionAvailability.isConfigured(root) && path == NORMAL) FunctionAvailability.initialModes(root) else parseFunctions(root)[path].orEmpty()
+        if (FunctionAvailability.isConfigured(root) && path == NORMAL) return FunctionAvailability.displayFrames(root).any { imageAvailable(it.optString("res")) }
+        val candidates = parseFunctions(root)[path].orEmpty()
         return candidates.any { start ->
             val visited = mutableSetOf<String>()
             var current: String? = start
@@ -81,6 +82,8 @@ internal object MaterialFunctionSupport {
         "自动觅食" -> FORAGE
         else -> null // Bare climbing has physical state but no mandatory climb-only animation.
     }
+
+    fun hasDisplay(ctx: Context, instanceId: String): Boolean = hasPlayable(ctx, instanceId, NORMAL)
 
     fun hasPlayable(ctx: Context, instanceId: String, path: List<String>): Boolean {
         val root = read(ctx, instanceId) ?: return false

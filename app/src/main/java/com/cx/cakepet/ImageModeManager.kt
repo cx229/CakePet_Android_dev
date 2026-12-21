@@ -522,6 +522,22 @@ class ImageModeManager(
         physicalCanvasSide = resolvePhysicalCanvasSide()
     }
 
+    internal fun staticDisplayFrame(): Pair<Bitmap, Pair<Int, Int>>? {
+        val root = currentPack.functionConfig ?: return null
+        for (frame in FunctionAvailability.displayFrames(root)) {
+            val res = frame.optString("res")
+            val align = frame.optString("verticalAlign", "bottom")
+            val transform = frame.optString("transform", "none")
+            val result = runCatching {
+                val bitmap = loadBitmap(res, align, transform) ?: return@runCatching null
+                bitmap to frameAnchor(res, frame.optInt("anchorX", -1),
+                    if (frame.has("anchorY") && !frame.isNull("anchorY")) frame.optInt("anchorY") else null, align, transform)
+            }.getOrNull()
+            if (result != null) return result
+        }
+        return null
+    }
+
     fun frameBitmap(resName: String): Bitmap? = loadBitmap(resName)
 
     /**

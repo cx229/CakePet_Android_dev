@@ -27,6 +27,34 @@ internal class EngineRegistry {
             "反弹振动" to setOf("physics.bounce", "vibration.bounce", "self.config.bounceVibrate")
         )
 
+        val conditionGroupOrder = listOf("逻辑组合", "自定义变量", "用户交互", "角色状态", "移动与物理", "角色交互", "食物交互", "对象属性", "对象设置", "其他引擎事件", "对象与事件属性", "其他事件参数")
+        val actionGroupOrder = listOf("表现", "自定义变量", "对象属性", "目标移动", "移动与物理", "食物交互", "反馈", "其他行为")
+        fun eventGroup(d: Capability): String = when (d.category) {
+            "input", "menu" -> "用户交互"
+            "physics" -> "移动与物理"
+            "roleInteraction" -> "角色交互"
+            "food", "object" -> "食物交互"
+            else -> "其他引擎事件"
+        }
+        fun variableGroup(d: Capability): String = when {
+            d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> "对象设置"
+            d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable") -> "食物交互"
+            d.type == "boolean" && d.scopes == listOf("role") -> "角色状态"
+            else -> "对象属性"
+        }
+        fun actionGroup(d: Capability): String = when (d.id) {
+            "animation.set", "thinking.set", "animation.reselect" -> "表现"
+            "movement.approach", "movement.retreat", "movement.targetStop", "physics.leapTo" -> "目标移动"
+            "movement.forage", "movement.forageStop", "facing.food" -> "食物交互"
+            else -> when (d.category) {
+                "physics", "movement", "velocity" -> "移动与物理"
+                "food" -> "食物交互"
+                "size", "facing", "property" -> "对象属性"
+                "vibration" -> "反馈"
+                "variable" -> "自定义变量"
+                else -> "其他行为"
+            }
+        }
         fun booleanValueLabel(id: String, value: Boolean): String =
             if (variableDefinitions[id.removeSurrounding("[", "]")]?.switchValue == true) {
                 if (value) "开" else "关"
@@ -79,6 +107,8 @@ internal class EngineRegistry {
             "role.nearEntered" -> "其他角色进入设定距离时触发一次，可读取本次遇到的角色。"
             "role.nearLeft" -> "其他角色离开设定距离时触发一次。"
             "self.name" -> "当前角色的名称，可由玩家单独修改。"
+            "self.foodName" -> "当前食物的名称，与播放的动画无关。"
+            "food.name.set" -> "为当前食物设置名称，角色可以按名称区分不同食物。"
             "self.packName" -> "当前角色使用的素材包名称。"
             "self.targetMoving" -> "角色是否正在向目标靠近或远离。"
             "facing.target" -> "朝向查询或事件提供的对象。"
@@ -190,7 +220,7 @@ internal class EngineRegistry {
             "event.role.name" -> "本次互动角色的实例名称，默认使用素材包名称。"
             "event.role.packName" -> "本次互动角色使用的素材包名称。"
             "event.role.distance" -> "两者显示边界之间的距离，以自身角色宽度为单位。"
-            "event.food.name" -> "本次吃到的食物动画名称。"
+            "event.food.name" -> "本次吃到的食物名称。"
             "event.food.ownerName" -> "本次吃到的食物所属角色的名称。"
             "property.name" -> "对象的名称，可用于筛选目标。"
             "property.packName" -> "角色使用的素材包名称。"
@@ -246,7 +276,7 @@ internal class EngineRegistry {
             Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
-            Capability("object.created", "食物创建", listOf("food"), "object", "", listOf()),
+            Capability("object.created", "食物创建时", listOf("food"), "object", "", listOf()),
             Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
@@ -281,11 +311,13 @@ internal class EngineRegistry {
             Capability("self.config.throwCoeff", "抛掷系数", listOf("role"), "self", "number", listOf()),
             Capability("self.config.wallClimb", "攀岩开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
             Capability("self.config.bounceVibrate", "反弹振动开关", listOf("role"), "self", "boolean", listOf(), switchValue = true),
+            Capability("self.foodName", "食物名称", listOf("food"), "self", "string"),
             Capability("self", "自身", listOf("food"), "self", "object", listOf()),
             Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
             Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf(), switchValue = true)
         ).associateBy { it.id }
         val actionDefinitions = listOf(
+            Capability("food.name.set", "设置食物名称", listOf("food"), "property", parameters = listOf(Parameter("name", "string"))),
             Capability("facing.target", "朝向对象", listOf("role"), "facing", parameters = listOf(Parameter("target", "object"))),
             Capability("movement.approach", "靠近对象", listOf("role"), "movement", parameters = listOf(Parameter("target", "object"), Parameter("distance", "number", false, defaultValue = "0.5"), Parameter("speed", "number", false, defaultValue = "1"))),
             Capability("movement.retreat", "远离对象", listOf("role"), "movement", parameters = listOf(Parameter("target", "object"), Parameter("distance", "number", false, defaultValue = "2"), Parameter("speed", "number", false, defaultValue = "1"))),

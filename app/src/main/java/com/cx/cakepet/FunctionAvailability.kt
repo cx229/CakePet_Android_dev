@@ -108,6 +108,22 @@ internal object FunctionAvailability {
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.distinct().map { id to it }
         }
     }
+    fun displayFrames(root: JSONObject): List<JSONObject> {
+        val modes = root.optJSONObject("modes") ?: return emptyList()
+        val functions = root.optJSONObject("functions")
+        val roleModes = linkedSetOf<String>()
+        val otherModes = linkedSetOf<String>()
+        functions?.keys()?.forEach { id ->
+            val fn = functions.optJSONObject(id) ?: return@forEach
+            val target = if (fn.optString("scope", "role") == "role") roleModes else otherModes
+            EngineRegistry.objects(fn.optJSONArray("actions")).filter { it.optString("type") == "animation.set" }
+                .forEach { target.addAll(EngineRegistry.strings(it.optJSONArray("modes"))) }
+        }
+        val all = modes.keys().asSequence().toList()
+        return (roleModes + all.filter { it !in otherModes } + all).flatMap { id ->
+            EngineRegistry.objects(modes.optJSONObject(id)?.optJSONArray("frames")).filter { it.optString("res").isNotBlank() }
+        }
+    }
     fun initialModes(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         val normal = related(root,listOf("standby/pool")).flatMap { id ->
