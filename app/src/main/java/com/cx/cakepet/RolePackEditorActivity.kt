@@ -4821,7 +4821,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ConditionSummary(node: JSONObject): String {
         if (node.has("any")) return "任一条件组合（${EngineRegistry.objects(node.optJSONArray("any")).size} 组）"
         val facts = if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")) else listOf(node)
-        val priority = facts.sortedBy { if (it.has("event")) 0 else if (it.has("query")) 1 else if (it.optJSONArray("compare")?.optString(0) in setOf("[self.snapped]", "[self.dragging]", "[self.throwing]", "[self.idle]", "[self.snapIdle]")) 2 else 3 }
+        val priority = facts.sortedBy { if (it.has("event") || it.has("proximity")) 0 else if (it.has("query")) 1 else if (it.optJSONArray("compare")?.optString(0) in setOf("[self.snapped]", "[self.dragging]", "[self.throwing]", "[self.idle]", "[self.snapIdle]")) 2 else 3 }
         return v2CompactList(priority.map(::v2ConditionLabel), 2).ifBlank { "无额外条件" }
     }
 
@@ -5393,6 +5393,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         add("自定义变量", "＋ 新建变量", JSONObject().put("newUserVariable", true))
         if (queryAlias == null) {
+            v2QueryOutputs(context).forEach { alias ->
+                val role = alias.startsWith("role")
+                (if (role) catalog.roleProperties else catalog.foodProperties).forEach { p ->
+                    add("查询结果", (if (role) "查询角色的" else "查询食物的") + v2FoodPropertyLabel(p.id), compare("$alias.${p.id}", p.type))
+                }
+            }
             events.filter { it.id in selectedEvents }.flatMap { it.parameters }.distinctBy { it.id }.forEach {
                 add("当前事件参数", catalog.parameterLabel(it.id), compare("event.${it.id}", it.type))
             }
@@ -5517,6 +5523,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         fields.forEach { typesById["event.${it.id}"] = it.type }
                         properties.forEach { typesById["$queryAlias.${it.id}"] = it.type }
                         val old = a?.optString(0).orEmpty().removeSurrounding("[", "]")
+                        // A previously chosen query output keeps its property type when edited.
+                        if (old.startsWith("role.") || old.startsWith("food.")) {
+                            val alias = old.substringBefore(".")
+                            (if (alias == "role") catalog.roleProperties else catalog.foodProperties).forEach { typesById["$alias.${it.id}"] = it.type }
+                        }
                         val keys = (typesById.keys + listOf(old).filter { it.isNotBlank() }).distinct().ifEmpty { listOf("self") }
                         var lhs = old.takeIf { it in keys } ?: keys.first()
                         var previous: Any? = a?.opt(2)
@@ -5584,6 +5595,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         }
                         drawSaved(); v2AddSection(content, saveCard)
                         var where = q.optJSONObject("where") ?: JSONObject().put("compare", if (isRole) JSONArray().put("[$alias.distance]").put("<=").put(1.0) else JSONArray().put("[$alias.held]").put("==").put(true))
+                        if (isRole && !where.has("all") && !where.has("any")) where = JSONObject().put("all", JSONArray().put(where))
                         val filter = v2Text(v2ConditionLabel(where),12f)
                         content.addView(filter)
                         content.addView(button("编辑筛选条件") { v2EditCondition(where,scope,alias) { where=it; filter.text=v2ConditionLabel(it) } })

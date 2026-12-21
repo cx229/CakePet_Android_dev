@@ -41,7 +41,7 @@ internal class EngineRegistry {
             "size.add", "size.subtract", "size.set", "size.multiply", "size.reset" -> "system:size"
             "velocity.set" -> "system:velocity"
             "facing.food", "facing.target", "facing.randomize", "facing.reverse", "facing.set" -> "system:facing"
-            "movement.approach", "movement.retreat", "movement.targetStop", "physics.leapTo" -> "system:velocity"
+            "movement.approach", "movement.retreat", "movement.targetStop", "movement.forage", "movement.forageStop", "physics.leapTo", "physics.leap" -> "system:velocity"
             "variable.set", "variable.clear" -> "variable:" + action.optString("variable").removePrefix("self.vars.")
             else -> null
         }

@@ -85,6 +85,7 @@ internal object RuleEngine {
     }
     private fun implies(a: JSONObject, b: JSONObject): Boolean {
         if (fact(a) == fact(b)) return true
+        if (a.has("proximity") && b.has("event") && eventId(a) == eventId(b)) return true
         val x = comparison(a) ?: return false
         val y = comparison(b) ?: return false
         if (x.key != y.key) return false
@@ -94,9 +95,14 @@ internal object RuleEngine {
         if (x.op == "==" && y.op == "!=") return x.value != y.value
         return x.op == y.op && x.value == y.value
     }
+    private fun eventId(node: JSONObject): String = node.optJSONObject("proximity")?.let {
+        if (it.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered"
+    } ?: node.optString("event")
     private fun conflicts(a: JSONObject, b: JSONObject): Boolean {
         if (opposite(a,b)) return true
-        val ae = a.optString("event"); val be = b.optString("event")
+        val ae = eventId(a); val be = eventId(b)
+        val ap = a.optJSONObject("proximity"); val bp = b.optJSONObject("proximity")
+        if (ap != null && bp != null && ap.optDouble("distance") != bp.optDouble("distance")) return true
         if (ae.isNotBlank() && be.isNotBlank()) return ae != be
         val x = comparison(a) ?: return false
         val y = comparison(b) ?: return false
@@ -121,11 +127,11 @@ internal object RuleEngine {
         val alternatives = branches(condition) ?: return listOf(listOf(condition))
         val results = mutableListOf<List<JSONObject>>()
         for (facts in scenarios.filter(::consistent)) {
-            val events = facts.map { it.optString("event") }.filter { it.isNotBlank() }
+            val events = facts.map(::eventId).filter { it.isNotBlank() }
             val instant = events.any { (EngineRegistry.Catalog.eventDefinitions[it]?.dispatchPolicy ?: "event") == "event" }
             for (candidate in alternatives) {
                 // State-only functions do not participate in ordinary instantaneous event dispatch.
-                if (forDispatch && instant && candidate.none { it.has("event") }) continue
+                if (forDispatch && instant && candidate.none { eventId(it).isNotBlank() }) continue
                 if (!consistent(facts + candidate)) continue
                 val missing = candidate.filterNot { target -> facts.any { implies(it,target) } }
                 if (missing.isEmpty()) return listOf(emptyList())

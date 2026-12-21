@@ -93,7 +93,6 @@ class PetView @JvmOverloads constructor(
     private var movementAway = false
     private var movementDistance = 0.5
     private var movementSpeed = 1.0
-    private var movementSeconds = 0f
     private var targetMovedThisTick = false
     private var directedLeapPoint: Pair<Float, Float>? = null
 
@@ -173,10 +172,10 @@ class PetView @JvmOverloads constructor(
         if (configuredLureSnap != null) endFoodLure(false)
         physics.vx = 0f; physics.vy = 0f
         movementTarget = id; movementSource = source; movementAway = away
-        movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0); movementSeconds = 0f
+        movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0)
     }
 
-    private fun stopTargetMovement() { movementTarget = null; movementSeconds = 0f }
+    private fun stopTargetMovement() { movementTarget = null }
 
     // Explicit target travel owns only bounded locomotion, not food consumption or animations.
     private fun updateTargetMovement(dt: Float) {
@@ -190,8 +189,6 @@ class PetView @JvmOverloads constructor(
         val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
         val distance = (target["gapWidths"] as? Number)?.toDouble() ?: (target["distance"] as? Number)?.toDouble() ?: return
         if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { stopTargetMovement(); return }
-        movementSeconds += dt
-        if (movementSeconds > 30f) { stopTargetMovement(); return }
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val forward = mapLocalToScreen(1f, 0f, side)
         var projected = dx * forward.first + dy * forward.second
@@ -208,6 +205,7 @@ class PetView @JvmOverloads constructor(
             val to = perimeterArc(p.first, p.second, minX, maxX, minY, maxY, w, h)
             val perimeter = 2f * (w + h)
             val plus = ((to - from) % perimeter + perimeter) % perimeter
+            if (movementAway && kotlin.math.abs(plus - (perimeter - plus)) <= (width.coerceAtLeast(1) * movementSpeed * dt).toFloat() * 2f) { stopTargetMovement(); return }
             projected = if (plus <= perimeter - plus) plus else -(perimeter - plus)
         }
         if (kotlin.math.abs(projected) < 0.5f) {
@@ -344,6 +342,7 @@ class PetView @JvmOverloads constructor(
             registry.action("food.lure.start") { a, c ->
                 val target = c.value(a.opt("target")) as? Map<*, *>
                 if (target?.get("object") != null && target["source"] != "role") {
+                    stopTargetMovement()
                     configuredLureTarget = target["object"]
                     configuredLureSnap = physics.isSnapped
                     imageManager.forageSelected = false
@@ -358,6 +357,7 @@ class PetView @JvmOverloads constructor(
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
                 if (x != null && y != null && target?.get("object") != null && target["source"] != "role" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool) {
+                    stopTargetMovement()
                     configuredForageTarget = target["object"]
                     forageActive = true
                     forageTargetX = x; forageTargetY = y
@@ -423,6 +423,7 @@ class PetView @JvmOverloads constructor(
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
             registry.action("animation.reselect") { _, _ -> dispatchFunctionEvent("state.resume") }
             registry.action("velocity.set") { a, c ->
+                stopTargetMovement()
                 val x = c.number(a.opt("x"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
                 val y = c.number(a.opt("y"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
                 physics.vx = x; physics.vy = y
