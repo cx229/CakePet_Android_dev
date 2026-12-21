@@ -6650,7 +6650,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val status = if (dirty) "待保存" else if (editKey != null) "已单独配置" else if (inheritCount > 0) "沿用已有配置" else "默认"
                     card.addView(v2Header("功能执行关系",status))
                     if (inheritCount > 1) card.addView(v2Note("当前沿用多处配置。单独保存后，本组合将按此处显示的关系执行。"))
-                    else if (editKey == null && selection.isEmpty() && excluded.isEmpty()) card.addView(v2Note("各功能满足自身条件时，均可执行。"))
+                    else if (editKey == null && selection.isEmpty() && excluded.isEmpty()) card.addView(v2Note("满足自身条件及触发概率的功能均可执行。"))
                     fun functionRow(id: String, group: JSONObject? = null): LinearLayout {
                         val fn = all[id]
                         val relation = byId[id]
@@ -6672,15 +6672,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     selection.forEachIndexed { index,g ->
                         val ids = v2GroupIds(g)
                         // Keep unrelated inherited groups intact, but do not fill this screen with them.
-                        val visible = if (editKey != null || dirty) ids else ids.filter { it in byId }
-                        if (visible.isNotEmpty()) {
+                        val visible = ids.filter { it in byId || all[it] == null }
+                        if (visible.isNotEmpty() || (editKey != null && ids.isNotEmpty())) {
                             val group = v2Section()
                             val ranked = g.optString("type") in setOf("ranked","priority")
-                            group.addView(v2Header(if (ranked) "优先执行其中一个" else "随机执行其中一个","编辑") { editGroup(index) })
+                            group.addView(v2EditRow(if (ranked) "优先执行其中一个" else "随机执行其中一个","",{ editGroup(index) }) {
+                                optionsDialog("执行关系",listOf("编辑关系","移除关系")) { option ->
+                                    if (option == 0) editGroup(index) else { selection.removeAt(index); modified() }
+                                }
+                            }.apply { background = null })
                             visible.sortedBy { v2RuleRank(g,it) }.forEach { id -> group.addView(functionRow(id,g),LinearLayout.LayoutParams(-1,-2).apply { leftMargin = px(4); topMargin = px(4) }) }
-                            if (ids.size > visible.size) group.addView(v2Note("另有 ${ids.size-visible.size} 个成员不参与当前条件。"))
+                            if (ids.size > visible.size) group.addView(v2Note("另有 ${ids.size-visible.size} 个成员不参与当前条件。点击标题查看。"))
                             if (ranked && g.optString("type") == "ranked") group.addView(v2Note("优先级数字越小越优先，同级按权重随机。"))
-                            group.addView(v2Header("移除这一执行关系","") { selection.removeAt(index); modified() })
                             v2AddSection(card,group)
                         }
                     }
@@ -6716,12 +6719,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             val names = items.joinToString("、") { name(it.id) }
                             val label = v2RuleResourceLabel(resource)
                             val summary = (if (items.isNotEmpty()) names+"\n" else "") +
-                                (if (resource in exclusive) "仅执行首个对应行为" else if (resource == "animation") "可能同时播放动画" else "可能共同执行"+label+"行为")
+                                (when {
+                                    resource in exclusive -> "仅执行首个对应行为"
+                                    resource == "animation" -> "可能同时播放动画"
+                                    resource == "thinking" -> "可能同时设置碎碎念"
+                                    else -> "可能同时修改"+label
+                                })
                             val row = v2EditRow(label,summary,{
-                                optionsDialog("调整"+label+"关系",listOf("调整功能执行关系","仅调整"+label+"执行方式")) { option ->
-                                    if (option == 0) {
-                                        if (items.size >= 2) editGroup(null,items.map { it.id }) else editGroup(null)
-                                    } else editResource(resource)
+                                if (items.size < 2) editResource(resource)
+                                else optionsDialog("调整"+label+"关系",listOf("调整功能执行关系","仅调整"+label+"执行方式")) { option ->
+                                    if (option == 0) editGroup(null,items.map { it.id }) else editResource(resource)
                                 }
                             })
                             card.addView(row)
@@ -6766,7 +6773,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         v2AddSection(form,more)
                     }
                 }
-                if (draft != null && dirty) form.addView(v2Note("保存后随当前功能一起保存。"))
+                if (draft != null && (dirty || draft.pending.isNotEmpty())) form.addView(v2Note("规则随当前功能一同保存。"))
             }
             draw()
             ({ save() })

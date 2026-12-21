@@ -59,7 +59,8 @@ internal object RuleEngine {
         if (!lhs.startsWith("[") || !lhs.endsWith("]")) return null
         val rhs = arr.opt(2) ?: return null
         if (rhs !is Number && rhs !is Boolean && rhs !is String) return null
-        if (rhs is String && rhs.startsWith("[")) return null
+        if (rhs is String && rhs.startsWith("[") && rhs.endsWith("]")) return null
+        if (negated != null && rhs !is Boolean) return null
         val raw = arr.optString(1)
         val op = if (negated == null) raw else when (raw) {
             "==" -> "!="; "!=" -> "=="; ">" -> "<="; ">=" -> "<"; "<" -> ">="; "<=" -> ">"; else -> return null
@@ -87,6 +88,7 @@ internal object RuleEngine {
         val x = comparison(a) ?: return false
         val y = comparison(b) ?: return false
         if (x.key != y.key) return false
+        if (x.op == "!=" && x.value is Number) return false
         numericPossible(x,y,true)?.let { return !it }
         if (x.value is Number || y.value is Number || x.value::class != y.value::class) return false
         if (x.op == "==" && y.op == "!=") return x.value != y.value
@@ -111,7 +113,7 @@ internal object RuleEngine {
     fun consistent(facts: List<JSONObject>): Boolean = facts.indices.none { i ->
         (i+1 until facts.size).any { j -> conflicts(facts[i],facts[j]) }
     }
-    /** Null = known incompatible; empty list = already satisfied; otherwise alternative additions.
+    /** Empty outer list = known incompatible; empty inner list = already satisfied; otherwise alternative additions.
      * Unsupported logical expansions are retained as an unknown whole condition, not guessed.
      */
     fun additions(condition: JSONObject, scene: JSONObject, forDispatch: Boolean = false): List<List<JSONObject>> {
