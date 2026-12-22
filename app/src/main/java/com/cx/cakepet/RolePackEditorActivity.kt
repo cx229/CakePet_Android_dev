@@ -5519,7 +5519,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2GroupedPicker(title: String, groups: Map<String, List<Pair<String, JSONObject>>>,
-                                direct: Set<String> = emptySet(), choose: (JSONObject, () -> Unit) -> Unit) {
+                                direct: Set<String> = emptySet(),
+                                opensDetails: (JSONObject) -> Boolean = { true },
+                                choose: (JSONObject, () -> Unit) -> Unit) {
         lateinit var dialog: android.app.Dialog
         dialog = editor(title, readOnly = true) { form ->
             val opened = mutableSetOf<String>()
@@ -5529,6 +5531,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val body = row.getChildAt(0) as LinearLayout
                 body.removeViewAt(0)
                 body.addView(v2TitleWithHelp(name, v2PickerHelp(node), 13f), 0)
+                // The right-hand symbol describes the actual click destination.
+                // Keep the original hit area and help button independent of selection.
+                val opens = opensDetails(node)
+                (row.getChildAt(1) as TextView).apply {
+                    text = if (opens) "›" else "○"
+                    contentDescription = if (opens) "打开详细设置" else "直接确认选择"
+                }
                 return row
             }
             fun redraw() {
@@ -5794,6 +5803,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    /** The same predicate controls both the picker indicator and the click route. */
+    private fun v2ConditionOpensDetails(node: JSONObject): Boolean =
+        node.optBoolean("newUserVariable") || !node.has("event")
+
     private fun v2ChooseCondition(scope: String, queryAlias: String? = null, context: JSONObject? = null, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
         val choices = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
@@ -5852,12 +5865,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         add("逻辑组合", "任一满足", JSONObject().put("any", JSONArray()))
         add("逻辑组合", "不满足", JSONObject().put("not", JSONObject()))
         val groups = v2OrderedGroups(choices, catalog.conditionGroupOrder(scope))
-        v2GroupedPicker("添加条件", groups) { node, finish ->
+        v2GroupedPicker("添加条件", groups, opensDetails = ::v2ConditionOpensDetails) { node, finish ->
             val accept: (JSONObject) -> Unit = { done(it); finish() }
             if (node.optBoolean("newUserVariable")) v2CreateVariable { id ->
                 val variable = root.optJSONObject("variables")?.optJSONObject(id)
                 v2EditCondition(compare("self.vars.$id", variable?.optString("type") ?: "number"), scope, queryAlias, accept)
-            } else if (node.has("event")) accept(node) else v2EditCondition(node, scope, queryAlias, accept)
+            } else if (v2ConditionOpensDetails(node)) v2EditCondition(node, scope, queryAlias, accept) else accept(node)
         }
     }
 
@@ -5872,7 +5885,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         if (scope == "role") groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify")) + if(initializing) emptyList() else listOf("修改朝向" to JSONObject().put("type", "facing.modify")))
         val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
-        v2GroupedPicker("添加行为", ordered, setOf("表现")) { node, finish ->
+        // All current action entries open an editor, including parameterless actions
+        // which still expose the optional behavior execution condition.
+        v2GroupedPicker("添加行为", ordered, setOf("表现"), opensDetails = { true }) { node, finish ->
             v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
         }
     }
@@ -6093,7 +6108,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val newType = when(expected) { "number", "boolean", "string", "object" -> expected; "edge" -> "number"; else -> null }
         groups.getOrPut("自定义变量") { mutableListOf() }.add("＋ 新建变量" to JSONObject().put("new", true))
-        v2GroupedPicker("选择变量", v2OrderedGroups(groups, listOf("自定义变量", "系统变量", "当前事件参数", "查询结果", "其他事件参数"))) { selected, finish ->
+        v2GroupedPicker("选择变量", v2OrderedGroups(groups, listOf("自定义变量", "系统变量", "当前事件参数", "查询结果", "其他事件参数")),
+            opensDetails = { it.optBoolean("new") }) { selected, finish ->
             if (selected.optBoolean("new")) v2CreateVariable(newType) { done("[self.vars.$it]"); finish() }
             else { done("[${selected.optString("id")}]"); finish() }
         }
