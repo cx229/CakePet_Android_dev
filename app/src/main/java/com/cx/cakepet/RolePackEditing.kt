@@ -187,8 +187,9 @@ object RolePackEditing {
         markChanged(id)
         // Validating every image on a text-only edit used to stall the UI.
         // Resource changes still perform the asset-readiness check.
-        if (RolePackageContract.validate(json).errors.isEmpty() &&
-            (!resourcesChanged || RolePackageContract.verifyAssets(directory, json).isEmpty()))
+        // A resource deletion can invalidate the last standby animation. Refresh
+        // even then: startRole already refuses an unplayable pack, preventing stale caches.
+        if (resourcesChanged || RolePackageContract.validate(json).errors.isEmpty())
             PetService.instance?.refreshMaterialPack(id)
     }
     fun export(ctx: Context, role: RoleDescriptor, uri: Uri) {

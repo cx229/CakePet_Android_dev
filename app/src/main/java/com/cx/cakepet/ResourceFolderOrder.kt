@@ -112,6 +112,16 @@ internal object ResourceFolderOrder {
         json.put("resourceOrder", tree.toJson())
     }
 
+    fun move(json: JSONObject, directory: File, source: String, target: String) {
+        val tree = load(directory)
+        val from = child(tree, source.substringBeforeLast('/', "")) ?: return
+        val to = child(tree, target.substringBeforeLast('/', "")) ?: return
+        val subtree = from.children.remove(source.substringAfterLast('/')) ?: Node()
+        to.children[target.substringAfterLast('/')] = subtree
+        pending[json] = tree
+        json.put("resourceOrder", tree.toJson())
+    }
+
     fun dissolve(json: JSONObject, directory: File, path: String, moved: Map<String, String>) {
         val tree = load(directory)
         val parent = child(tree, path.substringBeforeLast('/', "")) ?: return

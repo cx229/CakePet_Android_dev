@@ -1896,6 +1896,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private val resourceCachedViews = mutableMapOf<String, LinearLayout>()
     private val resourceCachedSignatures = mutableMapOf<String, String>()
     private val resourceImageRevisions = mutableMapOf<String, Int>()
+    private var rootImageListRevision = 0L
 
     /** Reuse unchanged folder trees without even recreating thumbnails or children. */
     private fun cachedResourceGroup(page: String, key: String): LinearLayout? {
@@ -1946,6 +1947,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 return buildString {
                     append(expandedResourceFolders.contains(
                         if (key.startsWith("u:")) "__root_ungrouped__" else key.removePrefix("d:")))
+                    if (key.startsWith("u:")) append(':').append(rootImageListRevision)
+                    if (key.startsWith("d:")) dir.walkTopDown().filter { it.isDirectory }
+                        .sortedBy { it.path }.forEach { append('|').append(it.relativeTo(draft).invariantSeparatorsPath) }
                     candidates.filter { it.isFile }.sortedBy { it.path }.forEach { file ->
                         val path = file.relativeTo(draft).invariantSeparatorsPath
                         append('|').append(path).append(':').append(file.length())
@@ -2129,6 +2133,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.visibility = View.GONE
         modePageRecycler = recycler
+        if (screen == "images") installResourceDrag(recycler)
     }
 
     /** Match the existing image-page two-button toolbar without new UI components. */
@@ -3572,7 +3577,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     /** Make a visible, uniquely numbered directory before returning to the image picker. */
-    private fun newResourceFolder(afterCreated: () -> Unit) {
+    private fun newResourceFolder(parentPath: String = "", afterCreated: () -> Unit) {
         editor("新建文件夹", compact = true) { box ->
             val field = entry(box, "文件夹名称", "", compact = true)
             val save: () -> Unit = {
@@ -3582,8 +3587,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         it == '/' || it == '\\' || it.code < 32 || it == ':'
                     }) { "请输入有效的文件夹名称" }
                 resourceChange { working, _, tx ->
-                    val directory = File(working, RolePackEditing.uniqueName(working, name))
+                    val parent = File(working, parentPath).canonicalFile
+                    require(parent.isDirectory && parent.toPath().startsWith(working.canonicalFile.toPath())) { "无效文件夹" }
+                    val directory = File(parent, RolePackEditing.uniqueName(parent, name))
                     tx.mkdir(directory)
+                    expandResourceParents(directory.relativeTo(working.canonicalFile).invariantSeparatorsPath + "/child")
                 }
                 handler.post { afterCreated() }
             }
@@ -5556,9 +5564,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val used = mutableMapOf<String, MutableList<Pair<String, Int>>>()
         val modes = root.getJSONObject("modes")
         modes.keys().forEach { mode ->
-            val frames = modes.getJSONObject(mode).getJSONArray("frames")
+            val frames = modes.optJSONObject(mode)?.optJSONArray("frames") ?: return@forEach
             for (i in 0 until frames.length()) {
-                val res = frames.getJSONObject(i).optString("res")
+                val res = frames.optJSONObject(i)?.optString("res") ?: continue
                 used.getOrPut(res) { mutableListOf() }.add(mode to i)
             }
         }
@@ -5656,6 +5664,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             roleExamples.clear()
             invalidateChainThumbs()
             tx.finish()
+            rootImageListRevision++
+            refreshLivePreviews()
         } catch (failure: Exception) {
             try { tx.rollback() }
             catch (rollbackFailure: Exception) { failure.addSuppressed(rollbackFailure) }
@@ -5771,12 +5781,330 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         expandedResourceFolders.remove(relative)
         expandedResourceFolders.removeAll { it.startsWith(relative + "/") }
+        if (!relative.contains('/')) expandedResourceFolders.add("__root_ungrouped__")
         images()
     }
 
+    private fun validMoveTarget(source: String, target: String): Boolean {
+        if (source.isBlank() || target == source || target.startsWith("$source/") ||
+            target == source.substringBeforeLast('/', "")) return false
+        val base = draft.canonicalFile
+        val from = File(base, source)
+        val to = File(base, target)
+        return from.exists() && to.isDirectory &&
+            from.canonicalFile.toPath().startsWith(base.toPath()) &&
+            to.canonicalFile.toPath().startsWith(base.toPath())
+    }
+
+    /** Move one real resource, keeping frame references and GIF timing metadata. */
+    private fun moveResource(source: String, destination: String): String {
+        require(validMoveTarget(source, destination)) { "请选择其他有效文件夹" }
+        var updated = source
+        val sourceWasFolder = File(draft, source).isDirectory
+        resourceChange { working, json, tx ->
+            val base = working.canonicalFile
+            val from = File(base, source).canonicalFile
+            val parent = File(base, destination).canonicalFile
+            val folder = from.isDirectory
+            val name = if (!File(parent, from.name).exists()) from.name
+                else if (folder) RolePackEditing.uniqueName(parent, from.name)
+                else RolePackEditing.uniqueName(parent, from.nameWithoutExtension, "." + from.extension)
+            val target = File(parent, name)
+            updated = target.relativeTo(base).invariantSeparatorsPath
+            // Preserve the old folder tree before the disk move is reconciled.
+            if (folder) ResourceFolderOrder.move(json, working, source, updated)
+            tx.rename(from, target)
+            if (!folder) {
+                val oldManifest = File(from.parentFile, "frames.json")
+                val oldJson = if (oldManifest.isFile) JSONObject(oldManifest.readText()) else null
+                val entries = oldJson?.optJSONArray("frames")
+                var timing: JSONObject? = null
+                if (oldJson != null && entries != null) {
+                    val kept = JSONArray()
+                    for (index in 0 until entries.length()) {
+                        val item = entries.opt(index)
+                        if ((item as? JSONObject)?.optString("file") == from.name)
+                            timing = JSONObject(item.toString()).put("file", target.name)
+                        else kept.put(item)
+                    }
+                    if (kept.length() != entries.length()) {
+                        oldJson.put("frames", kept)
+                        tx.replace(oldManifest) { it.writeText(oldJson.toString(2)) }
+                    }
+                }
+                val newManifest = File(parent, "frames.json")
+                if (timing != null || newManifest.isFile) {
+                    val newJson = if (newManifest.isFile) JSONObject(newManifest.readText()) else JSONObject()
+                    val existing = newJson.optJSONArray("frames") ?: JSONArray()
+                    val kept = JSONArray()
+                    for (index in 0 until existing.length()) {
+                        val item = existing.opt(index)
+                        if ((item as? JSONObject)?.optString("file") != target.name) kept.put(item)
+                    }
+                    timing?.let { kept.put(it) }
+                    newJson.put("frames", kept)
+                    tx.replace(newManifest) { it.writeText(newJson.toString(2)) }
+                }
+            }
+            remapResourcePaths(json, mapOf(source to updated))
+        }
+        if (sourceWasFolder) {
+            val oldExpanded = expandedResourceFolders.filter { it == source || it.startsWith("$source/") }
+            expandedResourceFolders.removeAll(oldExpanded.toSet())
+            oldExpanded.forEach { expandedResourceFolders.add(updated + it.removePrefix(source)) }
+        }
+        expandResourceParents(updated)
+        if (destination.isBlank()) expandedResourceFolders.add("__root_ungrouped__")
+        images()
+        Toast.makeText(this, "已移动至${destination.ifBlank { "未分组" }}", Toast.LENGTH_SHORT).show()
+        return updated
+    }
+
+    /** Exact image paths and directory prefixes; never alter frame properties. */
+    private fun remapResourcePaths(json: JSONObject, moved: Map<String, String>) {
+        fun visit(value: Any?) {
+            fun remap(old: String): String {
+                for ((from, to) in moved) {
+                    if (old == from) return to
+                    if (old.startsWith("$from/")) return to + old.removePrefix(from)
+                }
+                return old
+            }
+            when (value) {
+                is JSONObject -> value.keys().asSequence().toList().forEach { key ->
+                    if (key != "resourceOrder" && key !in setOf("note", "usage", "text", "groups", "name", "shortName", "authors")) {
+                        when (val child = value.opt(key)) {
+                            is String -> if (key == "res" || child.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")) {
+                                val next = remap(child)
+                                if (next != child) value.put(key, next)
+                            }
+                            else -> visit(child)
+                        }
+                    }
+                }
+                is JSONArray -> for (index in 0 until value.length()) {
+                    val child = value.opt(index)
+                    if (child is String && child.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")) {
+                        val next = remap(child)
+                        if (next != child) value.put(index, next)
+                    } else if (child !is String) visit(child)
+                }
+            }
+        }
+        visit(json)
+    }
+
+    private fun chooseResourceDestination(source: String, onMoved: (String) -> Unit = {}) {
+        var selected: String? = null
+        editor("移动到", compact = true, subtitle = File(source).name, confirmLabel = "移动") { box ->
+            val choices = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+            fun add(path: String, label: String, depth: Int) {
+                val radio = RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = label
+                    isEnabled = validMoveTarget(source, path)
+                    setPadding(px(8 + depth.coerceAtMost(8) * 12), px(4), px(8), px(4))
+                    setOnClickListener { selected = path }
+                }
+                choices.addView(radio, RadioGroup.LayoutParams(-1, -2))
+            }
+            add("", "未分组（根目录）", 0)
+            fun visit(directory: File, depth: Int) {
+                directory.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+                    .sortedBy { naturalOrder(it.name) }.forEach { folder ->
+                        val path = folder.relativeTo(draft).invariantSeparatorsPath
+                        if (path != source && !path.startsWith("$source/") &&
+                            folder.canonicalFile == File(directory.canonicalFile, folder.name)) {
+                            add(path, folder.name, depth)
+                            visit(folder, depth + 1)
+                        }
+                    }
+            }
+            visit(draft, 0)
+            box.addView(choices)
+            val save: () -> Unit = {
+                val target = requireNotNull(selected) { "请选择目标文件夹" }
+                onMoved(moveResource(source, target))
+            }
+            save
+        }
+    }
+
+    private data class ResourceDropTarget(val path: String, val expand: () -> Unit)
+    private data class ResourceDrag(val path: String)
+    private fun attachResourceDrag(row: View, path: String) {
+        row.setOnLongClickListener {
+            if (screen != "images") false
+            else row.startDragAndDrop(android.content.ClipData.newPlainText("resource", path),
+                View.DragShadowBuilder(row), ResourceDrag(path), 0)
+        }
+    }
+
+    /** One drag receiver on the outer list, so nested folders share one coordinate space. */
+    private fun installResourceDrag(recycler: RecyclerView) {
+        var source: String? = null
+        var hover: View? = null
+        var hoverSince = 0L
+        var oldForeground: android.graphics.drawable.Drawable? = null
+        var pointerX = 0f
+        var pointerY = 0f
+        var inside = false
+        fun clearHover() {
+            hover?.foreground = oldForeground
+            hover = null
+            oldForeground = null
+        }
+        fun targetAt(): View? {
+            val loc = IntArray(2)
+            recycler.getLocationOnScreen(loc)
+            val x = loc[0] + pointerX
+            val y = loc[1] + pointerY
+            val src = source ?: return null
+            fun find(view: View): View? {
+                if (!view.isShown) return null
+                val rect = android.graphics.Rect()
+                if (!view.getLocalVisibleRect(rect)) return null
+                val xy = IntArray(2)
+                view.getLocationOnScreen(xy)
+                rect.offset(xy[0], xy[1])
+                if (!rect.contains(x.toInt(), y.toInt())) return null
+                if (view is android.view.ViewGroup) {
+                    for (i in view.childCount - 1 downTo 0) find(view.getChildAt(i))?.let { return it }
+                }
+                val target = view.tag as? ResourceDropTarget
+                return if (target != null && validMoveTarget(src, target.path)) view else null
+            }
+            return find(recycler)
+        }
+        fun updateHover() {
+            val target = targetAt()
+            if (target !== hover) {
+                clearHover()
+                hover = target
+                hoverSince = android.os.SystemClock.uptimeMillis()
+                if (target != null) {
+                    oldForeground = target.foreground
+                    target.foreground = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = px(12).toFloat()
+                        setColor(0x1833AA66)
+                        setStroke(px(2), 0xFF32965D.toInt())
+                    }
+                }
+            } else if (target != null && android.os.SystemClock.uptimeMillis() - hoverSince >= 550) {
+                (target.tag as? ResourceDropTarget)?.expand?.invoke()
+            }
+        }
+        val ticker = object : Runnable {
+            override fun run() {
+                if (source == null || !recycler.isAttachedToWindow) { clearHover(); return }
+                if (inside) {
+                    val edge = px(64)
+                    if (pointerY < edge) recycler.scrollBy(0, -px(12))
+                    else if (pointerY > recycler.height - edge) recycler.scrollBy(0, px(12))
+                    updateHover()
+                }
+                recycler.postDelayed(this, 50)
+            }
+        }
+        recycler.setOnDragListener { _, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                    val drag = event.localState as? ResourceDrag
+                    if (drag == null) false else {
+                        source = drag.path
+                        recycler.removeCallbacks(ticker)
+                        recycler.post(ticker)
+                        true
+                    }
+                }
+                android.view.DragEvent.ACTION_DRAG_ENTERED, android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                    inside = true
+                    pointerX = event.x
+                    pointerY = event.y
+                    updateHover()
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> { inside = false; clearHover(); true }
+                android.view.DragEvent.ACTION_DROP -> {
+                    pointerX = event.x
+                    pointerY = event.y
+                    val destination = (targetAt()?.tag as? ResourceDropTarget)?.path
+                    val src = source
+                    clearHover()
+                    inside = false
+                    if (src != null && destination != null) {
+                        source = null
+                        recycler.removeCallbacks(ticker)
+                        recycler.post { attempt { moveResource(src, destination) } }
+                        true
+                    } else false
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    source = null
+                    inside = false
+                    clearHover()
+                    recycler.removeCallbacks(ticker)
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun confirmResourceDeletion(relative: String, directory: Boolean) {
+        val file = File(draft, relative)
+        val refs = imageUses().filterKeys { it == relative || directory && it.startsWith("$relative/") }
+        val missing = refs.values.flatten().groupingBy { it.first }.eachCount()
+        val modes = root.getJSONObject("modes")
+        val affected = modes.keys().asSequence().filter { name ->
+            modeChain(name, modes).any { it in missing }
+        }.toList()
+        val lostFunctions = RolePackNormalizer.supportedPaths.filter { path ->
+            val valid = functionAnimationsAt(path).filter(::playableMode)
+            valid.isNotEmpty() && valid.all { it in affected }
+        }
+        val imageCount = if (directory) file.walkTopDown().count(::isImage) else 1
+        val revision = RolePackEditing.revision(id)
+        val kind = if (directory) "文件夹" else "图片"
+        editor("删除$kind", compact = true,
+            subtitle = if (directory) "${file.name} · $imageCount 张图片及子文件夹" else file.name,
+            confirmLabel = "确认删除") { box ->
+            box.addView(text("删除后无法恢复。", 13f))
+            if (affected.isNotEmpty()) {
+                box.addView(text("受影响的动画", 14f).apply { setTextColor(getColor(R.color.cp_danger)) })
+                affected.forEach { name ->
+                    val row = detailListRow()
+                    row.addView(text(name + " · " + (missing[name]?.let { "缺失 $it 帧" } ?: "后续动画链失效"), 12f))
+                    box.addView(row, selectionRowParams())
+                }
+                if (lostFunctions.isNotEmpty()) {
+                    box.addView(text("以下功能将失去全部可用动画：", 13f).apply { setTextColor(getColor(R.color.cp_danger)) })
+                    lostFunctions.forEach { box.addView(text(functionPathName(it), 12f)) }
+                }
+                box.addView(text("动画帧及功能绑定将保留，可替换缺失图片修复。", 12f))
+            }
+            val save: () -> Unit = {
+                require(RolePackEditing.revision(id) == revision) { "素材包已变化，请重新确认删除" }
+                if (directory) {
+                    resourceChange { work, _, tx ->
+                        val target = File(work, relative)
+                        require(target.isDirectory && target.canonicalFile != work.canonicalFile) { "无效文件夹" }
+                        tx.delete(target)
+                    }
+                    expandedResourceFolders.removeAll { it == relative || it.startsWith("$relative/") }
+                    images()
+                } else deleteImage(relative)
+            }
+            save
+        }
+    }
+
     private fun showResourceFolderOptions(anchor: View, relative: String) {
-        UnifiedOptionMenu.show(anchor, listOf("重命名", "解散"), setOf("解散")) { choice ->
+        UnifiedOptionMenu.show(anchor, listOf("新建子文件夹", "重命名", "移动到", "解散", "删除"), setOf("解散", "删除")) { choice ->
             when (choice) {
+                "新建子文件夹" -> newResourceFolder(relative) { images() }
+                "移动到" -> chooseResourceDestination(relative)
+                "删除" -> confirmResourceDeletion(relative, true)
                 "重命名" -> renameDialog(relative, true)
                 "解散" -> showConfirmDialog(
                     title = "解散文件夹",
@@ -5790,11 +6118,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun deleteImage(relative: String) {
-        require(imageUses()[relative].orEmpty().isEmpty()) { "仍有动画引用，不能删除" }
         resourceChange { working, _, tx ->
             val file = File(working, relative)
             require(isImage(file))
             tx.delete(file)
+            val manifest = File(file.parentFile, "frames.json")
+            if (manifest.isFile) {
+                val json = JSONObject(manifest.readText())
+                val frames = json.optJSONArray("frames")
+                if (frames != null) {
+                    val kept = JSONArray()
+                    for (i in 0 until frames.length()) {
+                        val item = frames.opt(i)
+                        if ((item as? JSONObject)?.optString("file") != file.name) kept.put(item)
+                    }
+                    if (kept.length() != frames.length()) {
+                        json.put("frames", kept)
+                        tx.replace(manifest) { it.writeText(json.toString(2)) }
+                    }
+                }
+            }
         }
         images()
     }
@@ -5813,9 +6156,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 setBackgroundResource(R.drawable.bg_thumb_border)
                 setImageBitmap(thumb(File(draft, relative), 400))
             }, LinearLayout.LayoutParams(-1, px(200)))
-            previewCard.addView(text(relative, 12f).apply {
-                setTextColor(getColor(R.color.cp_note))
-                setPadding(px(2), px(6), px(2), px(2))
+            previewCard.addView(detailSectionHeader("所属文件夹",
+                relative.substringBeforeLast('/', "").ifBlank { "未分组" }) {
+                chooseResourceDestination(relative) { updated ->
+                    popup?.dismiss()
+                    imageDetails(updated)
+                }
             })
             addDetailSection(box, previewCard)
 
@@ -5865,27 +6211,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun imageOptions(anchor: View, relative: String) {
-        val users = imageUses()[relative].orEmpty()
-        UnifiedOptionMenu.show(anchor, listOf("大图及引用详情", "重命名", "替换图片", "删除"), setOf("删除")) { selected ->
+        UnifiedOptionMenu.show(anchor, listOf("大图及引用详情", "重命名", "移动到", "替换图片", "删除"), setOf("删除")) { selected ->
             when (selected) {
                 "大图及引用详情" -> imageDetails(relative)
                 "重命名" -> renameDialog(relative, false)
+                "移动到" -> chooseResourceDestination(relative)
                 "替换图片" -> {
                     resourceReplacePath = relative
                     resourcePicker.launch(arrayOf("image/*"))
                 }
-                "删除" -> if (users.isNotEmpty()) {
-                    showConfirmDialog(
-                        title = "图片正在使用",
-                        bodyHtml = "该图片被 ${users.size} 帧引用，不能直接删除。",
-                        positiveText = "知道了"
-                    ) { }
-                } else showConfirmDialog(
-                    title = "删除图片",
-                    bodyHtml = "确定删除「${File(relative).name}」？",
-                    positiveText = "删除",
-                    titleColorRes = R.color.cp_danger
-                ) { attempt { deleteImage(relative) } }
+                "删除" -> confirmResourceDeletion(relative, false)
             }
         }
     }
@@ -5985,7 +6320,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         refreshResourceFolder()
                     } else imageDetails(path)
                 }
+                attachResourceDrag(row, path)
                 if (isFolder) {
+                    row.tag = ResourceDropTarget(path) {
+                        if (expandedResourceFolders.add(path)) refreshResourceFolder()
+                    }
                     row.addView(text("+", 22f).apply {
                         gravity = Gravity.CENTER
                         isClickable = true
@@ -6055,11 +6394,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 glyph.text = if (isOpen) "▾ 📂" else "▸ 📁"
                 children.visibility = if (isOpen) View.VISIBLE else View.GONE
             }
+            header.tag = ResourceDropTarget("") {
+                if (expandedResourceFolders.add(virtualKey)) {
+                    glyph.text = "▾ 📂"
+                    children.visibility = View.VISIBLE
+                }
+            }
             group.addView(header, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
             group.addView(children)
             rows.add("u:未分组" to group)
         }
-        val canReorder: (String) -> Boolean = { it.startsWith("d:") }
+        val canReorder: (String) -> Boolean = { false }
         val persist: (List<String>) -> Unit = { names ->
             change { json ->
                 ResourceFolderOrder.reorder(json, draft, parentPath,
