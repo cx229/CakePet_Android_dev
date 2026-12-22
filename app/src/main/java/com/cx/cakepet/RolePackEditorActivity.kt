@@ -663,51 +663,156 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun importPng(uri: Uri, folder: String): String {
-        var path = ""
-        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+    private data class StagedImage(val name: String, val file: File,
+                                   val watermark: ImportWatermark.Corner?)
+
+    /** Decode one source at a time, before touching the live pack. */
+    private fun stageImage(uri: Uri, name: String, output: File): StagedImage {
+        require(contentResolver.getType(uri) != "image/gif" &&
+            !name.endsWith(".gif", ignoreCase = true)) { "GIF 请使用导入 GIF" }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "无法解码图片" }
+        require(bounds.outWidth.toLong() * bounds.outHeight <= 8_000_000) { "图片尺寸过大" }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
             ?: error("无法解码图片")
-        val (cleaned, removed) = if (ImportWatermark.enabled(this)) ImportWatermark.clean(bmp, ImportWatermark.level(this))
-            else bmp to null
+        var cleaned = bitmap
+        var removed: ImportWatermark.Corner? = null
         try {
-            require(bmp.width > 0 && bmp.height > 0 &&
-                bmp.width.toLong() * bmp.height <= 8_000_000) { "图片尺寸过大" }
-            resourceChange { work, _, tx ->
-                val parent = File(work, folder).canonicalFile
-                require(parent.toPath().startsWith(work.canonicalFile.toPath())) { "非法文件夹" }
-                tx.mkdir(parent)
-                val file = File(parent, RolePackEditing.uniqueName(parent,
-                    pickedFileName(uri).substringBeforeLast('.'), ".png"))
-                tx.created(file)
-                file.outputStream().use { check(cleaned.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
-                path = file.canonicalFile.relativeTo(work.canonicalFile).invariantSeparatorsPath
+            require(bitmap.width > 0 && bitmap.height > 0 &&
+                bitmap.width.toLong() * bitmap.height <= 8_000_000) { "图片尺寸过大" }
+            if (ImportWatermark.enabled(this)) {
+                val result = ImportWatermark.clean(bitmap, ImportWatermark.level(this))
+                cleaned = result.first
+                removed = result.second
             }
+            output.outputStream().use {
+                check(cleaned.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) { "图片写入失败" }
+            }
+            check(output.length() > 0L) { "图片写入失败" }
+            return StagedImage(name, output, removed)
         } finally {
-            if (cleaned !== bmp) cleaned.recycle()
-            bmp.recycle()
+            if (cleaned !== bitmap) cleaned.recycle()
+            bitmap.recycle()
         }
-        showWatermarkNotice(removed)
-        return path
     }
 
-    private val pngPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null && uploadAction == "chooser") {
-            pendingPick?.let { showImageChooser(it, uploadedSelection) }
+    /** A batch either commits all selected images together or leaves the pack unchanged.
+     * Bitmap processing runs off the UI thread; the existing file transaction owns the
+     * final moves, manifest save and rollback on the main thread.
+     */
+    private fun handleImageImport(uris: List<Uri>) {
+        val request = pendingPick
+        val previous = uploadedSelection.toList()
+        val action = uploadAction
+        val mode = uploadMode
+        val folder = uploadFolder
+        fun restoreChooser() {
+            if (action == "chooser" && request != null) showImageChooser(request, previous)
         }
-        if (uri != null) attempt {
-            val path = importPng(uri, uploadFolder)
-            when (uploadAction) {
-                "chooser" -> pendingPick?.let {
-                    showImageChooser(it, if (it.action == "batch") listOf(path)
-                        else (uploadedSelection + path).distinct())
-                }
-                "append" -> appendFrames(uploadMode, listOf(path))
-                else -> {
-                    expandResourceParents(path)
-                    images()
+        if (uris.isEmpty()) { restoreChooser(); return }
+        val revision = RolePackEditing.revision(id)
+        val stage = File(cacheDir, "cakepet-image-import-${UUID.randomUUID()}")
+        val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
+        val (frame, body) = pickerShell(dialog, "导入图片")
+        frame.findViewById<View>(R.id.btn_close_x).visibility = View.GONE
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = uris.size
+        }
+        val status = text("正在读取图片 · 0/${uris.size}", 13f)
+        body.addView(status)
+        body.addView(progress, LinearLayout.LayoutParams(-1, px(20)))
+        dialog.setContentView(frame)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+        navigationDialogs.add(dialog)
+        dialog.setOnDismissListener { navigationDialogs.remove(dialog) }
+        Thread {
+            val result = runCatching {
+                check(stage.mkdirs()) { "无法创建导入临时目录" }
+                val sources = uris.distinct().map { uri -> uri to pickedFileName(uri) }
+                    .sortedWith(compareBy<Pair<Uri, String>> { naturalOrder(it.second) }.thenBy { it.second })
+                sources.mapIndexed { index, (uri, name) ->
+                    runOnUiThread {
+                        if (dialog.isShowing) {
+                            status.text = "正在导入 ${index + 1}/${sources.size} · $name"
+                            progress.progress = index
+                        }
+                    }
+                    try { stageImage(uri, name, File(stage, "$index.png")) }
+                    catch (failure: Exception) {
+                        throw IllegalStateException("导入「$name」失败：${failure.message ?: "无法读取图片"}", failure)
+                    }
                 }
             }
-        }
+            runOnUiThread {
+                try {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    dialog.dismiss()
+                    val staged = result.getOrThrow()
+                    require(RolePackEditing.revision(id) == revision) { "素材包已变化，请重新导入" }
+                    val paths = mutableListOf<String>()
+                    var insertion = -1
+                    resourceChange { work, json, tx ->
+                        val base = work.canonicalFile
+                        val parent = File(base, folder).canonicalFile
+                        require(parent.toPath().startsWith(base.toPath())) { "非法文件夹" }
+                        tx.mkdir(parent)
+                        staged.forEach { image ->
+                            val target = File(parent, RolePackEditing.uniqueName(parent,
+                                image.name.substringBeforeLast('.'), ".png"))
+                            tx.created(target)
+                            if (!image.file.renameTo(target)) {
+                                image.file.inputStream().use { input ->
+                                    target.outputStream().use { output -> input.copyTo(output) }
+                                }
+                            }
+                            check(target.isFile && target.length() > 0L) { "图片写入失败：${image.name}" }
+                            paths.add(target.canonicalFile.relativeTo(base).invariantSeparatorsPath)
+                        }
+                        if (action == "append") {
+                            val frames = json.getJSONObject("modes").getJSONObject(mode).getJSONArray("frames")
+                            insertion = frames.length()
+                            paths.forEach { frames.put(JSONObject().put("res", it).put("delay", 120)) }
+                        }
+                    }
+                    when (action) {
+                        "chooser" -> if (request != null) {
+                            showImageChooser(request, if (request.action == "batch") paths.take(1)
+                                else (previous + paths).distinct())
+                        }
+                        "append" -> {
+                            bulkSelected.clear()
+                            refreshLivePreviews()
+                            refreshFrames(mode, FrameMutation(insertedAt = insertion, insertedCount = paths.size))
+                        }
+                        else -> {
+                            paths.forEach(::expandResourceParents)
+                            if (folder.isBlank()) expandedResourceFolders.add("__root_ungrouped__")
+                            images()
+                        }
+                    }
+                    Toast.makeText(this, "已导入 ${paths.size} 张图片", Toast.LENGTH_SHORT).show()
+                    showWatermarkNotice(staged.firstNotNullOfOrNull { it.watermark })
+                } catch (failure: Throwable) {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, failure.message ?: "导入图片失败", Toast.LENGTH_LONG).show()
+                        restoreChooser()
+                    }
+                } finally {
+                    stage.deleteRecursively()
+                    if (dialog.isShowing) dialog.dismiss()
+                }
+            }
+        }.start()
+    }
+
+    // A batch-replace action still needs exactly one source image for all selected frames.
+    private val pngPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handleImageImport(listOfNotNull(uri))
     }
     private val resourcePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val replacing = resourceReplacePath
@@ -791,6 +896,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    private val multipleImagePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        handleImageImport(uris)
+    }
+
     private fun startUpload(gif: Boolean, folder: String = "", action: String = "library",
                             mode: String = "", request: ImagePickRequest? = null,
                             previous: List<String> = emptyList()) {
@@ -800,7 +909,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         pendingPick = request
         uploadedSelection = previous.toMutableList()
         if (gif) gifPicker.launch(arrayOf("image/gif"))
-        else pngPicker.launch(arrayOf("image/*"))
+        else if (request?.action == "batch") pngPicker.launch(arrayOf("image/*"))
+        else multipleImagePicker.launch(arrayOf("image/*"))
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -825,6 +935,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         subtitleText = findViewById(R.id.tv_title_sub)
         findViewById<TextView>(R.id.tv_mode_more).setOnClickListener { anchor ->
             if (screen == "functions") { v2PageMenu(anchor); return@setOnClickListener }
+            if (screen in setOf("modes", "thinkings", "images")) {
+                val page = screen
+                UnifiedOptionMenu.show(anchor, listOf("清理资源"), setOf("清理资源")) {
+                    attempt { confirmResourceCleanup(page) }
+                }
+                return@setOnClickListener
+            }
             if (screen != "mode") return@setOnClickListener
             val current = modeId
             UnifiedOptionMenu.show(anchor, listOf("重命名", "动画组"), emptySet()) { choice ->
@@ -1069,8 +1186,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
         screen = dest
         panel.removeAllViews()
         titleText.text = title
-        findViewById<View>(R.id.tv_mode_more).visibility =
-            if (dest == "mode" || dest == "functions") View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.tv_mode_more).apply {
+            visibility = if (dest in setOf("mode", "functions", "modes", "thinkings", "images")) View.VISIBLE else View.GONE
+            text = if (dest in setOf("mode", "functions")) "⋯" else "⋮"
+            contentDescription = when (dest) {
+                "mode" -> "更多动画设置"
+                "functions" -> "更多功能设置"
+                else -> "更多资源操作"
+            }
+        }
         subtitleText.text = root.optString("name")
         if (pageChanged && !restoringPage) {
             scroll.clearFocus()
@@ -1681,6 +1805,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private val resourceCachedViews = mutableMapOf<String, LinearLayout>()
     private val resourceCachedSignatures = mutableMapOf<String, String>()
     private val resourceImageRevisions = mutableMapOf<String, Int>()
+    private var rootImageListRevision = 0L
 
     /** Reuse unchanged folder trees without even recreating thumbnails or children. */
     private fun cachedResourceGroup(page: String, key: String): LinearLayout? {
@@ -1731,6 +1856,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 return buildString {
                     append(expandedResourceFolders.contains(
                         if (key.startsWith("u:")) "__root_ungrouped__" else key.removePrefix("d:")))
+                    if (key.startsWith("u:")) append(':').append(rootImageListRevision)
+                    if (key.startsWith("d:")) dir.walkTopDown().filter { it.isDirectory }
+                        .sortedBy { it.path }.forEach { append('|').append(it.relativeTo(draft).invariantSeparatorsPath) }
                     candidates.filter { it.isFile }.sortedBy { it.path }.forEach { file ->
                         val path = file.relativeTo(draft).invariantSeparatorsPath
                         append('|').append(path).append(':').append(file.length())
@@ -1914,6 +2042,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(-1, 0, 1f))
         scroll.visibility = View.GONE
         modePageRecycler = recycler
+        if (screen == "images") installResourceDrag(recycler)
     }
 
     /** Match the existing image-page two-button toolbar without new UI components. */
@@ -3326,9 +3455,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     })
                 }
                 "before", "after" -> {
-                    require(request.index in list.indices)
-                    list.addAll(request.index + if (request.action == "after") 1 else 0,
-                        paths.map(::newFrameFor))
+                    val insertion = if (request.action == "after" && request.index == -1 && list.isEmpty()) 0
+                    else {
+                        require(request.index in list.indices)
+                        request.index + if (request.action == "after") 1 else 0
+                    }
+                    list.addAll(insertion, paths.map(::newFrameFor))
                 }
                 "batch" -> request.batch.forEach { index ->
                     if (index in list.indices) list[index].put("res", paths.first())
@@ -3354,7 +3486,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     /** Make a visible, uniquely numbered directory before returning to the image picker. */
-    private fun newResourceFolder(afterCreated: () -> Unit) {
+    private fun newResourceFolder(parentPath: String = "", afterCreated: () -> Unit) {
         editor("新建文件夹", compact = true) { box ->
             val field = entry(box, "文件夹名称", "", compact = true)
             val save: () -> Unit = {
@@ -3364,8 +3496,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         it == '/' || it == '\\' || it.code < 32 || it == ':'
                     }) { "请输入有效的文件夹名称" }
                 resourceChange { working, _, tx ->
-                    val directory = File(working, RolePackEditing.uniqueName(working, name))
+                    val parent = File(working, parentPath).canonicalFile
+                    require(parent.isDirectory && parent.toPath().startsWith(working.canonicalFile.toPath())) { "无效文件夹" }
+                    val directory = File(parent, RolePackEditing.uniqueName(parent, name))
                     tx.mkdir(directory)
+                    expandResourceParents(directory.relativeTo(working.canonicalFile).invariantSeparatorsPath + "/child")
                 }
                 handler.post { afterCreated() }
             }
@@ -3729,6 +3864,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val info = text("", 12f).apply { setTextColor(getColor(R.color.cp_note)) }
         body.addView(info)
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tools.addView(dialogButton("导入图片", primary = false) {
+            dialog.dismiss()
+            startUpload(false, "", "chooser", request.mode, request, selected.toList())
+        }, LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(5) })
         tools.addView(dialogButton("新建文件夹", primary = false) {
             dialog.dismiss()
             newResourceFolder {
@@ -7503,9 +7642,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val used = mutableMapOf<String, MutableList<Pair<String, Int>>>()
         val modes = root.getJSONObject("modes")
         modes.keys().forEach { mode ->
-            val frames = modes.getJSONObject(mode).getJSONArray("frames")
+            val frames = modes.optJSONObject(mode)?.optJSONArray("frames") ?: return@forEach
             for (i in 0 until frames.length()) {
-                val res = frames.getJSONObject(i).optString("res")
+                val res = frames.optJSONObject(i)?.optString("res") ?: continue
                 used.getOrPut(res) { mutableListOf() }.add(mode to i)
             }
         }
@@ -7603,6 +7742,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             roleExamples.clear()
             invalidateChainThumbs()
             tx.finish()
+            rootImageListRevision++
+            refreshLivePreviews()
         } catch (failure: Exception) {
             try { tx.rollback() }
             catch (rollbackFailure: Exception) { failure.addSuppressed(rollbackFailure) }
@@ -7718,12 +7859,338 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         expandedResourceFolders.remove(relative)
         expandedResourceFolders.removeAll { it.startsWith(relative + "/") }
+        if (!relative.contains('/')) expandedResourceFolders.add("__root_ungrouped__")
         images()
     }
 
+    private fun validMoveTarget(source: String, target: String): Boolean {
+        if (source.isBlank() || target == source || target.startsWith("$source/") ||
+            target == source.substringBeforeLast('/', "")) return false
+        val base = draft.canonicalFile
+        val from = File(base, source)
+        val to = File(base, target)
+        return from.exists() && to.isDirectory &&
+            from.canonicalFile.toPath().startsWith(base.toPath()) &&
+            to.canonicalFile.toPath().startsWith(base.toPath())
+    }
+
+    /** Move one real resource, keeping frame references and GIF timing metadata. */
+    private fun moveResource(source: String, destination: String): String {
+        require(validMoveTarget(source, destination)) { "请选择其他有效文件夹" }
+        var updated = source
+        val sourceWasFolder = File(draft, source).isDirectory
+        resourceChange { working, json, tx ->
+            val base = working.canonicalFile
+            val from = File(base, source).canonicalFile
+            val parent = File(base, destination).canonicalFile
+            val folder = from.isDirectory
+            val name = if (!File(parent, from.name).exists()) from.name
+                else if (folder) RolePackEditing.uniqueName(parent, from.name)
+                else RolePackEditing.uniqueName(parent, from.nameWithoutExtension, "." + from.extension)
+            val target = File(parent, name)
+            updated = target.relativeTo(base).invariantSeparatorsPath
+            // Preserve the old folder tree before the disk move is reconciled.
+            if (folder) ResourceFolderOrder.move(json, working, source, updated)
+            tx.rename(from, target)
+            if (!folder) {
+                val oldManifest = File(from.parentFile, "frames.json")
+                val oldJson = if (oldManifest.isFile) JSONObject(oldManifest.readText()) else null
+                val entries = oldJson?.optJSONArray("frames")
+                var timing: JSONObject? = null
+                if (oldJson != null && entries != null) {
+                    val kept = JSONArray()
+                    for (index in 0 until entries.length()) {
+                        val item = entries.opt(index)
+                        if ((item as? JSONObject)?.optString("file") == from.name)
+                            timing = JSONObject(item.toString()).put("file", target.name)
+                        else kept.put(item)
+                    }
+                    if (kept.length() != entries.length()) {
+                        oldJson.put("frames", kept)
+                        tx.replace(oldManifest) { it.writeText(oldJson.toString(2)) }
+                    }
+                }
+                val newManifest = File(parent, "frames.json")
+                if (timing != null || newManifest.isFile) {
+                    val newJson = if (newManifest.isFile) JSONObject(newManifest.readText()) else JSONObject()
+                    val existing = newJson.optJSONArray("frames") ?: JSONArray()
+                    val kept = JSONArray()
+                    for (index in 0 until existing.length()) {
+                        val item = existing.opt(index)
+                        if ((item as? JSONObject)?.optString("file") != target.name) kept.put(item)
+                    }
+                    timing?.let { kept.put(it) }
+                    newJson.put("frames", kept)
+                    tx.replace(newManifest) { it.writeText(newJson.toString(2)) }
+                }
+            }
+            remapResourcePaths(json, mapOf(source to updated))
+        }
+        if (sourceWasFolder) {
+            val oldExpanded = expandedResourceFolders.filter { it == source || it.startsWith("$source/") }
+            expandedResourceFolders.removeAll(oldExpanded.toSet())
+            oldExpanded.forEach { expandedResourceFolders.add(updated + it.removePrefix(source)) }
+        }
+        expandResourceParents(updated)
+        if (destination.isBlank()) expandedResourceFolders.add("__root_ungrouped__")
+        images()
+        Toast.makeText(this, "已移动至${destination.ifBlank { "未分组" }}", Toast.LENGTH_SHORT).show()
+        return updated
+    }
+
+    /** Exact image paths and directory prefixes; never alter frame properties. */
+    private fun remapResourcePaths(json: JSONObject, moved: Map<String, String>) {
+        fun visit(value: Any?) {
+            fun remap(old: String): String {
+                for ((from, to) in moved) {
+                    if (old == from) return to
+                    if (old.startsWith("$from/")) return to + old.removePrefix(from)
+                }
+                return old
+            }
+            when (value) {
+                is JSONObject -> value.keys().asSequence().toList().forEach { key ->
+                    if (key != "resourceOrder" && key !in setOf("note", "usage", "text", "groups", "name", "shortName", "authors")) {
+                        when (val child = value.opt(key)) {
+                            is String -> if (key == "res" || child.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")) {
+                                val next = remap(child)
+                                if (next != child) value.put(key, next)
+                            }
+                            else -> visit(child)
+                        }
+                    }
+                }
+                is JSONArray -> for (index in 0 until value.length()) {
+                    val child = value.opt(index)
+                    if (child is String && child.substringAfterLast('.').lowercase() in setOf("png", "jpg", "jpeg", "webp")) {
+                        val next = remap(child)
+                        if (next != child) value.put(index, next)
+                    } else if (child !is String) visit(child)
+                }
+            }
+        }
+        visit(json)
+    }
+
+    private fun chooseResourceDestination(source: String, onMoved: (String) -> Unit = {}) {
+        var selected: String? = null
+        editor("移动到", compact = true, subtitle = File(source).name, confirmLabel = "移动") { box ->
+            val choices = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+            fun add(path: String, label: String, depth: Int) {
+                val radio = RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = label
+                    isEnabled = validMoveTarget(source, path)
+                    setPadding(px(8 + depth.coerceAtMost(8) * 12), px(4), px(8), px(4))
+                    setOnClickListener { selected = path }
+                }
+                choices.addView(radio, RadioGroup.LayoutParams(-1, -2))
+            }
+            add("", "未分组（根目录）", 0)
+            fun visit(directory: File, depth: Int) {
+                directory.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
+                    .sortedBy { naturalOrder(it.name) }.forEach { folder ->
+                        val path = folder.relativeTo(draft).invariantSeparatorsPath
+                        if (path != source && !path.startsWith("$source/") &&
+                            folder.canonicalFile == File(directory.canonicalFile, folder.name)) {
+                            add(path, folder.name, depth)
+                            visit(folder, depth + 1)
+                        }
+                    }
+            }
+            visit(draft, 0)
+            box.addView(choices)
+            val save: () -> Unit = {
+                val target = requireNotNull(selected) { "请选择目标文件夹" }
+                onMoved(moveResource(source, target))
+            }
+            save
+        }
+    }
+
+    private data class ResourceDropTarget(val path: String, val expand: () -> Unit)
+    private data class ResourceDrag(val path: String)
+    private fun attachResourceDrag(row: View, path: String) {
+        row.setOnLongClickListener {
+            if (screen != "images") false
+            else row.startDragAndDrop(android.content.ClipData.newPlainText("resource", path),
+                View.DragShadowBuilder(row), ResourceDrag(path), 0)
+        }
+    }
+
+    /** One drag receiver on the outer list, so nested folders share one coordinate space. */
+    private fun installResourceDrag(recycler: RecyclerView) {
+        var source: String? = null
+        var hover: View? = null
+        var hoverSince = 0L
+        var oldForeground: android.graphics.drawable.Drawable? = null
+        var pointerX = 0f
+        var pointerY = 0f
+        var inside = false
+        fun clearHover() {
+            hover?.foreground = oldForeground
+            hover = null
+            oldForeground = null
+        }
+        fun targetAt(): View? {
+            val loc = IntArray(2)
+            recycler.getLocationOnScreen(loc)
+            val x = loc[0] + pointerX
+            val y = loc[1] + pointerY
+            val src = source ?: return null
+            fun find(view: View): View? {
+                if (!view.isShown) return null
+                val rect = android.graphics.Rect()
+                if (!view.getLocalVisibleRect(rect)) return null
+                val xy = IntArray(2)
+                view.getLocationOnScreen(xy)
+                rect.offset(xy[0], xy[1])
+                if (!rect.contains(x.toInt(), y.toInt())) return null
+                if (view is android.view.ViewGroup) {
+                    for (i in view.childCount - 1 downTo 0) find(view.getChildAt(i))?.let { return it }
+                }
+                val target = view.tag as? ResourceDropTarget
+                return if (target != null && validMoveTarget(src, target.path)) view else null
+            }
+            return find(recycler)
+        }
+        fun updateHover() {
+            val target = targetAt()
+            if (target !== hover) {
+                clearHover()
+                hover = target
+                hoverSince = android.os.SystemClock.uptimeMillis()
+                if (target != null) {
+                    oldForeground = target.foreground
+                    target.foreground = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = px(12).toFloat()
+                        setColor(0x1833AA66)
+                        setStroke(px(2), 0xFF32965D.toInt())
+                    }
+                }
+            } else if (target != null && android.os.SystemClock.uptimeMillis() - hoverSince >= 550) {
+                (target.tag as? ResourceDropTarget)?.expand?.invoke()
+            }
+        }
+        val ticker = object : Runnable {
+            override fun run() {
+                if (source == null || !recycler.isAttachedToWindow) { clearHover(); return }
+                if (inside) {
+                    val edge = px(64)
+                    if (pointerY < edge) recycler.scrollBy(0, -px(12))
+                    else if (pointerY > recycler.height - edge) recycler.scrollBy(0, px(12))
+                    updateHover()
+                }
+                recycler.postDelayed(this, 50)
+            }
+        }
+        recycler.setOnDragListener { _, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                    val drag = event.localState as? ResourceDrag
+                    if (drag == null) false else {
+                        source = drag.path
+                        recycler.removeCallbacks(ticker)
+                        recycler.post(ticker)
+                        true
+                    }
+                }
+                android.view.DragEvent.ACTION_DRAG_ENTERED, android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                    inside = true
+                    pointerX = event.x
+                    pointerY = event.y
+                    updateHover()
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> { inside = false; clearHover(); true }
+                android.view.DragEvent.ACTION_DROP -> {
+                    pointerX = event.x
+                    pointerY = event.y
+                    val destination = (targetAt()?.tag as? ResourceDropTarget)?.path
+                    val src = source
+                    clearHover()
+                    inside = false
+                    if (src != null && destination != null) {
+                        source = null
+                        recycler.removeCallbacks(ticker)
+                        recycler.post { attempt { moveResource(src, destination) } }
+                        true
+                    } else false
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    source = null
+                    inside = false
+                    clearHover()
+                    recycler.removeCallbacks(ticker)
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun confirmResourceDeletion(relative: String, directory: Boolean) {
+        val file = File(draft, relative)
+        val refs = imageUses().filterKeys { it == relative || directory && it.startsWith("$relative/") }
+        val missing = refs.values.flatten().groupingBy { it.first }.eachCount()
+        val modes = root.getJSONObject("modes")
+        val affected = modes.keys().asSequence().filter { name ->
+            modeChain(name, modes).any { it in missing }
+        }.toList()
+        // Report authored functions by their IDs, not legacy fixed engine paths.
+        val lostFunctions = if (FunctionAvailability.isConfigured(root)) {
+            v2Entries().filter { (_, fn) ->
+                v2Actions(fn).filter { it.optString("type") == "animation.set" }.any { action ->
+                    val valid = jsonStrings(action.optJSONArray("modes")).filter(::playableMode)
+                    valid.isNotEmpty() && valid.all { it in affected }
+                }
+            }.map { listOf(it.first) }
+        } else RolePackNormalizer.supportedPaths.filter { path ->
+            val valid = functionAnimationsAt(path).filter(::playableMode)
+            valid.isNotEmpty() && valid.all { it in affected }
+        }
+        val imageCount = if (directory) file.walkTopDown().count(::isImage) else 1
+        val revision = RolePackEditing.revision(id)
+        val kind = if (directory) "文件夹" else "图片"
+        editor("删除$kind", compact = true,
+            subtitle = if (directory) "${file.name} · $imageCount 张图片及子文件夹" else file.name,
+            confirmLabel = "确认删除") { box ->
+            box.addView(text("删除后无法恢复。", 13f))
+            if (affected.isNotEmpty()) {
+                box.addView(text("受影响的动画", 14f).apply { setTextColor(getColor(R.color.cp_danger)) })
+                affected.forEach { name ->
+                    val row = detailListRow()
+                    row.addView(text(name + " · " + (missing[name]?.let { "缺失 $it 帧" } ?: "后续动画链失效"), 12f))
+                    box.addView(row, selectionRowParams())
+                }
+                if (lostFunctions.isNotEmpty()) {
+                    box.addView(text("以下功能的动画行为将失去可用动画：", 13f).apply { setTextColor(getColor(R.color.cp_danger)) })
+                    lostFunctions.forEach { box.addView(text(functionPathName(it), 12f)) }
+                }
+                box.addView(text("动画帧及功能绑定将保留，可替换缺失图片修复。", 12f))
+            }
+            val save: () -> Unit = {
+                require(RolePackEditing.revision(id) == revision) { "素材包已变化，请重新确认删除" }
+                if (directory) {
+                    resourceChange { work, _, tx ->
+                        val target = File(work, relative)
+                        require(target.isDirectory && target.canonicalFile != work.canonicalFile) { "无效文件夹" }
+                        tx.delete(target)
+                    }
+                    expandedResourceFolders.removeAll { it == relative || it.startsWith("$relative/") }
+                    images()
+                } else deleteImage(relative)
+            }
+            save
+        }
+    }
+
     private fun showResourceFolderOptions(anchor: View, relative: String) {
-        UnifiedOptionMenu.show(anchor, listOf("重命名", "解散"), setOf("解散")) { choice ->
+        UnifiedOptionMenu.show(anchor, listOf("新建子文件夹", "重命名", "移动到", "解散", "删除"), setOf("解散", "删除")) { choice ->
             when (choice) {
+                "新建子文件夹" -> newResourceFolder(relative) { images() }
+                "移动到" -> chooseResourceDestination(relative)
+                "删除" -> confirmResourceDeletion(relative, true)
                 "重命名" -> renameDialog(relative, true)
                 "解散" -> showConfirmDialog(
                     title = "解散文件夹",
@@ -7737,11 +8204,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun deleteImage(relative: String) {
-        require(imageUses()[relative].orEmpty().isEmpty()) { "仍有动画引用，不能删除" }
         resourceChange { working, _, tx ->
             val file = File(working, relative)
             require(isImage(file))
             tx.delete(file)
+            val manifest = File(file.parentFile, "frames.json")
+            if (manifest.isFile) {
+                val json = JSONObject(manifest.readText())
+                val frames = json.optJSONArray("frames")
+                if (frames != null) {
+                    val kept = JSONArray()
+                    for (i in 0 until frames.length()) {
+                        val item = frames.opt(i)
+                        if ((item as? JSONObject)?.optString("file") != file.name) kept.put(item)
+                    }
+                    if (kept.length() != frames.length()) {
+                        json.put("frames", kept)
+                        tx.replace(manifest) { it.writeText(json.toString(2)) }
+                    }
+                }
+            }
         }
         images()
     }
@@ -7760,9 +8242,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 setBackgroundResource(R.drawable.bg_thumb_border)
                 setImageBitmap(thumb(File(draft, relative), 400))
             }, LinearLayout.LayoutParams(-1, px(200)))
-            previewCard.addView(text(relative, 12f).apply {
-                setTextColor(getColor(R.color.cp_note))
-                setPadding(px(2), px(6), px(2), px(2))
+            previewCard.addView(detailSectionHeader("所属文件夹",
+                relative.substringBeforeLast('/', "").ifBlank { "未分组" }) {
+                chooseResourceDestination(relative) { updated ->
+                    popup?.dismiss()
+                    imageDetails(updated)
+                }
             })
             addDetailSection(box, previewCard)
 
@@ -7812,27 +8297,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun imageOptions(anchor: View, relative: String) {
-        val users = imageUses()[relative].orEmpty()
-        UnifiedOptionMenu.show(anchor, listOf("大图及引用详情", "重命名", "替换图片", "删除"), setOf("删除")) { selected ->
+        UnifiedOptionMenu.show(anchor, listOf("大图及引用详情", "重命名", "移动到", "替换图片", "删除"), setOf("删除")) { selected ->
             when (selected) {
                 "大图及引用详情" -> imageDetails(relative)
                 "重命名" -> renameDialog(relative, false)
+                "移动到" -> chooseResourceDestination(relative)
                 "替换图片" -> {
                     resourceReplacePath = relative
                     resourcePicker.launch(arrayOf("image/*"))
                 }
-                "删除" -> if (users.isNotEmpty()) {
-                    showConfirmDialog(
-                        title = "图片正在使用",
-                        bodyHtml = "该图片被 ${users.size} 帧引用，不能直接删除。",
-                        positiveText = "知道了"
-                    ) { }
-                } else showConfirmDialog(
-                    title = "删除图片",
-                    bodyHtml = "确定删除「${File(relative).name}」？",
-                    positiveText = "删除",
-                    titleColorRes = R.color.cp_danger
-                ) { attempt { deleteImage(relative) } }
+                "删除" -> confirmResourceDeletion(relative, false)
             }
         }
     }
@@ -7932,7 +8406,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         refreshResourceFolder()
                     } else imageDetails(path)
                 }
+                attachResourceDrag(row, path)
                 if (isFolder) {
+                    row.tag = ResourceDropTarget(path) {
+                        if (expandedResourceFolders.add(path)) refreshResourceFolder()
+                    }
                     row.addView(text("+", 22f).apply {
                         gravity = Gravity.CENTER
                         isClickable = true
@@ -8002,11 +8480,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 glyph.text = if (isOpen) "▾ 📂" else "▸ 📁"
                 children.visibility = if (isOpen) View.VISIBLE else View.GONE
             }
+            header.tag = ResourceDropTarget("") {
+                if (expandedResourceFolders.add(virtualKey)) {
+                    glyph.text = "▾ 📂"
+                    children.visibility = View.VISIBLE
+                }
+            }
             group.addView(header, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
             group.addView(children)
             rows.add("u:未分组" to group)
         }
-        val canReorder: (String) -> Boolean = { it.startsWith("d:") }
+        val canReorder: (String) -> Boolean = { false }
         val persist: (List<String>) -> Unit = { names ->
             change { json ->
                 ResourceFolderOrder.reorder(json, draft, parentPath,
@@ -9127,6 +9611,249 @@ open class RolePackEditorActivity : AppCompatActivity() {
         dialog.window?.setLayout(-1, -2)
     }
 
+    /** A reference is retained even when its playback policy is currently disabled.
+     * Group membership is only an editor organization aid, never a usage reference.
+     * Keep incoming links from every animation, including unbound animations.
+     */
+    private fun unusedAnimations(): List<String> {
+        val used = mutableSetOf<String>()
+        fun visit(node: JSONObject) {
+            node.keys().asSequence().forEach { field ->
+                if (field in setOf("thinking", "note", "usage", "groups")) return@forEach
+                when (val value = node.opt(field)) {
+                    is JSONArray -> used.addAll(jsonStrings(value))
+                    is JSONObject -> visit(value)
+                }
+            }
+        }
+        // In v2 every authored animation action counts, including disabled functions,
+        // conditional actions and all role/food/preview scopes. Retain legacy references too.
+        if (FunctionAvailability.isConfigured(root)) {
+            v2Entries().forEach { (_, fn) ->
+                v2Actions(fn).filter { it.optString("type") == "animation.set" }.forEach { action ->
+                    used.addAll(jsonStrings(action.optJSONArray("modes")))
+                }
+            }
+        } else root.optJSONObject("functions")?.let(::visit)
+        val modes = root.getJSONObject("modes")
+        modes.keys().asSequence().forEach { key ->
+            val next = modes.optJSONObject(key)?.opt("nextMode") as? String
+            if (!next.isNullOrBlank()) used.add(next)
+        }
+        return ids().filter { it !in used }
+    }
+
+    private fun unusedImages(): List<String> {
+        val base = draft.canonicalFile
+        val referenced = mutableSetOf<File>()
+        // Frame paths are the ordinary references. Also retain any matching image
+        // path in other configuration fields, including unknown imported fields.
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONObject -> value.keys().asSequence().forEach { key ->
+                    if (key != "resourceOrder") visit(value.opt(key))
+                }
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
+                is String -> if (value.substringAfterLast('.').lowercase() in
+                    setOf("png", "webp", "jpg", "jpeg")) {
+                    runCatching {
+                        val file = File(base, value).canonicalFile
+                        if (file.toPath().startsWith(base.toPath())) referenced.add(file)
+                    }
+                }
+            }
+        }
+        visit(root)
+        fun collect(directory: File): List<String> {
+            val ranks = ResourceFolderOrder.names(draft,
+                if (directory == draft) "" else directory.relativeTo(draft).invariantSeparatorsPath)
+                .withIndex().associate { it.value to it.index }
+            return directory.listFiles().orEmpty()
+                .filter { isImage(it) || it.isDirectory && !it.name.startsWith(".") }
+                .sortedWith(compareBy<File>({ !it.isDirectory },
+                    { if (it.isDirectory) ranks[it.name] ?: Int.MAX_VALUE else Int.MAX_VALUE },
+                    { it.name.lowercase() }))
+                .flatMap { file ->
+                    // Never traverse a symlink or delete an image outside the pack.
+                    val expected = File(directory.canonicalFile, file.name)
+                    if (file.canonicalFile != expected ||
+                        !expected.toPath().startsWith(base.toPath())) emptyList()
+                    else if (file.isDirectory) collect(file)
+                    else if (expected in referenced) emptyList()
+                    else listOf(file.relativeTo(draft).invariantSeparatorsPath)
+                }
+        }
+        return collect(draft)
+    }
+
+    private fun unusedResources(page: String): List<String> = when (page) {
+        "modes" -> unusedAnimations()
+        "thinkings" -> {
+            val ids = allThinkingIds()
+            val counts = thinkingReferenceCounts(ids.toSet())
+            ids.filter { (counts[it] ?: 0) == 0 }
+        }
+        "images" -> unusedImages()
+        else -> emptyList()
+    }
+
+    private fun confirmResourceCleanup(page: String) {
+        val candidates = unusedResources(page)
+        if (candidates.isEmpty()) {
+            showConfirmDialog("清理资源", "没有未被引用的资源", "知道了", showNegative = false) {}
+            return
+        }
+        val kind = when (page) {
+            "modes" -> "动画"
+            "thinkings" -> "碎碎念"
+            else -> "图片"
+        }
+        val frame = layoutInflater.inflate(R.layout.dialog_content_shell, null)
+        frame.findViewById<TextView>(R.id.tv_title).text = "清理资源"
+        frame.findViewById<TextView>(R.id.tv_subtitle).apply {
+            visibility = View.VISIBLE
+            text = "以下 ${candidates.size} 项${kind}未被引用，清理后无法恢复。"
+        }
+        val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
+        val openedRevisionForCleanup = RolePackEditing.revision(id)
+        // Lazy thumbnail decoding and view recycling keep large packs responsive.
+        val list = object : RecyclerView(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val limit = (resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(1)
+                val parentLimit = View.MeasureSpec.getSize(heightSpec)
+                val height = if (View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED)
+                    limit else minOf(limit, parentLimit)
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            layoutManager = LinearLayoutManager(this@RolePackEditorActivity)
+            isVerticalScrollBarEnabled = true
+            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = candidates.size
+                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                    val row = detailListRow().apply {
+                        layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
+                        setPadding(px(8), px(6), px(8), px(6))
+                    }
+                    return object : RecyclerView.ViewHolder(row) {}
+                }
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                    val key = candidates[position]
+                    val row = holder.itemView as LinearLayout
+                    row.removeAllViews()
+                    if (page != "thinkings") {
+                        val bitmap = if (page == "images") thumb(File(draft, key), 96)
+                            else {
+                                val first = root.optJSONObject("modes")?.optJSONObject(key)
+                                    ?.optJSONArray("frames")?.optJSONObject(0)
+                                val source = first?.optString("res").orEmpty()
+                                if (source.isBlank()) null else thumb(File(draft, source), 96)?.let {
+                                    transformedThumb(it, first?.optString("transform", "none") ?: "none")
+                                }
+                            }
+                        row.addView(ImageView(this@RolePackEditorActivity).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setBackgroundResource(R.drawable.bg_thumb_border)
+                            setImageBitmap(bitmap)
+                        }, LinearLayout.LayoutParams(px(48), px(48)).apply { rightMargin = px(8) })
+                    }
+                    val labels = LinearLayout(this@RolePackEditorActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+                    val heading = when (page) {
+                        "images" -> File(key).name
+                        "thinkings" -> thinkingBody(key).ifBlank { "无效碎碎念" }
+                        else -> key
+                    }
+                    labels.addView(text(heading, 13f).apply { setPadding(0, 0, 0, 0) })
+                    val note = when (page) {
+                        "images" -> key.substringBeforeLast('/', "").ifBlank { "未分组" }
+                        "thinkings" -> key
+                        else -> "${root.optJSONObject("modes")?.optJSONObject(key)?.optJSONArray("frames")?.length() ?: 0} 帧"
+                    }
+                    labels.addView(text(note, 11f).apply {
+                        setPadding(0, px(2), 0, 0)
+                        setTextColor(getColor(R.color.cp_note))
+                    })
+                    row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            }
+        }
+        frame.findViewById<FrameLayout>(R.id.dialog_body_slot)
+            .addView(list, FrameLayout.LayoutParams(-1, -2))
+        frame.findViewById<View>(R.id.btn_close_x).setOnClickListener { dialog.dismiss() }
+        frame.findViewById<TextView>(R.id.btn_negative).apply {
+            text = "取消"
+            setOnClickListener { dialog.dismiss() }
+        }
+        frame.findViewById<TextView>(R.id.btn_positive).apply {
+            text = "确认清理"
+            setOnClickListener {
+                attempt {
+                    // Recheck at confirmation; never silently add newly eligible resources.
+                    require(RolePackEditing.revision(this@RolePackEditorActivity.id) == openedRevisionForCleanup &&
+                        unusedResources(page).toSet().containsAll(candidates)) {
+                        "资源引用已变化，请重新打开清理资源"
+                    }
+                    when (page) {
+                        "modes" -> change {
+                            val modes = it.getJSONObject("modes")
+                            candidates.forEach { key -> modes.remove(key) }
+                        }
+                        "thinkings" -> {
+                            change {
+                                val texts = it.getJSONObject("thinkings")
+                                candidates.forEach { key -> texts.remove(key) }
+                            }
+                            thinkingBulkSelected.removeAll(candidates.toSet())
+                            thinkingResources()
+                        }
+                        "images" -> {
+                            resourceChange { working, _, tx ->
+                                val files = candidates.map { File(working, it) }
+                                files.forEach { file ->
+                                    require(isImage(file)) { "图片资源已变化，请重新清理" }
+                                    tx.delete(file)
+                                }
+                                // GIF import timing index is metadata, not an animation reference.
+                                // Remove only entries for deleted images and keep the directory.
+                                files.groupBy { it.parentFile }.forEach { (parent, removed) ->
+                                    val manifest = File(parent, "frames.json")
+                                    if (manifest.isFile) {
+                                        val json = runCatching { JSONObject(manifest.readText()) }.getOrNull()
+                                        val frames = json?.optJSONArray("frames")
+                                        if (json != null && frames != null) {
+                                            val names = removed.map { it.name }.toSet()
+                                            val kept = JSONArray()
+                                            for (index in 0 until frames.length()) {
+                                                val item = frames.opt(index)
+                                                if ((item as? JSONObject)?.optString("file") !in names)
+                                                    kept.put(item)
+                                            }
+                                            if (kept.length() != frames.length()) {
+                                                json.put("frames", kept)
+                                                tx.replace(manifest) { it.writeText(json.toString(2)) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            images()
+                        }
+                    }
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.setContentView(frame)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+        navigationDialogs.add(dialog)
+        dialog.setOnDismissListener { navigationDialogs.remove(dialog) }
+    }
+
     private fun images() {
         section("图片资源", "images")
         panel.addView(text("管理角色使用的图片资源。\n点击文件夹展开，点击图片查看详情。", 12f).apply {
@@ -9137,8 +9864,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        toolbar.addView(button("导入GIF") {
-            startUpload(true, folder = "", action = "library")
+        toolbar.addView(button("导入资源") {
+            optionsDialog("导入资源", listOf("导入图片", "导入 GIF")) { choice ->
+                startUpload(choice == 1, folder = "", action = "library")
+            }
         }, LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(5) })
         toolbar.addView(button("新建文件夹") {
             newResourceFolder { images() }

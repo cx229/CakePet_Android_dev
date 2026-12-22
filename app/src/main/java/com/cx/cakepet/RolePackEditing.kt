@@ -204,10 +204,9 @@ object RolePackEditing {
         }
         RoleStore.updateUserRole(ctx, id, json.optString("name"), json.optString("shortName"), parseAuthors(json))
         markChanged(id)
-        // Validating every image on a text-only edit used to stall the UI.
-        // Resource changes still perform the asset-readiness check.
-        if (RolePackageContract.validate(json).errors.isEmpty() &&
-            (!resourcesChanged || RolePackageContract.verifyAssets(directory, json).isEmpty()))
+        // Reload resource edits even if the pack no longer has a valid display frame.
+        // The v2 runtime retains its own instance state and handles unavailable animations.
+        if (resourcesChanged || RolePackageContract.validate(json).errors.isEmpty())
             PetService.instance?.refreshMaterialPack(id)
     }
     fun export(ctx: Context, role: RoleDescriptor, uri: Uri) {
