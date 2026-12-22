@@ -86,8 +86,10 @@ class PetView @JvmOverloads constructor(
     private var roleQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredRoleName = ""
     internal var configuredPackName = ""
-    private var proximityRanges = emptySet<Double>()
-    private val proximityInside = mutableMapOf<Any, MutableSet<Double>>()
+    private data class ProximityRange(val unit: String, val distance: Double)
+    private var proximityRanges = emptySet<ProximityRange>()
+    private val proximityInside = mutableMapOf<Any, MutableSet<ProximityRange>>()
+    private val previousRoleFacts = mutableMapOf<Any, Map<String,Any?>>()
     private var movementTarget: Any? = null
     private var movementPosition: Pair<Double,Double>? = null
     private var lastMovementTarget: Map<String,Any?>? = null
@@ -101,19 +103,22 @@ class PetView @JvmOverloads constructor(
 
     internal fun roleObjectFacts(): Map<String, Any?> = mapOf(
         "object" to this, "source" to "role", "name" to configuredRoleName, "packName" to configuredPackName,
-        "scale" to getScale(), "viewWidth" to width, "snapped" to physics.isSnapped,
+        "scale" to getScale(), "alpha" to (authoredConfig.alpha * 100f), "viewWidth" to width,
+        "viewHeight" to height, "vx" to physics.vx, "vy" to physics.vy, "facing" to if (stateFlip) "left" else "right", "snapped" to physics.isSnapped,
         "dragging" to physics.isDragging, "throwing" to physics.isThrowing,
         "flying" to flying, "climbing" to physics.isClimbing)
 
     internal fun updateRoleQuery(objects: List<Map<String, Any?>>) { roleQueryObjects = objects }
 
     private fun configureProximity(root: org.json.JSONObject) {
-        val ranges = mutableSetOf<Double>()
+        val ranges = mutableSetOf<ProximityRange>()
         fun visit(value: Any?) {
             when (value) {
                 is org.json.JSONObject -> {
-                    value.optJSONObject("proximity")?.optDouble("distance")?.takeIf { it.isFinite() && it >= 0.0 }?.let { ranges.add(it) }
-                    if (value.optString("event") in setOf("role.nearEntered", "role.nearLeft")) ranges.add(1.0)
+                    value.optJSONObject("proximity")?.takeIf { it.optString("mode") != "inside" }?.let { p ->
+                        p.optDouble("distance").takeIf { it.isFinite() && it >= 0.0 }?.let { ranges.add(ProximityRange(p.optString("unit","rw"),it)) }
+                    }
+                    if (value.optString("event") in setOf("role.nearEntered", "role.nearLeft")) ranges.add(ProximityRange("rw",1.0))
                     value.keys().forEach { visit(value.opt(it)) }
                 }
                 is org.json.JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
@@ -125,22 +130,31 @@ class PetView @JvmOverloads constructor(
     }
 
     internal fun dispatchRoleProximity() {
-        if (!configuredVisible || !usesFunctionEngine) { proximityInside.clear(); return }
+        if (!configuredVisible || !usesFunctionEngine) { proximityInside.clear(); previousRoleFacts.clear(); return }
         val live = roleQueryObjects.mapNotNull { it["object"] }.toSet()
-        proximityInside.keys.retainAll(live)
+        fun emit(other: Map<String,Any?>, range: ProximityRange, entering: Boolean) {
+            val payload = mutableMapOf<String, Any?>("role" to other, "range" to range.distance, "unit" to range.unit)
+            other.forEach { (k,v) -> payload["role.$k"] = v }
+            dispatchFunctionEvent(if (entering) "role.nearEntered" else "role.nearLeft", payload)
+        }
+        for (identity in proximityInside.keys.filter { it !in live }) {
+            val old = previousRoleFacts.remove(identity)
+            val inside = proximityInside.remove(identity).orEmpty()
+            if (old != null) inside.toList().forEach { emit(old,it,false) }
+        }
         if (proximityRanges.isEmpty()) return
-        for (other in roleQueryObjects) {
+        for (other in roleQueryObjects.toList()) {
             val identity = other["object"] ?: continue
-            val distance = (other["distance"] as? Number)?.toDouble() ?: continue
+            previousRoleFacts[identity] = other
             val inside = proximityInside.getOrPut(identity) { mutableSetOf() }
-            for (range in proximityRanges) {
+            for (range in proximityRanges.toList()) {
+                val distance = (other[if (range.unit == "px") "distancePx" else "distance"] as? Number)?.toDouble() ?: continue
                 val wasInside = range in inside
-                val nowInside = if (wasInside) distance <= range + 0.08 else distance <= range
+                val hysteresis = if (range.unit == "px") 2.0 else 0.08
+                val nowInside = distance <= range.distance + if (wasInside) hysteresis else 0.0
                 if (wasInside == nowInside) continue
                 if (nowInside) inside.add(range) else inside.remove(range)
-                val payload = mutableMapOf<String, Any?>("role" to other, "range" to range)
-                other.forEach { (k,v) -> payload["role.$k"] = v }
-                dispatchFunctionEvent(if (nowInside) "role.nearEntered" else "role.nearLeft", payload)
+                emit(other,range,nowInside)
             }
         }
     }
@@ -192,7 +206,7 @@ class PetView @JvmOverloads constructor(
         val dx=x-physics.x; val dy=y-physics.y
         val distance=kotlin.math.hypot(dx.toDouble(),dy.toDouble())/width.coerceAtLeast(1)
         val (ax,ay)=getBaseAnchorScaled()
-        return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to (x+ax),"y" to (y+ay),"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"inActivityRange" to true)
+        return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to (x+ax),"y" to (y+ay),"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"distancePx" to distance*width.coerceAtLeast(1),"inActivityRange" to true)
     }
     private fun startPositionMovement(x:Double,y:Double,speed:Double) {
         if(!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || x !in 0.0..1.0 || y !in 0.0..1.0 || speed<=0 || !speed.isFinite()) return
@@ -336,6 +350,10 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.snapSide") { if (physics.isSnapped) physics.snapSide else null }
             registry.variable("self.climbSide") { if (physics.isClimbing) physics.climbSide else null }
             registry.variable("self.gravitySide") { gravityDir }
+            registry.variable("self.edgeLeftPx") { physics.x-physics.minX }
+            registry.variable("self.edgeRightPx") { physics.maxX-physics.x }
+            registry.variable("self.edgeTopPx") { physics.y-physics.minY }
+            registry.variable("self.edgeBottomPx") { physics.maxY-physics.y }
             registry.variable("self.edgeLeft") { (physics.x-physics.minX)/width.coerceAtLeast(1) }
             registry.variable("self.edgeRight") { (physics.maxX-physics.x)/width.coerceAtLeast(1) }
             registry.variable("self.edgeTop") { (physics.y-physics.minY)/width.coerceAtLeast(1) }
@@ -464,6 +482,8 @@ class PetView @JvmOverloads constructor(
                 }
             }
             registry.variable("self.relativeVx") { if (width > 0) physics.vx.toDouble() / width else 0.0 }
+            registry.variable("self.relativeVy") { physics.vy.toDouble() / height.coerceAtLeast(1) }
+            registry.variable("self.viewHeight") { height }
             registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }

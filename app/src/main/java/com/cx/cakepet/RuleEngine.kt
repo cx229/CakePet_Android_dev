@@ -24,7 +24,12 @@ internal object RuleEngine {
         for (kind in listOf("all", "any")) node.optJSONArray(kind)?.let { children ->
             return "{\"" + kind + "\":[" + EngineRegistry.objects(children).map(::fact).distinct().sorted().joinToString(",") + "]}"
         }
-        return canonical(node)
+        // A capture is an output, not an additional predicate.
+        val comparable = JSONObject(node.toString())
+        comparable.optJSONObject("proximity")?.remove("saveAs")
+        comparable.optJSONObject("query")?.remove("saveAs")
+        comparable.optJSONObject("signal")?.remove("capture")
+        return canonical(comparable)
     }
     private fun atoms(node: JSONObject): Set<String> =
         if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")).flatMap { atoms(it) }.toSet()
@@ -101,13 +106,14 @@ internal object RuleEngine {
         return x.op == y.op && x.value == y.value
     }
     private fun eventId(node: JSONObject): String = node.optJSONObject("proximity")?.let {
-        if (it.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered"
-    } ?: node.optString("event")
+        when (it.optString("mode")) { "leave" -> "role.nearLeft"; "enter" -> "role.nearEntered"; else -> "" }
+    } ?: node.optJSONObject("signal")?.optString("event") ?: node.optString("event")
     private fun conflicts(a: JSONObject, b: JSONObject): Boolean {
         if (opposite(a,b)) return true
         val ae = eventId(a); val be = eventId(b)
         val ap = a.optJSONObject("proximity"); val bp = b.optJSONObject("proximity")
-        if (ap != null && bp != null && ap.optDouble("distance") != bp.optDouble("distance")) return true
+        if (ap != null && bp != null && ae.isNotBlank() && be.isNotBlank() &&
+            (ap.optDouble("distance") != bp.optDouble("distance") || ap.optString("unit","rw") != bp.optString("unit","rw"))) return true
         if (ae.isNotBlank() && be.isNotBlank()) return ae != be
         val x = comparison(a) ?: return false
         val y = comparison(b) ?: return false

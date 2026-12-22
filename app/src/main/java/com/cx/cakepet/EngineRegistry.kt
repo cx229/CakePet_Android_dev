@@ -29,43 +29,88 @@ internal class EngineRegistry {
 
         fun ownPropertyGroup(scope: String) = when (scope) { "role" -> "角色属性"; "food" -> "食物属性"; "preview" -> "预览属性"; else -> "自身属性" }
         fun ownSettingGroup(scope: String) = when (scope) { "role" -> "角色设置"; "food" -> "食物设置"; "preview" -> "预览设置"; else -> "自身设置" }
-        fun conditionGroupOrder(scope: String) = listOf("逻辑组合", "自定义变量", "用户交互", "角色状态", "移动与物理", "角色交互", "食物交互", ownPropertyGroup(scope), ownSettingGroup(scope), "时间与计时", "系统环境", "目标与事件属性", "其他引擎事件", "其他事件参数")
-        fun actionGroupOrder(scope: String) = listOf("表现", "自定义变量", ownPropertyGroup(scope), ownSettingGroup(scope), "用户交互", "时间与计时", "目标移动", "移动与物理", "食物交互", "反馈", "其他行为")
+        fun conditionGroupOrder(scope: String) = listOf("逻辑组合", "自定义变量", "玩家交互", "角色状态", "移动与位置", "角色交互", "食物交互", ownPropertyGroup(scope), ownSettingGroup(scope), "时间与计时", "系统环境", "角色生命周期")
+        fun actionGroupOrder(scope: String) = listOf("动画与碎碎念", "自定义变量", ownPropertyGroup(scope), "移动与物理", "食物交互", "角色操作", "时间与计时", ownSettingGroup(scope), "反馈")
         fun eventGroup(d: Capability): String = when (d.category) {
-            "input", "menu" -> "用户交互"
-            "physics" -> "移动与物理"
-            "roleInteraction" -> "角色交互"
+            "input", "menu" -> "玩家交互"
+            "physics" -> if (d.id in setOf("physics.edgeEntered","physics.edgeLeft","physics.bounce")) "移动与位置" else "角色状态"
+            "roleInteraction" -> if (d.id.startsWith("movement.")) "移动与位置" else "角色交互"
             "config" -> "角色设置"
             "time" -> "时间与计时"
             "environment" -> "系统环境"
             "food", "object" -> "食物交互"
-            else -> "其他引擎事件"
+            else -> "角色生命周期"
         }
         fun variableGroup(d: Capability, scope: String): String = when {
-            d.category == "input" -> "用户交互"
+            d.category == "input" -> "玩家交互"
             d.category == "time" -> "时间与计时"
             d.category == "environment" -> "系统环境"
             d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> ownSettingGroup(scope)
-            d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable") -> "食物交互"
+            d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable", "self.foodCount") -> "食物交互"
+            d.id == "self.roleCount" -> "角色交互"
+            d.id in setOf("self.x","self.y","self.xRatio","self.yRatio","self.vx","self.vy","self.relativeVx","self.relativeVy","self.facing","self.snapSide","self.climbSide","self.gravitySide","self.target","self.targetDistance","self.targetMoving") || d.id.startsWith("self.edge") -> "移动与位置"
             d.type == "boolean" && d.scopes == listOf("role") -> "角色状态"
             else -> ownPropertyGroup(scope)
         }
         fun actionGroup(d: Capability, scope: String): String = when (d.id) {
-            "animation.set", "thinking.set", "animation.reselect" -> "表现"
-            "movement.approach", "movement.retreat", "movement.targetStop", "movement.position", "physics.leapTo" -> "目标移动"
+            "animation.set", "thinking.set", "animation.reselect" -> "动画与碎碎念"
             "movement.forage", "movement.forageStop", "facing.food" -> "食物交互"
+            "role.freeze","role.returnHome","menu.open" -> "角色操作"
             else -> when (d.category) {
                 "physics", "movement", "velocity" -> "移动与物理"
                 "food" -> "食物交互"
                 "size", "facing", "property" -> ownPropertyGroup(scope)
                 "vibration" -> "反馈"
                 "variable" -> "自定义变量"
-                "menu" -> "用户交互"
                 "config" -> ownSettingGroup(scope)
                 "time" -> "时间与计时"
-                else -> "其他行为"
+                else -> "角色操作"
             }
         }
+        // Legacy IDs remain executable, but duplicate and internal entries are not
+        // repeated in the ordinary authoring catalog.
+        val hiddenVariables = setOf("self.relativeVx","self.relativeVy","self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom","self.config.scale","self.targetDistance","self.config.forageEnabled","self.timers","self.appPackage")
+        fun variableName(d: Capability): String = d.name.substringBefore("（")
+        fun variableUnit(id: String): String = when {
+            id in setOf("self.vx","self.vy") -> "px/s"
+            id == "self.relativeVx" -> "rw/s"
+            id == "self.relativeVy" -> "rh/s"
+            id in setOf("self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom") -> "rw"
+            id.startsWith("self.edge") || id in setOf("self.x","self.y","self.viewWidth","self.viewHeight") || id.endsWith(".distancePx") -> "px"
+            id in setOf("self.holdSeconds","self.sinceInteraction","self.sinceAppeared","self.appSeconds") -> "s"
+            id in setOf("self.battery","self.config.alpha","self.config.feedingFishAlpha","self.config.thinkingAlpha") -> "%"
+            id == "self.config.maxSpeed" -> "px/s"
+            id == "self.config.snapThreshold" -> "px"
+            id == "self.config.gravity" -> "px/s²"
+            id.startsWith("self.config.") && (id.contains("Time") || id.contains("Period") || id.contains("Empty")) -> "s"
+            else -> ""
+        }
+        fun unitAlternatives(id: String): List<String> = when (id) {
+            "self.vx","self.relativeVx" -> listOf("self.vx","self.relativeVx")
+            "self.vy","self.relativeVy" -> listOf("self.vy","self.relativeVy")
+            "self.edgeLeft","self.edgeLeftPx" -> listOf("self.edgeLeftPx","self.edgeLeft")
+            "self.edgeRight","self.edgeRightPx" -> listOf("self.edgeRightPx","self.edgeRight")
+            "self.edgeTop","self.edgeTopPx" -> listOf("self.edgeTopPx","self.edgeTop")
+            "self.edgeBottom","self.edgeBottomPx" -> listOf("self.edgeBottomPx","self.edgeBottom")
+            else -> listOf(id)
+        }
+        fun captureFields(event: String): List<Parameter> {
+            val fields = eventDefinitions[event]?.parameters.orEmpty()
+            val keys = when (event) {
+                "input.dragEnd" -> setOf("vx","vy","snapSide")
+                "input.holdReleased" -> setOf("seconds")
+                "physics.bounce" -> setOf("side","speed")
+                "physics.throwEnded" -> setOf("landingSide")
+                "food.consumed" -> setOf("food")
+                "movement.targetReached","movement.targetLost" -> setOf("target")
+                "config.changed" -> setOf("oldValue","newValue")
+                "environment.appChanged" -> setOf("oldPackage","package")
+                "environment.batteryChanged" -> setOf("battery")
+                else -> emptySet()
+            }
+            return fields.filter { it.id in keys }
+        }
+
         fun booleanValueLabel(id: String, value: Boolean): String =
             if (variableDefinitions[id.removeSurrounding("[", "]")]?.switchValue == true) {
                 if (value) "开" else "关"
@@ -288,7 +333,7 @@ internal class EngineRegistry {
         val roleEventFields = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("role.distance", "number"), Parameter("role.snapped", "boolean"), Parameter("role.dragging", "boolean"), Parameter("role.throwing", "boolean"), Parameter("role.flying", "boolean"), Parameter("role.climbing", "boolean"), Parameter("role.viewWidth", "number"), Parameter("role.relativeX", "number"), Parameter("role.relativeY", "number"), Parameter("range", "number"))
         val eventDefinitions = listOf(
             Capability("input.clicks", "点击角色", listOf("role"), "input", parameters = listOf(Parameter("count", "number"))),
-            Capability("input.holdReached", "长按达到时长", listOf("role"), "input", parameters = listOf(Parameter("seconds", "number"))),
+            Capability("input.holdReached", "长按角色", listOf("role"), "input", parameters = listOf(Parameter("seconds", "number"))),
             Capability("input.holdReleased", "长按后松手", listOf("role"), "input", parameters = listOf(Parameter("seconds", "number"))),
             Capability("time.minute", "到达指定时间", listOf("role"), "time", parameters = listOf(Parameter("minute", "number"), Parameter("weekday", "number"))),
             Capability("time.dateChanged", "日期变化", listOf("role"), "time"),
@@ -304,86 +349,92 @@ internal class EngineRegistry {
             Capability("environment.chargingStarted", "开始充电", listOf("role"), "environment"),
             Capability("environment.chargingStopped", "停止充电", listOf("role"), "environment"),
             Capability("environment.batteryChanged", "电量变化", listOf("role"), "environment", parameters = listOf(Parameter("battery", "number"))),
-            Capability("physics.edgeEntered", "靠近指定边缘时", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
-            Capability("physics.edgeLeft", "远离指定边缘时", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
-            Capability("physics.snapExited", "退出吸附时", listOf("role"), "physics"),
-            Capability("physics.climbStarted", "开始攀岩时", listOf("role"), "physics"),
-            Capability("physics.climbEnded", "结束攀岩时", listOf("role"), "physics"),
-            Capability("movement.targetReached", "到达目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
-            Capability("movement.targetLost", "失去目标时", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
-            Capability("role.instanceCreated", "实例初始化", listOf("role"), "role"),
-            Capability("config.changed", "设置发生变化", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("oldValue", "value"), Parameter("newValue", "value"))),
+            Capability("physics.edgeEntered", "靠近边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
+            Capability("physics.edgeLeft", "远离边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
+            Capability("physics.snapExited", "退出吸附", listOf("role"), "physics"),
+            Capability("physics.climbStarted", "开始攀岩", listOf("role"), "physics"),
+            Capability("physics.climbEnded", "结束攀岩", listOf("role"), "physics"),
+            Capability("movement.targetReached", "到达目标", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
+            Capability("movement.targetLost", "失去目标", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
+            Capability("role.instanceCreated", "首次创建角色时", listOf("role"), "role"),
+            Capability("config.changed", "角色设置变化", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("oldValue", "value"), Parameter("newValue", "value"))),
             Capability("role.nearEntered", "遇到角色", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("role.nearLeft", "角色离开", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("menu.actionSelected", "选择菜单动作", listOf("role"), "menu", "", listOf(Parameter("mode", "string", true, listOf(), null))),
             Capability("input.dragStart", "开始拖动", listOf("role"), "input", "", listOf()),
-            Capability("state.scan", "状态检查", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
-            Capability("animation.selection", "动画选择", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
+            Capability("state.scan", "持续检查条件", listOf("role"), "state", "", listOf(), dispatchPolicy = "scan"),
+            Capability("animation.selection", "选择下一段动画", listOf("role", "preview"), "animation", "", listOf(), dispatchPolicy = "selection"),
             Capability("physics.rollEntered", "开始抛掷", listOf("role"), "physics", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("role.initialized", "角色初始化", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("role.reset", "复位", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("state.resume", "状态恢复", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("role.initialized", "角色出现时", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("role.reset", "角色归位时", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
+            Capability("state.resume", "恢复活动时", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
             Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
-            Capability("food.lureLost", "吸引落空", listOf("role"), "food", "", listOf()),
-            Capability("food.forageRequested", "觅食请求", listOf("role"), "food", "", listOf()),
-            Capability("input.dragEnd", "拖动结束", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
-            Capability("physics.throwEnded", "抛掷结束", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
+            Capability("food.lureLost", "失去食物吸引", listOf("role"), "food", "", listOf()),
+            Capability("food.forageRequested", "尝试寻找食物", listOf("role"), "food", "", listOf()),
+            Capability("input.dragEnd", "松开角色", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
+            Capability("physics.throwEnded", "抛掷落地", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStarted", "开始飞跃", listOf("role"), "physics"),
             Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
-            Capability("object.created", "食物创建时", listOf("food"), "object", "", listOf()),
+            Capability("object.created", "食物出现时", listOf("food"), "object", "", listOf()),
             Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
         val variableDefinitions = listOf(
             Capability("self.pressed", "按住状态", listOf("role"), "input", "boolean"),
-            Capability("self.holdSeconds", "按住时长（秒）", listOf("role"), "input", "number"),
-            Capability("self.sinceInteraction", "距上次互动（秒）", listOf("role"), "input", "number"),
-            Capability("self.sinceAppeared", "角色出现时长（秒）", listOf("role"), "time", "number"),
-            Capability("self.timeMinute", "当前时间（分钟）", listOf("role"), "time", "number"),
-            Capability("self.weekday", "星期（1至7）", listOf("role"), "time", "number"),
+            Capability("self.holdSeconds", "按住时长", listOf("role"), "input", "number"),
+            Capability("self.sinceInteraction", "未互动时长", listOf("role"), "input", "number"),
+            Capability("self.sinceAppeared", "已出现时长", listOf("role"), "time", "number"),
+            Capability("self.timeMinute", "当前时间", listOf("role"), "time", "number"),
+            Capability("self.weekday", "星期", listOf("role"), "time", "number"),
             Capability("self.date", "当前日期", listOf("role"), "time", "string"),
             Capability("self.timers", "倒计时", listOf("role"), "time", "object"),
             Capability("self.appPackage", "当前应用包名", listOf("role"), "environment", "string"),
-            Capability("self.appName", "当前应用名称", listOf("role"), "environment", "string"),
-            Capability("self.appSeconds", "当前应用停留时长（秒）", listOf("role"), "environment", "number"),
+            Capability("self.appName", "当前应用", listOf("role"), "environment", "string"),
+            Capability("self.appSeconds", "应用停留时长", listOf("role"), "environment", "number"),
             Capability("self.keyboard", "输入法状态", listOf("role"), "environment", "boolean"),
             Capability("self.orientation", "屏幕方向", listOf("role"), "environment", "string"),
             Capability("self.screenOn", "亮屏状态", listOf("role"), "environment", "boolean"),
-            Capability("self.battery", "当前电量（%）", listOf("role"), "environment", "number"),
+            Capability("self.battery", "当前电量", listOf("role"), "environment", "number"),
             Capability("self.charging", "充电状态", listOf("role"), "environment", "boolean"),
             Capability("self.darkMode", "系统深色模式", listOf("role"), "environment", "boolean"),
-            Capability("self.x", "横向位置（像素）", listOf("role"), "self", "number"),
-            Capability("self.y", "纵向位置（像素）", listOf("role"), "self", "number"),
-            Capability("self.xRatio", "横向位置比例（0至1）", listOf("role"), "self", "number"),
-            Capability("self.yRatio", "纵向位置比例（0至1）", listOf("role"), "self", "number"),
-            Capability("self.facing", "当前朝向", listOf("role"), "self", "string"),
+            Capability("self.x", "横向位置", listOf("role"), "self", "number"),
+            Capability("self.y", "纵向位置", listOf("role"), "self", "number"),
+            Capability("self.xRatio", "横向位置比例", listOf("role"), "self", "number"),
+            Capability("self.yRatio", "纵向位置比例", listOf("role"), "self", "number"),
+            Capability("self.facing", "朝向", listOf("role"), "self", "string"),
             Capability("self.snapSide", "吸附边缘", listOf("role"), "self", "number"),
             Capability("self.climbSide", "攀岩边缘", listOf("role"), "self", "number"),
             Capability("self.gravitySide", "重力方向", listOf("role"), "self", "number"),
-            Capability("self.edgeLeft", "距左边缘（角色宽度）", listOf("role"), "self", "number"),
-            Capability("self.edgeRight", "距右边缘（角色宽度）", listOf("role"), "self", "number"),
-            Capability("self.edgeTop", "距上边缘（角色宽度）", listOf("role"), "self", "number"),
-            Capability("self.edgeBottom", "距下边缘（角色宽度）", listOf("role"), "self", "number"),
-            Capability("self.animation", "当前动画名称", listOf("role"), "self", "string"),
-            Capability("self.target", "当前目标对象", listOf("role"), "self", "object"),
+            Capability("self.edgeLeft", "距左边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeRight", "距右边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeTop", "距上边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeBottom", "距下边缘", listOf("role"), "self", "number"),
+            Capability("self.animation", "当前动画", listOf("role"), "self", "string"),
+            Capability("self.target", "当前目标", listOf("role"), "self", "object"),
             Capability("self.targetDistance", "当前目标距离", listOf("role"), "self", "number"),
-            Capability("self.roleCount", "其他可见角色数量", listOf("role"), "self", "number"),
+            Capability("self.roleCount", "附近可见角色数量", listOf("role"), "self", "number"),
             Capability("self.foodCount", "可见食物数量", listOf("role"), "self", "number"),
             Capability("self.name", "角色名称", listOf("role"), "self", "string"),
             Capability("self.packName", "素材包名称", listOf("role"), "self", "string"),
             Capability("self.targetMoving", "目标移动状态", listOf("role"), "self", "boolean"),
-            Capability("self.scale", "当前大小", listOf("role"), "self", "number"),
+            Capability("self.scale", "大小", listOf("role"), "self", "number"),
             Capability("self.climbing", "攀岩状态", listOf("role"), "self", "boolean"),
             Capability("self.vy", "纵向速度", listOf("role"), "self", "number"),
             Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
-            Capability("self.visible", "可见", listOf("role"), "self", "boolean", listOf()),
-            Capability("self.relativeVx", "横向速度（角色宽度/秒）", listOf("role"), "self", "number", listOf()),
+            Capability("self.visible", "可见状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.relativeVx", "横向速度", listOf("role"), "self", "number", listOf()),
+            Capability("self.relativeVy", "纵向速度", listOf("role"), "self", "number"),
+            Capability("self.edgeLeftPx", "距左边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeRightPx", "距右边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeTopPx", "距上边缘", listOf("role"), "self", "number"),
+            Capability("self.edgeBottomPx", "距下边缘", listOf("role"), "self", "number"),
+            Capability("self.viewHeight", "显示高度", listOf("role"), "self", "number"),
             Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.interactionReady", "可交互状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.snapIdle", "吸附待机状态", listOf("role"), "self", "boolean", listOf()),
@@ -458,6 +509,16 @@ internal class EngineRegistry {
             Parameter("routeDistance", "number"), Parameter("inActivityRange", "boolean"))
         val roleProperties = listOf(Parameter("object", "object"), Parameter("name", "string"), Parameter("packName", "string"), Parameter("scale", "number"), Parameter("viewWidth", "number"), Parameter("x", "number"), Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"), Parameter("distance", "number"), Parameter("snapped", "boolean"), Parameter("dragging", "boolean"), Parameter("throwing", "boolean"), Parameter("flying", "boolean"), Parameter("climbing", "boolean"), Parameter("inActivityRange", "boolean"))
         val objectProperties = (foodProperties + roleProperties).distinctBy { it.id }
+        fun publicProperties(kind: String): List<Parameter> {
+            val base = when (kind) {
+                "role" -> roleProperties
+                "food" -> foodProperties
+                else -> objectProperties
+            }
+            val common = listOf(Parameter("distancePx","number"),Parameter("viewHeight","number"),Parameter("viewWidth","number"),Parameter("scale","number"),Parameter("alpha","number"))
+            val role = if (kind != "food") listOf(Parameter("vx","number"),Parameter("vy","number"),Parameter("facing","string")) else emptyList()
+            return (base.filter { it.id !in setOf("object","distance","routeDistance","relativeX","relativeY","inActivityRange") } + common + role).distinctBy { it.id }
+        }
         val roleSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>("nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } })
         val foodSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>(
             "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
@@ -544,7 +605,15 @@ internal class FunctionContext(
         updatedValues.clear(); updatedValues.putAll(other.updatedValues)
         matchedEvent = other.matchedEvent
     }
-    fun stage(name: String, value: Any?) { writes[name] = value }
+    fun stage(name: String, value: Any?) {
+        if (name.isBlank()) return
+        val key = name.removePrefix("self.vars.")
+        writes[key] = value
+        updatedValues["self.vars.$key"] = value
+    }
+    fun updateSharedValue(key: String, value: Any?) {
+        if (key.removePrefix("self.vars.") !in writes) updateValue(key, value)
+    }
     fun applyWrites(save: (String, Any?) -> Unit) { writes.forEach(save) }
     fun bind(key: String, value: Any?) { bindings[key] = value }
     fun query(id: String) = queries[id]
@@ -560,7 +629,11 @@ internal class FunctionContext(
         if (values.containsKey(key)) return true to values[key]
         val prefix = (values.keys + updatedValues.keys).filter { key.startsWith("$it.") }.maxByOrNull { it.length } ?: return false to null
         var result = if (updatedValues.containsKey(prefix)) updatedValues[prefix] else values[prefix]
-        for (part in key.removePrefix("$prefix.").split('.')) result = (result as? Map<*, *>)?.get(part)
+        for (part in key.removePrefix("$prefix.").split('.')) {
+            val obj = result as? Map<*, *> ?: return false to null
+            if (!obj.containsKey(part)) return false to null
+            result = obj[part]
+        }
         return true to result
     }
     fun value(raw: Any?): Any? = resolveValue(raw, 0)
@@ -635,13 +708,49 @@ internal object ConditionEvaluator {
         node.has("timeRange") || node.has("timerState") -> RoleAutomation.expand(node)?.let { matches(it,ctx) } == true
         node.has("proximity") -> {
             val p = node.optJSONObject("proximity")
-            val event = if (p?.optString("mode") == "leave") "role.nearLeft" else "role.nearEntered"
-            (p != null && ctx.event == event && (ctx.payload["range"] as? Number)?.toDouble() == p.optDouble("distance")).also { if (it) ctx.matchedEvent = true }
+            if (p == null) false else {
+                val mode = p.optString("mode")
+                val unit = p.optString("unit", "rw")
+                val distance = p.optDouble("distance")
+                fun accepts(candidate: Map<*, *>): Boolean = targetMatches(p, candidate, ctx)
+                if (mode == "inside") {
+                    val source = ctx.query("role")
+                    val candidates = source?.read().orEmpty().asSequence().filter {
+                        accepts(it) && ((it[if (unit == "px") "distancePx" else "distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY) <= distance
+                    }
+                    val save = p.optString("saveAs")
+                    if (save.isBlank()) candidates.any()
+                    else candidates.minByOrNull { (it["distancePx"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }?.let {
+                        ctx.stage(save, it); true
+                    } ?: false
+                } else {
+                    val event = if (mode == "leave") "role.nearLeft" else "role.nearEntered"
+                    val obj = ctx.payload["role"] as? Map<*, *>
+                    val matched = ctx.event == event && ctx.payload["unit"].let { it ?: "rw" } == unit &&
+                        (ctx.payload["range"] as? Number)?.toDouble() == distance && obj != null && accepts(obj)
+                    if (matched) {
+                        ctx.matchedEvent = true
+                        p.optString("saveAs").takeIf { it.isNotBlank() }?.let { ctx.stage(it, obj) }
+                    }
+                    matched
+                }
+            }
         }
         node.has("signal") -> node.optJSONObject("signal")?.let { signal ->
             val event = signal.optString("event")
             val filters = EngineRegistry.objects(signal.optJSONArray("filters"))
-            (ctx.event == event && filters.all { matches(it, ctx.fork()) }).also { if (it) ctx.matchedEvent = true }
+            val branch = ctx.fork()
+            val matched = ctx.event == event && filters.all { matches(it, branch) }
+            if (matched) {
+                branch.matchedEvent = true
+                signal.optJSONObject("capture")?.let { captures ->
+                    captures.keys().forEach { field ->
+                        if (branch.payload.containsKey(field)) branch.stage(captures.optString(field), branch.payload[field])
+                    }
+                }
+                ctx.commit(branch)
+            }
+            matched
         } ?: false
         node.has("event") -> (ctx.event == node.optString("event") || (node.optString("event") == "input.doubleTap" && ctx.event == "input.clicks" && (ctx.payload["count"] as? Number)?.toInt() == 2)).also { if (it) ctx.matchedEvent = true }
         node.has("all") -> node.optJSONArray("all")?.let { a ->
@@ -669,11 +778,16 @@ internal object ConditionEvaluator {
                     local.bind(q.optString("as"), candidate)
                     matches(where, local)
                 }
-                val selected = selector(candidates)
-                if (selected == null) false else {
-                    ctx.bind(q.optString("output"), selected)
-                    q.optString("saveAs").takeIf { it.isNotBlank() }?.let { ctx.stage(it, selected) }
-                    true
+                val output = q.optString("output")
+                val save = q.optString("saveAs")
+                if (output.isBlank() && save.isBlank()) candidates.isNotEmpty()
+                else {
+                    val selected = selector(candidates)
+                    if (selected == null) false else {
+                        if (output.isNotBlank()) ctx.bind(output, selected)
+                        if (save.isNotBlank()) ctx.stage(save, selected)
+                        true
+                    }
                 }
             }
         }
@@ -689,10 +803,19 @@ internal object ConditionEvaluator {
         }
         else -> false
     }
+    private fun targetMatches(p: JSONObject, obj: Map<*, *>, ctx: FunctionContext): Boolean {
+        val value = ctx.value(p.opt("target"))
+        return when (p.optString("targetType", "any")) {
+            "name" -> value is String && value == obj["name"]
+            "pack" -> value is String && value == obj["packName"]
+            "object" -> value is Map<*, *> && value["object"] != null && value["object"] === obj["object"]
+            else -> true
+        }
+    }
     private fun compare(a: Any?, op: String, b: Any?): Boolean {
         val x = (a as? Number)?.toDouble()
         val y = (b as? Number)?.toDouble()
-        val equal = if (x != null && y != null) x == y else a == b
+        val equal = if (x != null && y != null) x == y else if (a is Map<*, *> && b is Map<*, *> && a["object"] != null && b["object"] != null) a["object"] === b["object"] else a == b
         return when (op) {
             "==" -> equal
             "!=" -> !equal
@@ -733,9 +856,20 @@ internal object ConditionEvaluator {
         }
         return when {
             node.has("timeRange") || node.has("timerState") -> RoleAutomation.expand(node)?.let { valid(it,registry,locals) } == true
-            node.has("proximity") -> node.optJSONObject("proximity")?.let { it.optString("mode") in setOf("enter", "leave") && it.optDouble("distance").let { d -> d.isFinite() && d >= 0.0 } && "role.nearEntered" in registry.events } == true
+            node.has("proximity") -> node.optJSONObject("proximity")?.let {
+                it.optString("mode") in setOf("enter", "leave", "inside") &&
+                    it.optString("unit","rw") in setOf("px","rw") &&
+                    it.optDouble("distance").let { d -> d.isFinite() && d >= 0.0 } &&
+                    it.optString("targetType","any") in setOf("any","name","pack","object") &&
+                    operand(it.opt("target")) &&
+                    (it.optString("saveAs").isBlank() || "self.vars."+it.optString("saveAs") in registry.variables) &&
+                    (if (it.optString("mode") == "inside") "role" in registry.queries else "role.nearEntered" in registry.events)
+            } == true
             node.has("signal") -> node.optJSONObject("signal")?.let { signal ->
-                signal.optString("event") in registry.events && EngineRegistry.items(signal.optJSONArray("filters")).all { it is JSONObject && it.has("compare") && valid(it, registry, locals) }
+                signal.optString("event") in registry.events && EngineRegistry.items(signal.optJSONArray("filters")).all { it is JSONObject && it.has("compare") && valid(it, registry, locals) } &&
+                    (signal.optJSONObject("capture")?.let { captures -> captures.keys().asSequence().all { field ->
+                        field in registry.events[signal.optString("event")]!!.fields && "self.vars."+captures.optString(field) in registry.variables
+                    } } ?: true)
             } == true
             node.has("event") -> node.optString("event") in registry.events
             node.has("all") || node.has("any") -> {
@@ -754,7 +888,8 @@ internal object ConditionEvaluator {
                 val source = registry.queries[q.optString("source")] ?: return false
                 val alias = q.optString("as")
                 val output = q.optString("output")
-                alias.isNotBlank() && output.isNotBlank() && q.optString("select") in source.selectors &&
+                alias.isNotBlank() && q.optString("select") in source.selectors &&
+                    (q.optString("saveAs").isBlank() || "self.vars."+q.optString("saveAs") in registry.variables) &&
                     (q.optJSONObject("where")?.let { valid(it, registry, locals + alias) } == true)
             }
             node.has("compare") -> {

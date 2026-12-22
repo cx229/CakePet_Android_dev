@@ -763,7 +763,7 @@ class PetService : Service() {
                     val gx = (kotlin.math.abs(dx) - (ownWidth + otherLp.width) / 2f).coerceAtLeast(0f)
                     val gy = (kotlin.math.abs(dy) - (ownHeight + otherLp.height) / 2f).coerceAtLeast(0f)
                     val gap = kotlin.math.hypot(gx, gy) / ownWidth
-                    facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap,
+                    facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap, "distancePx" to kotlin.math.hypot(gx,gy),
                         "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
                 })
                 v.updateFoodQuery(fishLayers.map { fish ->
@@ -772,6 +772,8 @@ class PetService : Service() {
                     val dx = x - cx; val dy = y - cy
                     mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
                         "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
+                        "distancePx" to kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)),
+                        "viewWidth" to fish.lp.width, "viewHeight" to fish.lp.height, "alpha" to (fish.lp.alpha * 100f),
                         "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
                         "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
                         "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))

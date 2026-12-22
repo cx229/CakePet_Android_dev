@@ -20,6 +20,7 @@ internal class FunctionEngine(
     private val variableTypes get() = variableStore.types
     private val registeredVariables = mutableSetOf<String>()
     private val variableDefaults = mutableMapOf<String, Any?>()
+    private val objectKinds = mutableMapOf<String, String>()
     private fun stored(value: Any?): Any? {
         val objectValue = value as? Map<*, *> ?: return value
         val identity = objectValue["object"] ?: return null
@@ -30,7 +31,8 @@ internal class FunctionEngine(
         if (name !in variableTypes) return
         val candidate = stored(value)
         val valid = candidate == null || when (variableTypes[name]) {
-            "object" -> candidate is RuntimeVariableStore.ObjectRef
+            "object" -> candidate is RuntimeVariableStore.ObjectRef &&
+                (objectKinds[name].let { it == null || it == "any" || it == candidate.source })
             "number" -> candidate is Number
             "boolean" -> candidate is Boolean
             "string" -> candidate is String
@@ -52,7 +54,7 @@ internal class FunctionEngine(
         val previousDefinitions = definitions.toMap()
         val previousActive = activeConditions.toMap()
         definitions.clear(); rules.clear(); activeConditions.clear()
-        variableTypes.clear(); userValues.clear(); variableDefaults.clear()
+        variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()
         variableStore.queries.putAll(registry.queries)
@@ -62,6 +64,7 @@ internal class FunctionEngine(
                 val type = definition.optString("type")
                 if (type !in setOf("object", "number", "boolean", "string")) continue
                 variableTypes[name] = type
+                if (type == "object") objectKinds[name] = definition.optString("objectKind","any")
                 variableDefaults[name] = definition.opt("default").takeUnless { it == JSONObject.NULL }
                 if (previousTypes[name] == type) userValues[name] = previousValues[name]
                 else assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
@@ -186,16 +189,20 @@ internal class FunctionEngine(
                 val exclusiveResources = matched.flatMap { EngineRegistry.strings(it.optJSONArray("exclusiveResources")) }.toSet()
                 for (function in selected) {
                     val context = contexts.getValue(function)
-                    sharedWrites.forEach { (key, value) -> context.updateValue(key, value) }
-                    context.applyWrites { name, value ->
-                        assign(name, value)
-                        if (name in variableTypes) {
-                            val key = "self.vars.$name"
-                            val resolved = resolve(userValues[name])
-                            sharedWrites[key] = resolved
-                            context.updateValue(key, resolved)
+                    sharedWrites.forEach { (key, value) -> context.updateSharedValue(key, value) }
+                    fun commitCaptures(local: FunctionContext) {
+                        local.applyWrites { name, value ->
+                            assign(name, value)
+                            if (name in variableTypes) {
+                                val key = "self.vars.$name"
+                                val resolved = resolve(userValues[name])
+                                sharedWrites[key] = resolved
+                                // A consumed or disappearing object is still readable within its own event.
+                                local.updateValue(key, resolved ?: value)
+                            }
                         }
                     }
+                    commitCaptures(context)
                     val actions = definitions.getValue(function).actions
                     // Passive state refresh is not a new interruption request. Keep its
                     // animation and matching thinking from replacing an unfinished reaction,
@@ -210,7 +217,9 @@ internal class FunctionEngine(
                         val resource = EngineRegistry.Catalog.resource(action)
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
                         val guard = action.optJSONObject("conditions")
-                        if (guard == null || ConditionEvaluator.matches(guard, context.fork())) {
+                        val guarded = context.fork()
+                        if (guard == null || ConditionEvaluator.matches(guard, guarded)) {
+                            if (guard != null) { context.commit(guarded); commitCaptures(context) }
                             if (resource == "animation" && animationStarted && registry.appendAnimation != null) {
                                 registry.appendAnimation?.invoke(EngineRegistry.animationModes(action, context), action.optBoolean("interrupt"), action.optBoolean("avoidCurrent"))
                             } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
