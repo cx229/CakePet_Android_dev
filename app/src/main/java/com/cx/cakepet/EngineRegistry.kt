@@ -614,7 +614,11 @@ internal class FunctionContext(
     fun updateSharedValue(key: String, value: Any?) {
         if (key.removePrefix("self.vars.") !in writes) updateValue(key, value)
     }
-    fun applyWrites(save: (String, Any?) -> Unit) { writes.forEach(save) }
+    fun applyWrites(save: (String, Any?) -> Unit) {
+        val pending = writes.toMap()
+        writes.clear()
+        pending.forEach(save)
+    }
     fun bind(key: String, value: Any?) { bindings[key] = value }
     fun query(id: String) = queries[id]
     private fun bound(key: String): Pair<Boolean, Any?> {
@@ -644,6 +648,15 @@ internal class FunctionContext(
             val key = raw.substring(1, raw.length - 1)
             val local = bound(key)
             return if (local.first) local.second else if (key.startsWith("event.")) payload[key.removePrefix("event.")] else registered(key).second
+        }
+        if (raw is JSONObject && raw.has("objectTarget")) {
+            val target = raw.optJSONObject("objectTarget") ?: return null
+            val source = queries[target.optString("source")] ?: return null
+            val key = target.optString("match","nearest")
+            val name = target.optString("value")
+            return source.read().filter {
+                when(key) { "name" -> it["name"]==name; "pack" -> it["packName"]==name; else -> true }
+            }.minByOrNull { (it["distancePx"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
         }
         if (raw is JSONObject && raw.has("random")) {
             val range = raw.optJSONObject("random") ?: return null
@@ -740,7 +753,8 @@ internal object ConditionEvaluator {
             val event = signal.optString("event")
             val filters = EngineRegistry.objects(signal.optJSONArray("filters"))
             val branch = ctx.fork()
-            val matched = ctx.event == event && filters.all { matches(it, branch) }
+            val unitMatches = event !in setOf("physics.edgeEntered","physics.edgeLeft") || signal.optString("unit","rw") == (ctx.payload["unit"] ?: "rw")
+            val matched = ctx.event == event && unitMatches && filters.all { matches(it, branch) }
             if (matched) {
                 branch.matchedEvent = true
                 signal.optJSONObject("capture")?.let { captures ->
@@ -845,6 +859,10 @@ internal object ConditionEvaluator {
                     registry.events.values.any { key.removePrefix("event.") in it.fields })
             }
             if (value is JSONObject) {
+                if (value.has("objectTarget")) {
+                    val target = value.optJSONObject("objectTarget") ?: return false
+                    return target.optString("source") in registry.queries && target.optString("match","nearest") in setOf("nearest","name","pack")
+                }
                 if (value.has("calc")) {
                     val calc = value.optJSONObject("calc") ?: return false
                     return calc.optString("op") in setOf("+", "-", "*", "/") && calc.has("left") && calc.has("right") && operand(calc.opt("left"), depth + 1) && operand(calc.opt("right"), depth + 1)

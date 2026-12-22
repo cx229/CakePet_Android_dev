@@ -98,6 +98,8 @@ class PetView @JvmOverloads constructor(
     private var movementAway = false
     private var movementDistance = 0.5
     private var movementSpeed = 1.0
+    private var movementDistanceUnit = "rw"
+    private var movementSpeedUnit = "rw/s"
     private var targetMovedThisTick = false
     private var directedLeapPoint: Pair<Float, Float>? = null
 
@@ -178,19 +180,22 @@ class PetView @JvmOverloads constructor(
         when { flying -> flipX = left; physics.isClimbing -> climbFlipX = left; physics.isSnapped -> snapFlipX = left; else -> flipX = left }
     }
 
-    private fun startTargetMovement(raw: Any?, away: Boolean, distance: Double, speed: Double) {
+    private fun startTargetMovement(raw: Any?, away: Boolean, distance: Double, speed: Double, distanceUnit:String="rw", speedUnit:String="rw/s") {
         val target = liveTarget(raw) ?: return
         if (!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool) return
         if (!distance.isFinite() || distance < 0 || !speed.isFinite() || speed <= 0) return
         val id = target["object"] ?: return
         val source = target["source"] as? String ?: "food"
-        if (movementTarget === id && movementAway == away && movementDistance == distance && movementSpeed == speed.coerceAtMost(10.0)) return
+        val boundedSpeed = speed.coerceAtMost(if(speedUnit=="px/s") 10000.0 else 10.0)
+        if (movementTarget === id && movementAway == away && movementDistance == distance && movementSpeed == boundedSpeed &&
+            movementDistanceUnit==distanceUnit && movementSpeedUnit==speedUnit) return
         clearConfiguredForage()
         if (configuredLureSnap != null) endFoodLure(false)
         physics.vx = 0f; physics.vy = 0f
         movementPosition=null; lastMovementTarget=target
         movementTarget = id; movementSource = source; movementAway = away
-        movementDistance = distance; movementSpeed = speed.coerceAtMost(10.0)
+        movementDistance = distance; movementSpeed = boundedSpeed
+        movementDistanceUnit=distanceUnit; movementSpeedUnit=speedUnit
     }
 
     private fun stopTargetMovement() { movementTarget = null; movementPosition=null; lastMovementTarget=null }
@@ -208,12 +213,13 @@ class PetView @JvmOverloads constructor(
         val (ax,ay)=getBaseAnchorScaled()
         return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to (x+ax),"y" to (y+ay),"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"distancePx" to distance*width.coerceAtLeast(1),"inActivityRange" to true)
     }
-    private fun startPositionMovement(x:Double,y:Double,speed:Double) {
+    private fun startPositionMovement(x:Double,y:Double,speed:Double,speedUnit:String="rw/s") {
         if(!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || x !in 0.0..1.0 || y !in 0.0..1.0 || speed<=0 || !speed.isFinite()) return
-        if(movementSource=="position" && movementPosition==(x to y) && movementTarget===positionIdentity && movementSpeed==speed.coerceAtMost(10.0)) return
+        val boundedSpeed=speed.coerceAtMost(if(speedUnit=="px/s") 10000.0 else 10.0)
+        if(movementSource=="position" && movementPosition==(x to y) && movementTarget===positionIdentity && movementSpeed==boundedSpeed && movementSpeedUnit==speedUnit) return
         clearConfiguredForage(); if(configuredLureSnap!=null) endFoodLure(false)
         physics.vx=0f; physics.vy=0f
-        movementPosition=x to y; movementTarget=positionIdentity; movementSource="position"; movementAway=false; movementDistance=0.025; movementSpeed=speed.coerceAtMost(10.0)
+        movementPosition=x to y; movementTarget=positionIdentity; movementSource="position"; movementAway=false; movementDistance=0.025; movementSpeed=boundedSpeed; movementDistanceUnit="rw"; movementSpeedUnit=speedUnit
     }
 
     // Explicit target travel owns only bounded locomotion, not food consumption or animations.
@@ -227,7 +233,8 @@ class PetView @JvmOverloads constructor(
         lastMovementTarget=target
         val dx = (target["relativeX"] as? Number)?.toFloat() ?: return
         val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
-        val distance = (target["gapWidths"] as? Number)?.toDouble() ?: (target["distance"] as? Number)?.toDouble() ?: return
+        val distance = (target[if(movementDistanceUnit=="px") "distancePx" else "gapWidths"] as? Number)?.toDouble() ?: return
+        val speedPx = if(movementSpeedUnit=="px/s") movementSpeed else width.coerceAtLeast(1)*movementSpeed
         if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { finishTargetMovement(true,target); return }
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val forward = mapLocalToScreen(1f, 0f, side)
@@ -245,7 +252,7 @@ class PetView @JvmOverloads constructor(
             val to = perimeterArc(p.first, p.second, minX, maxX, minY, maxY, w, h)
             val perimeter = 2f * (w + h)
             val plus = ((to - from) % perimeter + perimeter) % perimeter
-            if (movementAway && kotlin.math.abs(plus - (perimeter - plus)) <= (width.coerceAtLeast(1) * movementSpeed * dt).toFloat() * 2f) { finishTargetMovement(false,target); return }
+            if (movementAway && kotlin.math.abs(plus - (perimeter - plus)) <= (speedPx * dt).toFloat() * 2f) { finishTargetMovement(false,target); return }
             projected = if (plus <= perimeter - plus) plus else -(perimeter - plus)
         }
         if (kotlin.math.abs(projected) < 0.5f) {
@@ -253,8 +260,8 @@ class PetView @JvmOverloads constructor(
             projected = if (stateFlip) -1f else 1f
         }
         val direction = if ((projected < 0f) xor movementAway) -1f else 1f
-        val step = (width.coerceAtLeast(1) * movementSpeed * dt).toFloat()
-        val remaining = (kotlin.math.abs(distance - movementDistance) * width.coerceAtLeast(1)).toFloat()
+        val step = (speedPx * dt).toFloat()
+        val remaining = (kotlin.math.abs(distance - movementDistance) * (if(movementDistanceUnit=="px") 1 else width.coerceAtLeast(1))).toFloat()
         val amount = minOf(step, remaining.coerceAtLeast(0.5f), if (movementAway) step else kotlin.math.abs(projected))
         val (mx,my) = mapLocalToScreen(amount * direction, 0f, side)
         if (physics.isClimbing) climbFlipX = direction < 0 else flipX = direction < 0
@@ -280,7 +287,8 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
-        val eaten = if (food is Map<*, *>) food else foodQueryObjects.firstOrNull { it["object"] === food }
+        val identity = (food as? Map<*, *>)?.get("object") ?: food
+        val eaten = foodQueryObjects.firstOrNull { it["object"] === identity } ?: (food as? Map<*, *>)
         consume?.invoke()
         endFoodLure(false)
         clearConfiguredForage()
@@ -309,7 +317,7 @@ class PetView @JvmOverloads constructor(
     private fun installFunctionEngine() {
         configuredInitialized = false
         automation.reset(); appearedAt=SystemClock.elapsedRealtime(); lastInteractionAt=appearedAt
-        proximityRanges = emptySet(); proximityInside.clear(); stopTargetMovement()
+        proximityRanges = emptySet(); proximityInside.clear(); previousRoleFacts.clear(); stopTargetMovement()
         configuredEngine = imageManager.functionConfig?.let { root ->
             configureProximity(root); configureGestures(root)
             val registry = EngineRegistry()
@@ -369,7 +377,7 @@ class PetView @JvmOverloads constructor(
             registry.action("food.create") { _,_ -> onAuthoredCommand?.invoke("food.create") }
             registry.action("movement.position") { a,c ->
                 val x=c.number(a.opt("xRatio")) ?: return@action; val y=c.number(a.opt("yRatio")) ?: return@action
-                startPositionMovement(x,y,c.number(a.opt("speed")) ?: 1.0)
+                startPositionMovement(x,y,c.number(a.opt("speed")) ?: 1.0,a.optString("speedUnit","rw/s"))
             }
             registry.action("movement.stop") { _,_ -> stopTargetMovement(); clearConfiguredForage(); if(canTriggerInteraction()) { physics.vx=0f; physics.vy=0f } }
             RoleSettingCapabilities.bindReads(registry) { authoredConfig }
@@ -386,8 +394,8 @@ class PetView @JvmOverloads constructor(
                 val t = liveTarget(c.value(a.opt("target"))) ?: return@action
                 faceTarget((t["relativeX"] as Number).toFloat(), (t["relativeY"] as Number).toFloat())
             }
-            registry.action("movement.approach") { a,c -> startTargetMovement(c.value(a.opt("target")), false, c.number(a.opt("distance")) ?: 0.5, c.number(a.opt("speed")) ?: 1.0) }
-            registry.action("movement.retreat") { a,c -> startTargetMovement(c.value(a.opt("target")), true, c.number(a.opt("distance")) ?: 2.0, c.number(a.opt("speed")) ?: 1.0) }
+            registry.action("movement.approach") { a,c -> startTargetMovement(c.value(a.opt("target")), false, c.number(a.opt("distance")) ?: 0.5, c.number(a.opt("speed")) ?: 1.0,a.optString("distanceUnit","rw"),a.optString("speedUnit","rw/s")) }
+            registry.action("movement.retreat") { a,c -> startTargetMovement(c.value(a.opt("target")), true, c.number(a.opt("distance")) ?: 2.0, c.number(a.opt("speed")) ?: 1.0,a.optString("distanceUnit","rw"),a.optString("speedUnit","rw/s")) }
             registry.action("movement.targetStop") { _,_ -> stopTargetMovement() }
             registry.action("physics.leapTo") { a,c ->
                 val t = liveTarget(c.value(a.opt("target"))) ?: return@action
@@ -608,15 +616,16 @@ class PetView @JvmOverloads constructor(
     private var maxTapCount = 2
     private val holdThresholds = linkedSetOf<Double>()
     private var longReleaseThreshold = 0.5
-    private val watchedEdges=linkedSetOf<Pair<String,Double>>()
-    private val edgeStates=mutableMapOf<Pair<String,Double>,Boolean>()
+    private val watchedEdges=linkedSetOf<Triple<String,Double,String>>()
+    private val edgeStates=mutableMapOf<Triple<String,Double,String>,Boolean>()
     private fun pollEdges() {
-        val distances=mapOf("left" to (physics.x-physics.minX)/width.coerceAtLeast(1),"right" to (physics.maxX-physics.x)/width.coerceAtLeast(1),"top" to (physics.y-physics.minY)/width.coerceAtLeast(1),"bottom" to (physics.maxY-physics.y)/width.coerceAtLeast(1))
-        watchedEdges.forEach { key ->
-            val distance=distances[key.first]?.toDouble() ?: return@forEach
+        val distances=mapOf("left" to (physics.x-physics.minX),"right" to (physics.maxX-physics.x),"top" to (physics.y-physics.minY),"bottom" to (physics.maxY-physics.y))
+        watchedEdges.toList().forEach { key ->
+            val px=distances[key.first]?.toDouble() ?: return@forEach
+            val distance=if(key.third=="px") px else px/width.coerceAtLeast(1)
             val now=distance<=key.second
             val before=edgeStates.put(key,now)
-            if(before!=null && before!=now) dispatchFunctionEvent(if(now) "physics.edgeEntered" else "physics.edgeLeft",mapOf("edge" to key.first,"threshold" to key.second))
+            if(before!=null && before!=now) dispatchFunctionEvent(if(now) "physics.edgeEntered" else "physics.edgeLeft",mapOf("edge" to key.first,"threshold" to key.second,"unit" to key.third))
         }
     }
     private val holdCallbacks = mutableListOf<Runnable>()
@@ -663,7 +672,7 @@ class PetView @JvmOverloads constructor(
                             val filters=EngineRegistry.objects(signal.optJSONArray("filters")).mapNotNull { it.optJSONArray("compare") }
                             val edge=filters.firstOrNull { it.optString(0)=="[event.edge]" }?.optString(2)
                             val distance=filters.firstOrNull { it.optString(0)=="[event.threshold]" }?.optDouble(2)
-                            if(edge!=null && edge in setOf("left","right","top","bottom") && distance!=null && distance.isFinite() && distance>=0) watchedEdges.add(edge to distance)
+                            if(edge!=null && edge in setOf("left","right","top","bottom") && distance!=null && distance.isFinite() && distance>=0) watchedEdges.add(Triple(edge,distance,signal.optString("unit","rw")))
                         }
                         EngineRegistry.objects(signal.optJSONArray("filters")).forEach { filter ->
                             val a=filter.optJSONArray("compare") ?: return@forEach
@@ -2438,7 +2447,7 @@ class PetView @JvmOverloads constructor(
 
     /** 强制复位（召回）：清除所有动画并切回静坐 sit_clam */
     fun forceReset() {
-        stopTargetMovement(); proximityInside.clear(); directedLeapPoint = null
+        stopTargetMovement(); proximityInside.clear(); previousRoleFacts.clear(); directedLeapPoint = null
         pendingLeapMode = null
         endFoodLure(resume = false)
         imageManager.forceReset()

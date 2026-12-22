@@ -4830,6 +4830,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val id = raw.removeSurrounding("[", "]")
         val catalog = EngineRegistry.Catalog
         catalog.variableDefinitions[id]?.let { return "[_${catalog.variableName(it)}]" }
+        catalog.variableDefinitions.values.filter { it.type=="object" && id.startsWith(it.id+".") }.maxByOrNull { it.id.length }?.let {
+            return "[_${catalog.variableName(it)}]的${v2FoodPropertyLabel(id.removePrefix(it.id+"."))}"
+        }
         if (id.startsWith("event.")) return if (id == "event.role") "本次互动角色" else "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
         if (id.startsWith("self.vars.")) {
             val key = id.removePrefix("self.vars.").substringBefore('.')
@@ -4857,6 +4860,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         is Boolean -> if (value) "是" else "否"
         is JSONObject -> when {
             value.optBoolean("initial") -> "恢复初始值"
+            value.has("objectTarget") -> value.optJSONObject("objectTarget")?.let { target ->
+                val kind=if(target.optString("source")=="food") "食物" else "角色"
+                when(target.optString("match")) { "name" -> "$kind「${target.optString("value")}」"; "pack" -> "素材包「${target.optString("value")}」的角色"; else -> "最近的$kind" }
+            } ?: "未设置对象"
             value.has("calc") || value.has("expression") -> v2FormulaDisplay(value)
             value.has("random") -> value.optJSONObject("random")?.let { range ->
                 (if (range.optBoolean("integer")) "随机整数" else "随机数") + "（" + v2DisplayValue(range.opt("min")) + "～" + v2DisplayValue(range.opt("max")) + "）"
@@ -4994,8 +5001,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ConditionSummary(node: JSONObject): String {
         if (node.has("any")) return "任一条件组合（${EngineRegistry.objects(node.optJSONArray("any")).size} 组）"
         val facts = if (node.has("all")) EngineRegistry.objects(node.optJSONArray("all")) else listOf(node)
-        val priority = facts.sortedBy { if (it.has("event") || it.has("proximity")) 0 else if (it.has("query")) 1 else if (it.optJSONArray("compare")?.optString(0) in setOf("[self.snapped]", "[self.dragging]", "[self.throwing]", "[self.idle]", "[self.snapIdle]")) 2 else 3 }
-        return v2CompactList(priority.map(::v2ConditionLabel), 2).ifBlank { "无额外条件" }
+        return v2CompactList(facts.map(::v2ConditionLabel), 2).ifBlank { "无额外条件" }
     }
 
     private fun v2ActionSummary(a: JSONObject): String = when(a.optString("type")) {
@@ -5563,13 +5569,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         if (!expandedItems.add(key)) expandedItems.remove(key)
                         val childBox = result.getChildAt(1)
                         childBox.visibility = if(key in expandedItems || term.isNotBlank()) View.VISIBLE else View.GONE
+                        ((result.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text = if(childBox.visibility==View.VISIBLE) "▾" else "▸"
                     } else select(node)
                 })
                 val body = row.getChildAt(0) as LinearLayout
                 body.removeViewAt(0)
                 body.addView(v2TitleWithHelp(name, v2PickerHelp(node), 13f), 0)
                 (row.getChildAt(1) as TextView).apply {
-                    text = if (branch || opensDetails(node)) "›" else "○"
+                    text = if(branch) { if(key in expandedItems || term.isNotBlank()) "▾" else "▸" } else if(opensDetails(node)) "›" else "○"
                     contentDescription = if (branch) "展开属性" else if (opensDetails(node)) "打开详细设置" else "直接确认选择"
                 }
                 result.addView(row)
@@ -5660,7 +5667,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val title=EngineRegistry.Catalog.eventDefinitions[event]?.name ?: event
         return when(event) {
             "input.clicks" -> "点击角色 · " + (signalValue(signal,"count") ?: 1) + " 次"
-            "physics.edgeEntered","physics.edgeLeft" -> title + " · " + edgeName(signalValue(signal,"edge")?.toString().orEmpty()) + " · " + (signalValue(signal,"threshold") ?: 1) + " 倍角色宽度"
+            "physics.edgeEntered","physics.edgeLeft" -> title + " · " + edgeName(signalValue(signal,"edge")?.toString().orEmpty()) + " · " + (signalValue(signal,"threshold") ?: 100) + " " + signal.optString("unit","rw")
             "input.holdReached","input.holdReleased" -> title + " · " + (signalValue(signal,"seconds") ?: 0.5) + " 秒"
             "time.minute" -> "到达 " + formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 0)
             "timer.ended" -> "倒计时「" + (signalValue(signal,"timer") ?: "") + "」结束"
@@ -5728,6 +5735,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val event=signal.optString("event")
         editor(if(event=="environment.appCurrent") "当前处于指定应用" else EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件",compact=true) { form ->
             val filters=JSONArray()
+            var signalUnit=signal.optString("unit",if(signal.optJSONArray("filters")==null) "px" else "rw")
             var collect:()->Unit={}
             when(event) {
                 "input.clicks" -> {
@@ -5743,9 +5751,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 "physics.edgeEntered","physics.edgeLeft" -> {
                     val keys=listOf("left","right","top","bottom")
                     val edge=v2Select(form,"活动边缘",keys,keys.map(::edgeName),signalValue(signal,"edge")?.toString() ?: "bottom")
-                    val input=entry(form,"距离（角色宽度）",(signalValue(signal,"threshold") ?: 1).toString())
+                    val input=entry(form,"距离",(signalValue(signal,"threshold") ?: if(signalUnit=="px") 100 else 1).toString())
                     input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入距离"); require(n.isFinite() && n>=0) { "距离无效" }; filters.put(signalFilter("edge",edge())).put(signalFilter("threshold",n)) }
+                    val unit=v2Select(form,"单位",listOf("px","rw"),listOf("px","rw"),signalUnit)
+                    collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入距离"); require(n.isFinite() && n>=0) { "距离无效" }; signalUnit=unit(); filters.put(signalFilter("edge",edge())).put(signalFilter("threshold",n)) }
                 }
                 "time.minute" -> {
                     val input=entry(form,"时间（HH:mm）",formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 420))
@@ -5776,6 +5785,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val captures=v2EventCaptures(form,signal)
             ({ collect(); if(event=="environment.appCurrent") done(RoleAutomation.compare("self.appPackage","==",filters.getJSONObject(0).getJSONArray("compare").get(2))) else {
                 val result=JSONObject().put("event",event).put("filters",filters); val saved=captures(); if(saved.length()>0) result.put("capture",saved)
+                if(event in setOf("physics.edgeEntered","physics.edgeLeft")) result.put("unit",signalUnit)
                 done(JSONObject().put("signal",result))
             } })
         }
@@ -5798,7 +5808,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews()
                 card.addView(v2Header("目标对象",target?.let(::v2DisplayValue) ?: "选择变量") {
-                    v2ChooseValueSource(scope,locals,context,"object") { target=it; draw() }
+                    v2ChooseObjectTarget(scope,locals,context,target) { target=it; draw() }
                 })
             }
             draw(); v2AddSection(form,card)
@@ -6101,6 +6111,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(node.has("timerState")) { editTimerState(node,done); return }
         if(node.optString("event")=="input.doubleTap" && scope=="role") { editOtherSignal(JSONObject().put("event","input.clicks").put("filters",JSONArray().put(signalFilter("count",2))),done); return }
         node.optJSONObject("signal")?.let { editSignal(it, done); return }
+        if(node.has("event") && EngineRegistry.Catalog.captureFields(node.optString("event")).isNotEmpty()) {
+            editSignal(JSONObject().put("event",node.optString("event")),done); return
+        }
         node.optJSONObject("proximity")?.let { p ->
             editRoleDistance(p,done); return
         }
@@ -6485,6 +6498,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val view = v2FormulaColumn()
         val modes = mutableListOf<Pair<String, String>>()
         if (type != "object") modes.add("fixed" to "固定值")
+        if(type=="object" && scope=="role") modes.add("objectTarget" to "直接指定对象")
         modes.add("reference" to "变量")
         if (type == "number" && allowRandom) modes.add("random" to "随机数")
         if (type == "number" && allowCalculation) modes.add("calc" to "表达式")
@@ -6492,9 +6506,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         fun kind(value: Any?): String = when {
             value == JSONObject.NULL && allowEmpty -> "empty"
             v2IsReference(value) -> "reference"
+            value is JSONObject && value.has("objectTarget") -> "objectTarget"
             value is JSONObject && value.has("random") -> "random"
             value is JSONObject && (value.has("calc") || value.has("expression")) -> "calc"
-            type == "object" -> "reference"
+            type == "object" -> if(scope=="role") "objectTarget" else "reference"
             else -> "fixed"
         }
         val values = mutableMapOf<String, Any?>()
@@ -6533,6 +6548,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         read = { if (type == "number") input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值") else input.text.toString() }
                     }
                 }
+                "objectTarget" -> view.addView(v2FormulaChoice(current?.let(::v2DisplayValue) ?: "选择对象") {
+                    v2EditDirectObject(current) { values["objectTarget"]=it; draw(); changed() }
+                })
                 "reference" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "选择变量") {
                     v2ChooseValueSource(scope, locals, context, type) { values["reference"] = it; draw(); changed() }
                 })
@@ -6675,7 +6693,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun drawTarget() {
                 targetCard.removeAllViews()
                 targetCard.addView(v2Header("目标", target?.let(::v2DisplayValue) ?: "选择对象") {
-                    v2ChooseValueSource(scope, locals, context, "object") { target = it; drawTarget() }
+                    v2ChooseObjectTarget(scope,locals,context,target) { target=it; drawTarget() }
                 })
             }
             drawTarget(); v2AddSection(form, targetCard)
@@ -6810,14 +6828,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun v2DefaultTarget(locals: List<String>, context: JSONObject?): String? {
-        val events = v2EventIds(context)
-        return when {
-            "role.nearEntered" in events || "role.nearLeft" in events -> "[event.role]"
-            "role" in locals -> "[role]"
-            "food.consumed" in events -> "[event.food]"
-            "food" in locals -> "[food]"
-            else -> null
+    private fun v2DefaultTarget(locals: List<String>, context: JSONObject?): String? =
+        when { "role" in locals -> "[role]"; "food" in locals -> "[food]"; else -> null }
+
+    private fun v2EditDirectObject(previous:Any?,done:(JSONObject)->Unit) {
+        val old=(previous as? JSONObject)?.optJSONObject("objectTarget") ?: JSONObject()
+        editor("指定对象",compact=true) { form ->
+            val kind=v2Select(form,"对象",listOf("role","food"),listOf("角色","食物"),old.optString("source","role"))
+            val mode=v2Select(form,"选择方式",listOf("nearest","name","pack"),listOf("最近的对象","指定名称","指定素材包"),old.optString("match","nearest"))
+            val name=entry(form,"名称",old.optString("value"))
+            fun refresh() { formFieldOf(name).visibility=if(mode()=="nearest") View.GONE else View.VISIBLE }
+            val spinner=(form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner
+            spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent:AdapterView<*>?) {}
+                override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
+            }
+            refresh()
+            ({ require(kind()!="food" || mode()!="pack") { "食物不支持按素材包选择" }
+                val value=JSONObject().put("source",kind()).put("match",mode())
+                if(mode()!="nearest") value.put("value",name.text.toString().trim().also { require(it.isNotBlank()) { "请输入名称" } })
+                done(JSONObject().put("objectTarget",value))
+            })
+        }
+    }
+    private fun v2ChooseObjectTarget(scope:String,locals:List<String>,context:JSONObject?,previous:Any?,done:(Any)->Unit) {
+        optionsDialog("选择目标",listOf("直接指定对象","使用变量")) { i ->
+            if(i==0) v2EditDirectObject(previous) { done(it) }
+            else v2ChooseValueSource(scope,locals,context,"object") { done(it) }
         }
     }
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
@@ -6912,7 +6949,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     else -> {
                         val previous=a.opt(key)
-                        var value: Any? = previous ?: parameter.defaultValue?.let { v2Value(it) } ?: if (key == "target" && parameter.type == "object" && d.id in setOf("movement.approach", "movement.retreat", "physics.leapTo")) v2DefaultTarget(locals, context) else null
+                        val travel=d.id in setOf("movement.approach","movement.retreat","movement.position")
+                        val newTravel=travel && original.length()==1
+                        val unitKey=if(travel && key in setOf("distance","speed")) key+"Unit" else ""
+                        var unit=if(unitKey.isNotBlank()) a.optString(unitKey,if(newTravel) { if(key=="distance") "px" else "px/s" } else { if(key=="distance") "rw" else "rw/s" })
+                            else when { d.id=="velocity.set" || key in setOf("vx","vy") -> "px/s"; d.id=="vibration.play" && key=="duration" -> "ms"; else -> "" }
+                        var value: Any? = previous ?: if(newTravel && key=="speed") 150 else if(newTravel && key=="distance") { if(d.id=="movement.retreat") 200 else 50 } else parameter.defaultValue?.let { v2Value(it) } ?: if (key == "target" && parameter.type == "object" && d.id in setOf("movement.approach", "movement.retreat", "physics.leapTo")) v2DefaultTarget(locals, context) else null
                         val parameterCard = v2Section()
                         fun drawParameter() {
                             parameterCard.removeAllViews()
@@ -6920,10 +6962,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 if (parameter.type == "edge" && it is Number && it.toInt() in 0..3) listOf("下边", "左边", "右边", "上边")[it.toInt()]
                                 else v2DisplayValue(it)
                             } ?: "未设置"
-                            parameterCard.addView(v2Header(v2ParamLabel(key), display) {
+                            parameterCard.addView(v2Header(v2ParamLabel(key), display + if(unit.isBlank() || value==null) "" else " $unit") {
                                 editor(v2ParamLabel(key), compact = true) { box ->
                                     val read = v2ValueSource(box, "值来源", value, parameter.type, scope, locals, context, parameter.type == "number", parameter.type == "number")
-                                    ({ value = read(); drawParameter() })
+                                    val unitRead = if(unitKey.isNotBlank()) {
+                                        val options=if(key=="distance") listOf("px","rw") else listOf("px/s","rw/s")
+                                        v2Select(box,"单位",options,options,unit)
+                                    } else ({ unit })
+                                    ({ value = read(); unit=unitRead(); drawParameter() })
                                 }
                             })
 
@@ -6932,6 +6978,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         saves.add {
                             if (value != null && (a.has(key) || parameter.required || value != parameter.defaultValue?.let { v2Value(it) })) a.put(key, value)
                             else if (value == null) a.remove(key)
+                            if(unitKey.isNotBlank()) a.put(unitKey,unit)
                         }
                     }
                 }
