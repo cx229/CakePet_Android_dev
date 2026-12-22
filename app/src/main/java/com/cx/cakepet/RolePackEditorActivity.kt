@@ -763,51 +763,156 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun importPng(uri: Uri, folder: String): String {
-        var path = ""
-        val bmp = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+    private data class StagedImage(val name: String, val file: File,
+                                   val watermark: ImportWatermark.Corner?)
+
+    /** Decode one source at a time, before touching the live pack. */
+    private fun stageImage(uri: Uri, name: String, output: File): StagedImage {
+        require(contentResolver.getType(uri) != "image/gif" &&
+            !name.endsWith(".gif", ignoreCase = true)) { "GIF 请使用导入 GIF" }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "无法解码图片" }
+        require(bounds.outWidth.toLong() * bounds.outHeight <= 8_000_000) { "图片尺寸过大" }
+        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
             ?: error("无法解码图片")
-        val (cleaned, removed) = if (ImportWatermark.enabled(this)) ImportWatermark.clean(bmp, ImportWatermark.level(this))
-            else bmp to null
+        var cleaned = bitmap
+        var removed: ImportWatermark.Corner? = null
         try {
-            require(bmp.width > 0 && bmp.height > 0 &&
-                bmp.width.toLong() * bmp.height <= 8_000_000) { "图片尺寸过大" }
-            resourceChange { work, _, tx ->
-                val parent = File(work, folder).canonicalFile
-                require(parent.toPath().startsWith(work.canonicalFile.toPath())) { "非法文件夹" }
-                tx.mkdir(parent)
-                val file = File(parent, RolePackEditing.uniqueName(parent,
-                    pickedFileName(uri).substringBeforeLast('.'), ".png"))
-                tx.created(file)
-                file.outputStream().use { check(cleaned.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) }
-                path = file.canonicalFile.relativeTo(work.canonicalFile).invariantSeparatorsPath
+            require(bitmap.width > 0 && bitmap.height > 0 &&
+                bitmap.width.toLong() * bitmap.height <= 8_000_000) { "图片尺寸过大" }
+            if (ImportWatermark.enabled(this)) {
+                val result = ImportWatermark.clean(bitmap, ImportWatermark.level(this))
+                cleaned = result.first
+                removed = result.second
             }
+            output.outputStream().use {
+                check(cleaned.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)) { "图片写入失败" }
+            }
+            check(output.length() > 0L) { "图片写入失败" }
+            return StagedImage(name, output, removed)
         } finally {
-            if (cleaned !== bmp) cleaned.recycle()
-            bmp.recycle()
+            if (cleaned !== bitmap) cleaned.recycle()
+            bitmap.recycle()
         }
-        showWatermarkNotice(removed)
-        return path
     }
 
-    private val pngPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null && uploadAction == "chooser") {
-            pendingPick?.let { showImageChooser(it, uploadedSelection) }
+    /** A batch either commits all selected images together or leaves the pack unchanged.
+     * Bitmap processing runs off the UI thread; the existing file transaction owns the
+     * final moves, manifest save and rollback on the main thread.
+     */
+    private fun handleImageImport(uris: List<Uri>) {
+        val request = pendingPick
+        val previous = uploadedSelection.toList()
+        val action = uploadAction
+        val mode = uploadMode
+        val folder = uploadFolder
+        fun restoreChooser() {
+            if (action == "chooser" && request != null) showImageChooser(request, previous)
         }
-        if (uri != null) attempt {
-            val path = importPng(uri, uploadFolder)
-            when (uploadAction) {
-                "chooser" -> pendingPick?.let {
-                    showImageChooser(it, if (it.action == "batch") listOf(path)
-                        else (uploadedSelection + path).distinct())
-                }
-                "append" -> appendFrames(uploadMode, listOf(path))
-                else -> {
-                    expandResourceParents(path)
-                    images()
+        if (uris.isEmpty()) { restoreChooser(); return }
+        val revision = RolePackEditing.revision(id)
+        val stage = File(cacheDir, "cakepet-image-import-${UUID.randomUUID()}")
+        val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
+        val (frame, body) = pickerShell(dialog, "导入图片")
+        frame.findViewById<View>(R.id.btn_close_x).visibility = View.GONE
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = uris.size
+        }
+        val status = text("正在读取图片 · 0/${uris.size}", 13f)
+        body.addView(status)
+        body.addView(progress, LinearLayout.LayoutParams(-1, px(20)))
+        dialog.setContentView(frame)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+        navigationDialogs.add(dialog)
+        dialog.setOnDismissListener { navigationDialogs.remove(dialog) }
+        Thread {
+            val result = runCatching {
+                check(stage.mkdirs()) { "无法创建导入临时目录" }
+                val sources = uris.distinct().map { uri -> uri to pickedFileName(uri) }
+                    .sortedWith(compareBy<Pair<Uri, String>> { naturalOrder(it.second) }.thenBy { it.second })
+                sources.mapIndexed { index, (uri, name) ->
+                    runOnUiThread {
+                        if (dialog.isShowing) {
+                            status.text = "正在导入 ${index + 1}/${sources.size} · $name"
+                            progress.progress = index
+                        }
+                    }
+                    try { stageImage(uri, name, File(stage, "$index.png")) }
+                    catch (failure: Exception) {
+                        throw IllegalStateException("导入「$name」失败：${failure.message ?: "无法读取图片"}", failure)
+                    }
                 }
             }
-        }
+            runOnUiThread {
+                try {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    dialog.dismiss()
+                    val staged = result.getOrThrow()
+                    require(RolePackEditing.revision(id) == revision) { "素材包已变化，请重新导入" }
+                    val paths = mutableListOf<String>()
+                    var insertion = -1
+                    resourceChange { work, json, tx ->
+                        val base = work.canonicalFile
+                        val parent = File(base, folder).canonicalFile
+                        require(parent.toPath().startsWith(base.toPath())) { "非法文件夹" }
+                        tx.mkdir(parent)
+                        staged.forEach { image ->
+                            val target = File(parent, RolePackEditing.uniqueName(parent,
+                                image.name.substringBeforeLast('.'), ".png"))
+                            tx.created(target)
+                            if (!image.file.renameTo(target)) {
+                                image.file.inputStream().use { input ->
+                                    target.outputStream().use { output -> input.copyTo(output) }
+                                }
+                            }
+                            check(target.isFile && target.length() > 0L) { "图片写入失败：${image.name}" }
+                            paths.add(target.canonicalFile.relativeTo(base).invariantSeparatorsPath)
+                        }
+                        if (action == "append") {
+                            val frames = json.getJSONObject("modes").getJSONObject(mode).getJSONArray("frames")
+                            insertion = frames.length()
+                            paths.forEach { frames.put(JSONObject().put("res", it).put("delay", 120)) }
+                        }
+                    }
+                    when (action) {
+                        "chooser" -> if (request != null) {
+                            showImageChooser(request, if (request.action == "batch") paths.take(1)
+                                else (previous + paths).distinct())
+                        }
+                        "append" -> {
+                            bulkSelected.clear()
+                            refreshLivePreviews()
+                            refreshFrames(mode, FrameMutation(insertedAt = insertion, insertedCount = paths.size))
+                        }
+                        else -> {
+                            paths.forEach(::expandResourceParents)
+                            if (folder.isBlank()) expandedResourceFolders.add("__root_ungrouped__")
+                            images()
+                        }
+                    }
+                    Toast.makeText(this, "已导入 ${paths.size} 张图片", Toast.LENGTH_SHORT).show()
+                    showWatermarkNotice(staged.firstNotNullOfOrNull { it.watermark })
+                } catch (failure: Throwable) {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this, failure.message ?: "导入图片失败", Toast.LENGTH_LONG).show()
+                        restoreChooser()
+                    }
+                } finally {
+                    stage.deleteRecursively()
+                    if (dialog.isShowing) dialog.dismiss()
+                }
+            }
+        }.start()
+    }
+
+    // A batch-replace action still needs exactly one source image for all selected frames.
+    private val pngPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handleImageImport(listOfNotNull(uri))
     }
     private val resourcePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val replacing = resourceReplacePath
@@ -891,6 +996,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    private val multipleImagePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        handleImageImport(uris)
+    }
+
     private fun startUpload(gif: Boolean, folder: String = "", action: String = "library",
                             mode: String = "", request: ImagePickRequest? = null,
                             previous: List<String> = emptyList()) {
@@ -900,7 +1009,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         pendingPick = request
         uploadedSelection = previous.toMutableList()
         if (gif) gifPicker.launch(arrayOf("image/gif"))
-        else pngPicker.launch(arrayOf("image/*"))
+        else if (request?.action == "batch") pngPicker.launch(arrayOf("image/*"))
+        else multipleImagePicker.launch(arrayOf("image/*"))
     }
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -3431,9 +3541,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     })
                 }
                 "before", "after" -> {
-                    require(request.index in list.indices)
-                    list.addAll(request.index + if (request.action == "after") 1 else 0,
-                        paths.map(::newFrameFor))
+                    val insertion = if (request.action == "after" && request.index == -1 && list.isEmpty()) 0
+                    else {
+                        require(request.index in list.indices)
+                        request.index + if (request.action == "after") 1 else 0
+                    }
+                    list.addAll(insertion, paths.map(::newFrameFor))
                 }
                 "batch" -> request.batch.forEach { index ->
                     if (index in list.indices) list[index].put("res", paths.first())
@@ -3834,6 +3947,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val info = text("", 12f).apply { setTextColor(getColor(R.color.cp_note)) }
         body.addView(info)
         val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tools.addView(dialogButton("导入图片", primary = false) {
+            dialog.dismiss()
+            startUpload(false, "", "chooser", request.mode, request, selected.toList())
+        }, LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(5) })
         tools.addView(dialogButton("新建文件夹", primary = false) {
             dialog.dismiss()
             newResourceFolder {
@@ -7378,8 +7495,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        toolbar.addView(button("导入GIF") {
-            startUpload(true, folder = "", action = "library")
+        toolbar.addView(button("导入资源") {
+            optionsDialog("导入资源", listOf("导入图片", "导入 GIF")) { choice ->
+                startUpload(choice == 1, folder = "", action = "library")
+            }
         }, LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(5) })
         toolbar.addView(button("新建文件夹") {
             newResourceFolder { images() }
