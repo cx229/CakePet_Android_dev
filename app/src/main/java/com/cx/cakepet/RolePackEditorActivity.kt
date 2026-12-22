@@ -7305,7 +7305,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             setOnClickListener {
                 attempt {
                     // Recheck at confirmation; never silently add newly eligible resources.
-                    require(RolePackEditing.revision(id) == openedRevisionForCleanup &&
+                    require(RolePackEditing.revision(this@RolePackEditorActivity.id) == openedRevisionForCleanup &&
                         unusedResources(page).toSet().containsAll(candidates)) {
                         "资源引用已变化，请重新打开清理资源"
                     }
