@@ -924,6 +924,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         titleText = findViewById(R.id.tv_title)
         subtitleText = findViewById(R.id.tv_title_sub)
         findViewById<TextView>(R.id.tv_mode_more).setOnClickListener { anchor ->
+            if (screen in setOf("modes", "thinkings", "images")) {
+                val page = screen
+                UnifiedOptionMenu.show(anchor, listOf("清理资源"), setOf("清理资源")) {
+                    attempt { confirmResourceCleanup(page) }
+                }
+                return@setOnClickListener
+            }
             if (screen != "mode") return@setOnClickListener
             val current = modeId
             UnifiedOptionMenu.show(anchor, listOf("重命名", "动画组"), emptySet()) { choice ->
@@ -1168,8 +1175,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
         screen = dest
         panel.removeAllViews()
         titleText.text = title
-        findViewById<View>(R.id.tv_mode_more).visibility =
-            if (dest == "mode") View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.tv_mode_more).apply {
+            visibility = if (dest in setOf("mode", "modes", "thinkings", "images")) View.VISIBLE else View.GONE
+            text = if (dest == "mode") "⋯" else "⋮"
+            contentDescription = if (dest == "mode") "更多动画设置" else "更多资源操作"
+        }
         subtitleText.text = root.optString("name")
         if (pageChanged && !restoringPage) {
             scroll.clearFocus()
@@ -7121,6 +7131,241 @@ open class RolePackEditorActivity : AppCompatActivity() {
         dialog.setCanceledOnTouchOutside(true)
         dialog.show()
         dialog.window?.setLayout(-1, -2)
+    }
+
+    /** A reference is retained even when its playback policy is currently disabled.
+     * Group membership is only an editor organization aid, never a usage reference.
+     * Keep incoming links from every animation, including unbound animations.
+     */
+    private fun unusedAnimations(): List<String> {
+        val used = mutableSetOf<String>()
+        fun visit(node: JSONObject) {
+            node.keys().asSequence().forEach { field ->
+                if (field in setOf("thinking", "note", "usage", "groups")) return@forEach
+                when (val value = node.opt(field)) {
+                    is JSONArray -> used.addAll(jsonStrings(value))
+                    is JSONObject -> visit(value)
+                }
+            }
+        }
+        root.optJSONObject("functions")?.let(::visit)
+        val modes = root.getJSONObject("modes")
+        modes.keys().asSequence().forEach { key ->
+            val next = modes.optJSONObject(key)?.opt("nextMode") as? String
+            if (!next.isNullOrBlank()) used.add(next)
+        }
+        return ids().filter { it !in used }
+    }
+
+    private fun unusedImages(): List<String> {
+        val base = draft.canonicalFile
+        val referenced = mutableSetOf<File>()
+        // Frame paths are the ordinary references. Also retain any matching image
+        // path in other configuration fields, including unknown imported fields.
+        fun visit(value: Any?) {
+            when (value) {
+                is JSONObject -> value.keys().asSequence().forEach { key ->
+                    if (key != "resourceOrder") visit(value.opt(key))
+                }
+                is JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
+                is String -> if (value.substringAfterLast('.').lowercase() in
+                    setOf("png", "webp", "jpg", "jpeg")) {
+                    runCatching {
+                        val file = File(base, value).canonicalFile
+                        if (file.toPath().startsWith(base.toPath())) referenced.add(file)
+                    }
+                }
+            }
+        }
+        visit(root)
+        fun collect(directory: File): List<String> {
+            val ranks = ResourceFolderOrder.names(draft,
+                if (directory == draft) "" else directory.relativeTo(draft).invariantSeparatorsPath)
+                .withIndex().associate { it.value to it.index }
+            return directory.listFiles().orEmpty()
+                .filter { isImage(it) || it.isDirectory && !it.name.startsWith(".") }
+                .sortedWith(compareBy<File>({ !it.isDirectory },
+                    { if (it.isDirectory) ranks[it.name] ?: Int.MAX_VALUE else Int.MAX_VALUE },
+                    { it.name.lowercase() }))
+                .flatMap { file ->
+                    // Never traverse a symlink or delete an image outside the pack.
+                    val expected = File(directory.canonicalFile, file.name)
+                    if (file.canonicalFile != expected ||
+                        !expected.toPath().startsWith(base.toPath())) emptyList()
+                    else if (file.isDirectory) collect(file)
+                    else if (expected in referenced) emptyList()
+                    else listOf(file.relativeTo(draft).invariantSeparatorsPath)
+                }
+        }
+        return collect(draft)
+    }
+
+    private fun unusedResources(page: String): List<String> = when (page) {
+        "modes" -> unusedAnimations()
+        "thinkings" -> {
+            val ids = allThinkingIds()
+            val counts = thinkingReferenceCounts(ids.toSet())
+            ids.filter { (counts[it] ?: 0) == 0 }
+        }
+        "images" -> unusedImages()
+        else -> emptyList()
+    }
+
+    private fun confirmResourceCleanup(page: String) {
+        val candidates = unusedResources(page)
+        if (candidates.isEmpty()) {
+            showConfirmDialog("清理资源", "没有未被引用的资源", "知道了", showNegative = false) {}
+            return
+        }
+        val kind = when (page) {
+            "modes" -> "动画"
+            "thinkings" -> "碎碎念"
+            else -> "图片"
+        }
+        val frame = layoutInflater.inflate(R.layout.dialog_content_shell, null)
+        frame.findViewById<TextView>(R.id.tv_title).text = "清理资源"
+        frame.findViewById<TextView>(R.id.tv_subtitle).apply {
+            visibility = View.VISIBLE
+            text = "以下 ${candidates.size} 项${kind}未被引用，清理后无法恢复。"
+        }
+        val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
+        val openedRevisionForCleanup = RolePackEditing.revision(id)
+        // Lazy thumbnail decoding and view recycling keep large packs responsive.
+        val list = object : RecyclerView(this) {
+            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+                val limit = (resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(1)
+                val parentLimit = View.MeasureSpec.getSize(heightSpec)
+                val height = if (View.MeasureSpec.getMode(heightSpec) == View.MeasureSpec.UNSPECIFIED)
+                    limit else minOf(limit, parentLimit)
+                super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            layoutManager = LinearLayoutManager(this@RolePackEditorActivity)
+            isVerticalScrollBarEnabled = true
+            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = candidates.size
+                override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                    val row = detailListRow().apply {
+                        layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
+                        setPadding(px(8), px(6), px(8), px(6))
+                    }
+                    return object : RecyclerView.ViewHolder(row) {}
+                }
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                    val key = candidates[position]
+                    val row = holder.itemView as LinearLayout
+                    row.removeAllViews()
+                    if (page != "thinkings") {
+                        val bitmap = if (page == "images") thumb(File(draft, key), 96)
+                            else {
+                                val first = root.optJSONObject("modes")?.optJSONObject(key)
+                                    ?.optJSONArray("frames")?.optJSONObject(0)
+                                val source = first?.optString("res").orEmpty()
+                                if (source.isBlank()) null else thumb(File(draft, source), 96)?.let {
+                                    transformedThumb(it, first?.optString("transform", "none") ?: "none")
+                                }
+                            }
+                        row.addView(ImageView(this@RolePackEditorActivity).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setBackgroundResource(R.drawable.bg_thumb_border)
+                            setImageBitmap(bitmap)
+                        }, LinearLayout.LayoutParams(px(48), px(48)).apply { rightMargin = px(8) })
+                    }
+                    val labels = LinearLayout(this@RolePackEditorActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+                    val heading = when (page) {
+                        "images" -> File(key).name
+                        "thinkings" -> thinkingBody(key).ifBlank { "无效碎碎念" }
+                        else -> key
+                    }
+                    labels.addView(text(heading, 13f).apply { setPadding(0, 0, 0, 0) })
+                    val note = when (page) {
+                        "images" -> key.substringBeforeLast('/', "").ifBlank { "未分组" }
+                        "thinkings" -> key
+                        else -> "${root.optJSONObject("modes")?.optJSONObject(key)?.optJSONArray("frames")?.length() ?: 0} 帧"
+                    }
+                    labels.addView(text(note, 11f).apply {
+                        setPadding(0, px(2), 0, 0)
+                        setTextColor(getColor(R.color.cp_note))
+                    })
+                    row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            }
+        }
+        frame.findViewById<FrameLayout>(R.id.dialog_body_slot)
+            .addView(list, FrameLayout.LayoutParams(-1, -2))
+        frame.findViewById<View>(R.id.btn_close_x).setOnClickListener { dialog.dismiss() }
+        frame.findViewById<TextView>(R.id.btn_negative).apply {
+            text = "取消"
+            setOnClickListener { dialog.dismiss() }
+        }
+        frame.findViewById<TextView>(R.id.btn_positive).apply {
+            text = "确认清理"
+            setOnClickListener {
+                attempt {
+                    // Recheck at confirmation; never silently add newly eligible resources.
+                    require(RolePackEditing.revision(id) == openedRevisionForCleanup &&
+                        unusedResources(page).toSet().containsAll(candidates)) {
+                        "资源引用已变化，请重新打开清理资源"
+                    }
+                    when (page) {
+                        "modes" -> change {
+                            val modes = it.getJSONObject("modes")
+                            candidates.forEach { key -> modes.remove(key) }
+                        }
+                        "thinkings" -> {
+                            change {
+                                val texts = it.getJSONObject("thinkings")
+                                candidates.forEach { key -> texts.remove(key) }
+                            }
+                            thinkingBulkSelected.removeAll(candidates.toSet())
+                            thinkingResources()
+                        }
+                        "images" -> {
+                            resourceChange { working, _, tx ->
+                                val files = candidates.map { File(working, it) }
+                                files.forEach { file ->
+                                    require(isImage(file)) { "图片资源已变化，请重新清理" }
+                                    tx.delete(file)
+                                }
+                                // GIF import timing index is metadata, not an animation reference.
+                                // Remove only entries for deleted images and keep the directory.
+                                files.groupBy { it.parentFile }.forEach { (parent, removed) ->
+                                    val manifest = File(parent, "frames.json")
+                                    if (manifest.isFile) {
+                                        val json = runCatching { JSONObject(manifest.readText()) }.getOrNull()
+                                        val frames = json?.optJSONArray("frames")
+                                        if (json != null && frames != null) {
+                                            val names = removed.map { it.name }.toSet()
+                                            val kept = JSONArray()
+                                            for (index in 0 until frames.length()) {
+                                                val item = frames.opt(index)
+                                                if ((item as? JSONObject)?.optString("file") !in names)
+                                                    kept.put(item)
+                                            }
+                                            if (kept.length() != frames.length()) {
+                                                json.put("frames", kept)
+                                                tx.replace(manifest) { it.writeText(json.toString(2)) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            images()
+                        }
+                    }
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.setContentView(frame)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setLayout(-1, -2)
+        navigationDialogs.add(dialog)
+        dialog.setOnDismissListener { navigationDialogs.remove(dialog) }
     }
 
     private fun images() {
