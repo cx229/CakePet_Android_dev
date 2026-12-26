@@ -2418,6 +2418,20 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun modeBindingCount(modeKey: String): Int =
         if (FunctionAvailability.isConfigured(root)) v2Entries().count { (_,fn) -> v2Actions(fn).any { it.optString("type") == "animation.set" && modeKey in jsonStrings(it.optJSONArray("modes")) } } else RolePackNormalizer.supportedPaths.count { modeKey in functionAnimationsAt(it) }
 
+    private fun modeBindingSummary(modeKey: String): String {
+        if(!FunctionAvailability.isConfigured(root)) return "${modeBindingCount(modeKey)} 个功能"
+        val uses=v2Entries().mapNotNull { (id,fn) ->
+            val count=v2Actions(fn).count { it.optString("type")=="animation.set" && modeKey in jsonStrings(it.optJSONArray("modes")) }
+            if(count==0) null else id to count
+        }
+        val count=uses.sumOf { it.second }
+        return when(uses.size) {
+            0 -> "未绑定"
+            1 -> v2Name(uses.first().first) + if(count>1) " · $count 处引用" else ""
+            else -> "${uses.size} 个功能 · $count 处引用"
+        }
+    }
+
     private fun modeThinkingSummary(mode: JSONObject): String {
         val thinking = mode.optJSONObject("thinking")
         return when (thinking?.optString("policy", "inherit") ?: "inherit") {
@@ -2485,7 +2499,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     addDetailSection(properties, playbackCard)
                     val functionCard = dialogSection()
-                    functionCard.addView(detailSectionHeader("绑定功能", "${modeBindingCount(currentKey)} 个") {
+                    functionCard.addView(detailSectionHeader("绑定功能", modeBindingSummary(currentKey)) {
                         linkedConsent { bindModeToFunctions(currentKey) { redraw() } }
                     })
                     addDetailSection(properties, functionCard)
@@ -2730,7 +2744,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 })
                 rippleClick(this) { click() }
             }
-        associations.addView(compactSetting("绑定功能", "已绑定 ${modeBindingCount(key)} 个") {
+        associations.addView(compactSetting("绑定功能", modeBindingSummary(key)) {
             bindModeToFunctions(key) { showMode(key) }
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = px(5) })
         associations.addView(compactSetting("碎碎念配置", modeThinkingSummary(mode)) {
@@ -4423,7 +4437,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
         }
-        if (FunctionAvailability.isConfigured(json)) v2Entries(json).forEach { (_,fn) -> v2Actions(fn).filter { it.optString("type")=="animation.set" }.forEach { a -> a.put("modes",v2Array(jsonStrings(a.optJSONArray("modes")).filter { it!=key })) } } else visit(json.getJSONObject("functions"))
+        if (FunctionAvailability.isConfigured(json)) v2Entries(json).forEach { (_,fn) -> ActionTree.removeAnimation(fn.optJSONArray("actions"),key) } else visit(json.getJSONObject("functions"))
     }
 
     private fun modeRemovalConsequence(path: List<String>): String = when (path.joinToString("/")) {
@@ -4457,8 +4471,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }.getOrDefault(false)
         }
         val risks = if(FunctionAvailability.isConfigured(root)) v2Entries().filter { (_,fn) ->
-            val modes=v2Actions(fn).filter { it.optString("type")=="animation.set" }.flatMap { jsonStrings(it.optJSONArray("modes")) }
-            key in modes && modes.filter { it!=key }.none(::playableMode)
+            v2Actions(fn).filter { it.optString("type")=="animation.set" }.any { action ->
+                val modes=jsonStrings(action.optJSONArray("modes"))
+                key in modes && modes.filter { it!=key }.none(::playableMode)
+            }
         }.map { listOf(it.first) } else RolePackNormalizer.supportedPaths.filter { path ->
             MaterialFunctionSupport.available(root, path, imageReady) &&
                 !MaterialFunctionSupport.available(after, path, imageReady)
@@ -4466,12 +4482,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val impact = risks.joinToString("<br>") { path ->
             "<font color='#B3261E'>" +
                 android.text.TextUtils.htmlEncode(functionPathName(path)) + "：" +
-                android.text.TextUtils.htmlEncode(if(FunctionAvailability.isConfigured(root)) "该功能的动画行为将没有有效动画" else modeRemovalConsequence(path)) + "</font>"
+                android.text.TextUtils.htmlEncode(if(FunctionAvailability.isConfigured(root)) "该功能中的部分动画行为将失去有效动画" else modeRemovalConsequence(path)) + "</font>"
         }
         showConfirmDialog(
             title = "删除动画",
             bodyHtml = "确定删除「" + android.text.TextUtils.htmlEncode(key) + "」？" +
-                if (impact.isEmpty()) "" else "<br><br>删除后以下功能将失去有效动画：<br>" + impact,
+                if (impact.isEmpty()) "" else "<br><br>删除后以下功能中的动画行为将受影响：<br>" + impact,
             positiveText = "删除",
             titleColorRes = R.color.cp_danger
         ) {
@@ -4786,7 +4802,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(read(fn.opt("probability"))) uses.add("触发概率")
                 if(read(expanded.opt("continuation"))) uses.add("持续动画条件")
                 if(write(expanded.opt("continuation"))) uses.add("持续条件保存")
-                v2Actions(expanded).forEach { a ->
+                ActionTree.nodes(expanded.optJSONArray("actions")).forEach { a ->
                     if(read(a)) uses.add("读取（"+v2ActionLabel(a)+"）")
                     if(write(a)) uses.add("修改（"+v2ActionLabel(a)+"）")
                 }
@@ -4805,7 +4821,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return obj.keys().asSequence().mapNotNull { key -> obj.optJSONObject(key)?.let { key to it } }.toList()
     }
     private fun v2Id(prefix: String) = prefix + UUID.randomUUID().toString().replace("-", "").take(12)
-    private fun v2Actions(fn: JSONObject) = EngineRegistry.objects(fn.optJSONArray("actions"))
+    private fun v2Actions(fn: JSONObject) = ActionTree.leaves(fn.optJSONArray("actions"))
     private fun v2Name(key: String) = root.optJSONObject("functions")?.optJSONObject(key)?.optString("name", key) ?: key
     private fun v2Array(values: Iterable<Any?>) = JSONArray().apply { values.forEach { put(it) } }
     private fun v2Text(value: String, size: Float = 13f): TextView = text(value, size).apply {
@@ -5027,6 +5043,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return "未定义条件"
     }
     private fun v2ActionLabel(a: JSONObject): String = when {
+        ActionTree.isGroup(a) -> ActionTree.label(a.optString("type"))
         a.optString("type")=="config.set" && a.optString("setting")=="alpha" -> "修改透明度"
         a.optString("type").startsWith("size.") -> "修改大小"
         a.optString("type").startsWith("facing.") && a.optString("type")!="facing.food" -> "修改朝向"
@@ -5116,6 +5133,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2ActionSummary(a: JSONObject): String = when(a.optString("type")) {
+        in ActionTree.kinds -> "${ActionTree.children(a).size} 项行为"
         "config.set" -> {
             val setting=a.optString("setting")
             val op=a.optString("operation","set")
@@ -5720,44 +5738,87 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }) { index -> branches.getOrNull(index)?.let(::openRelationship) }
                 })
             }
+            val collapsedActions=mutableSetOf<JSONObject>()
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，例如播放动画、显示碎碎念、修改变量。行为按列表顺序执行，每个行为可设置自己的执行条件，后续行为可读取前面修改的变量值。") {
+                actions.addView(v2HelpRow("行为", "添加", "依次执行满足条件的行为。行为可以嵌套组合，前面修改的变量可供后续行为使用。") {
                     v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
                         fn.getJSONArray("actions").put(a); drawActions()
                     }
                 })
-                EngineRegistry.items(fn.optJSONArray("actions")).forEachIndexed { index, item ->
-                    val a=item as? JSONObject
-                    val actionCard=LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                    if(a==null) {
-                        actionCard.addView(v2Header("未支持的行为","移除") {
-                            fn.put("actions",v2Array(EngineRegistry.items(fn.optJSONArray("actions")).filterIndexed { i,_ -> i!=index })); drawActions()
-                        }); v2AddSection(actions,actionCard); return@forEachIndexed
-                    }
-                    fun updateAction(updated: JSONObject) {
-                        fn.getJSONArray("actions").put(index, updated); drawActions()
-                    }
-                    fun editParameters() {
-                        if (EngineRegistry.Catalog.actionDefinitions.containsKey(a.optString("type")))
-                            v2EditAction(a, scope(), v2QueryOutputs(fn.optJSONObject("conditions")), fn.optJSONObject("conditions")) { updateAction(it) }
-                        else Toast.makeText(this, "当前版本不支持该行为，原配置已保留", Toast.LENGTH_LONG).show()
-                    }
-                    val summary = listOfNotNull(v2ActionSummary(a), a.optJSONObject("conditions")?.let { "执行条件：" + v2ConditionSummary(it) }).joinToString("\n")
-                    actionCard.addView(v2EditRow(v2ActionLabel(a), summary, { editParameters() }) {
-                        optionsDialog(v2ActionLabel(a), listOf("上移", "下移", "复制", "删除")) { option ->
-                            val list = EngineRegistry.items(fn.optJSONArray("actions")).toMutableList()
-                            when (option) {
-                                0, 1 -> { val other = index + if (option == 0) -1 else 1
-                                    if (other in list.indices) java.util.Collections.swap(list, index, other) }
-                                2 -> list.add(index + 1, JSONObject(a.toString()))
-                                3 -> list.removeAt(index)
-                            }
-                            fn.put("actions", v2Array(list)); drawActions()
+                fun drawTree(parent: LinearLayout, owner: JSONObject, depth: Int, inherited: JSONObject?) {
+                    val list=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
+                    if(depth>48) return
+                    EngineRegistry.items(list).forEachIndexed { index,item ->
+                        val a=item as? JSONObject
+                        if(a==null) {
+                            parent.addView(v2Header("未支持的行为","移除") { list.remove(index); drawActions() })
+                            return@forEachIndexed
                         }
-                    })
-                    actions.addView(actionCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
+                        val group=ActionTree.isGroup(a)
+                        val card=if(group) v2Section() else LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                        val guard=a.optJSONObject("conditions")
+                        val combined=if(guard==null) inherited else JSONObject().put("all",v2Array(listOfNotNull(inherited,guard)))
+                        val weighted=owner.optString("type")==ActionTree.RANDOM
+                        fun editParameters() {
+                            if(group || EngineRegistry.Catalog.actionDefinitions.containsKey(a.optString("type"))) {
+                                v2EditAction(a,scope(),v2QueryOutputs(inherited),inherited) { updated ->
+                                    if(weighted && a.has("weight")) updated.put("weight",ActionTree.weight(a))
+                                    list.put(index,updated); drawActions()
+                                }
+                            } else Toast.makeText(this,"当前版本不支持该行为，原配置已保留",Toast.LENGTH_LONG).show()
+                        }
+                        fun menu() {
+                            val options=listOf("编辑","上移","下移","复制","删除") + if(weighted) listOf("设置权重") else emptyList()
+                            optionsDialog(v2ActionLabel(a),options) { option ->
+                                when(option) {
+                                    0 -> editParameters()
+                                    1,2 -> {
+                                        val other=index+if(option==1) -1 else 1
+                                        if(other in 0 until list.length()) {
+                                            val tmp=list.opt(other); list.put(other,a); list.put(index,tmp)
+                                        }
+                                        drawActions()
+                                    }
+                                    3 -> {
+                                        val copy=EngineRegistry.items(list).toMutableList()
+                                        copy.add(index+1,JSONObject(a.toString()))
+                                        owner.put("actions",v2Array(copy)); drawActions()
+                                    }
+                                    4 -> { list.remove(index); drawActions() }
+                                    5 -> editor("选择权重",compact=true) { form ->
+                                        val input=entry(form,"权重",ActionTree.weight(a).toString())
+                                        input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                                        ({ val weight=input.text.toString().toDoubleOrNull() ?: error("请输入权重")
+                                            require(weight.isFinite() && weight>0) { "权重必须大于 0" }
+                                            a.put("weight",weight); drawActions() })
+                                    }
+                                }
+                            }
+                        }
+                        val summary=listOfNotNull(v2ActionSummary(a),
+                            guard?.let { "执行条件：" + v2ConditionSummary(it) },
+                            if(weighted) "权重 " + v2FormulaDisplay(ActionTree.weight(a)) else null).joinToString("\n")
+                        val title=if(group) (if(a in collapsedActions) "▸ " else "▾ ")+v2ActionLabel(a) else v2ActionLabel(a)
+                        val row=v2EditRow(title,summary,{ if(group) {
+                            if(!collapsedActions.add(a)) collapsedActions.remove(a)
+                            drawActions()
+                        } else editParameters() },{ menu() })
+                        if(group) row.background=null
+                        card.addView(row)
+                        if(group && a !in collapsedActions) {
+                            val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
+                            drawTree(children,a,depth+1,combined)
+                            children.addView(v2Header("＋ 添加行为","") {
+                                if(depth>=48) return@v2Header
+                                v2ChooseAction(scope(),combined) { child -> a.getJSONArray("actions").put(child); drawActions() }
+                            })
+                            card.addView(children)
+                        }
+                        parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(5) })
+                    }
                 }
+                drawTree(actions,fn,0,fn.optJSONObject("conditions"))
             }
             drawConditions(); drawActions()
             v2AddSection(form, conditions)
@@ -5824,8 +5885,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     .put("groups", v2Array(groups)).put("enabled",enabled)
                 // An open editor may hold a reference removed by another management window.
                 for (field in listOf("conditions","continuation")) fn.optJSONObject(field)?.let { CompoundConditions.expand(root,it,scope()) }
-                v2Actions(fn).forEach { a -> a.optJSONObject("conditions")?.let { CompoundConditions.expand(root,it,scope()) } }
-                if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))) require(EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
+                ActionTree.nodes(fn.optJSONArray("actions")).forEach { a -> a.optJSONObject("conditions")?.let { CompoundConditions.expand(root,it,scope()) } }
+                if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))) require(ActionTree.leaves(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
                 if (key == null || currentScope != originalScope) {
                     val issues = EngineRegistry.Catalog.inspectFunction(v2ExpandedFunction(fn), root.optJSONObject("variables")).filterNot { it == "未配置行为" }
                     require(issues.isEmpty()) { issues.joinToString("；") }
@@ -6023,6 +6084,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         if (node.has("event")) return catalog.help(node.optString("event"))
         if (node.optString("type") == "config.set") RoleSettingCapabilities.help(node.optString("setting"), modify = true)?.let { return it }
+        if (ActionTree.isGroup(node)) return ActionTree.help(node.optString("type"))
         if (node.has("type")) return catalog.help(node.optString("type"))
         if (node.has("all")) return "组合中的所有条件都满足时，组合才满足。"
         if (node.has("any")) return "组合中至少有一个条件满足时，组合即满足。"
@@ -6614,12 +6676,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(leap>=0) entries[leap] = "飞跃" to JSONObject().put("type","leap.modify")
             }
         }
-        val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
+        val ordered = linkedMapOf<String,List<Pair<String,JSONObject>>>()
+        ordered["行为组合"] = ActionTree.kinds.map { type -> ActionTree.label(type) to JSONObject().put("type",type).put("actions",JSONArray()) }
+        ordered.putAll(v2OrderedGroups(groups, catalog.actionGroupOrder(scope)))
         fun details(node:JSONObject):Boolean {
             val type=node.optString("type")
-            return type!="food.lure.stop" && (catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true)
+            return !ActionTree.isGroup(node) && type!="food.lure.stop" && (catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true)
         }
-        v2GroupedPicker("添加行为", ordered, setOf("动画与碎碎念"), opensDetails = ::details) { node, finish ->
+        v2GroupedPicker("添加行为", ordered, setOf("行为组合","动画与碎碎念"), opensDetails = ::details) { node, finish ->
             if(details(node)) v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
             else { done(JSONObject(node.toString())); finish() }
         }
@@ -7705,6 +7769,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
+        if(ActionTree.isGroup(original)) {
+            val group=JSONObject(original.toString())
+            editor("行为组合",compact=true) { form ->
+                val kind=v2Select(form,"执行方式",ActionTree.kinds,ActionTree.kinds.map(ActionTree::label),group.optString("type"))
+                v2AddSection(form,v2ActionGuardCard(group,scope))
+                ({ group.put("type",kind()); done(group) })
+            }
+            return
+        }
         if (original.optString("type").startsWith("timer.")) { editTimerAction(original,scope,locals,context,done); return }
         if (original.optString("type") in setOf("leap.modify","physics.leap","physics.leapTo")) {
             editLeapAction(original,scope,locals,context,done); return
@@ -8488,60 +8561,126 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun functions() = v2Functions()
 
     private fun bindModeToFunctions(modeId: String, onSaved: () -> Unit = {}) {
-        run {
-            editor("绑定到功能",subtitle="动画 · $modeId") { form ->
-                val entries=v2Entries()
-                val selected=linkedSetOf<Pair<String,Int>>()
-                val available=linkedSetOf<Pair<String,Int>>()
-                entries.forEach { (id,fn) -> EngineRegistry.items(fn.optJSONArray("actions")).forEachIndexed { index,item ->
-                    val a=item as? JSONObject ?: return@forEachIndexed
-                    if(a.optString("type")=="animation.set") {
-                        available.add(id to index)
-                        if(modeId in jsonStrings(a.optJSONArray("modes"))) selected.add(id to index)
-                    }
-                } }
-                val open=mutableSetOf<String>()
-                entries.filter { (id,_) -> selected.any { it.first==id } }.forEach { (_,fn) ->
-                    open.addAll(jsonStrings(fn.optJSONArray("groups")).ifEmpty { listOf("未分组") })
-                }
-                val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                val summary=text("",12f)
-                form.addView(summary); form.addView(list)
-                fun draw() {
-                    list.removeAllViews(); summary.text="已绑定 ${selected.size} 个动画行为"
-                    for(group in v2Groups()+"未分组") {
-                        val members=entries.filter { (id,fn) -> available.any { it.first==id } &&
-                            group in jsonStrings(fn.optJSONArray("groups")).ifEmpty { listOf("未分组") } }
-                        if(members.isEmpty()) continue
-                        functionItem(list,group,"",0,immediate=true,folderCount="${members.size}项",folderOpened=group in open) {
-                            if(!open.add(group)) open.remove(group); draw()
-                        }
-                        if(group !in open) continue
-                        members.forEach { (id,fn) ->
-                            val actions=fn.getJSONArray("actions")
-                            available.filter { it.first==id }.forEach { key ->
-                                val row=detailListRow(); selectionSurface(row)
-                                val check=CheckBox(this).apply { isChecked=key in selected }
-                                row.addView(check,LinearLayout.LayoutParams(px(42),px(42)))
-                                val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-                                labels.addView(text(fn.optString("name",id),13f))
-                                labels.addView(text("动画行为 ${key.second+1} · "+v2ActionSummary(actions.getJSONObject(key.second)),10f).apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END; setTextColor(getColor(R.color.cp_note)) })
-                                row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
-                                list.addView(row,selectionRowParams(1))
-                                check.setOnCheckedChangeListener { _,on -> if(on) selected.add(key) else selected.remove(key); draw() }
-                                rippleClick(row) { check.isChecked=!check.isChecked }
+        editor("绑定功能",subtitle="动画 · $modeId") { form ->
+            val original=v2Entries().associate { (id,fn) -> id to fn.toString() }
+            val entries=original.map { (id,json) -> id to JSONObject(json) }
+            val expandedFunctions=mutableSetOf<String>()
+            val expandedGroups=mutableSetOf<String>()
+            fun refs(fn: JSONObject)=v2Actions(fn).filter { it.optString("type")=="animation.set" }
+            fun count(fn: JSONObject)=refs(fn).count { modeId in jsonStrings(it.optJSONArray("modes")) }
+            entries.filter { (_,fn) -> count(fn)>0 }.forEach { (id,fn) ->
+                expandedFunctions.add(id)
+                expandedGroups.addAll(jsonStrings(fn.optJSONArray("groups")).ifEmpty { listOf("未分组") })
+            }
+            val summary=v2Note("")
+            val list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            form.addView(summary); form.addView(list)
+            fun draw() {
+                list.removeAllViews()
+                val bound=entries.count { count(it.second)>0 }
+                val total=entries.sumOf { count(it.second) }
+                summary.text=if(total==0) "未绑定功能" else "已绑定 $bound 个功能 · $total 处引用"
+                fun animationRow(parent: LinearLayout, owner: JSONObject, action: JSONObject, title: String) {
+                    val modes=jsonStrings(action.optJSONArray("modes"))
+                    val row=detailListRow(); selectionSurface(row)
+                    val check=CheckBox(this).apply { isChecked=modeId in modes }
+                    row.addView(check,LinearLayout.LayoutParams(px(42),px(42)))
+                    val labels=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                    labels.addView(v2Text(title,13f))
+                    val desc=listOfNotNull(v2ActionSummary(action),
+                        action.optJSONObject("conditions")?.let { "执行条件："+v2ConditionSummary(it) }).joinToString("\n")
+                    labels.addView(v2Note(desc))
+                    row.addView(labels,LinearLayout.LayoutParams(0,-2,1f))
+                    parent.addView(row,selectionRowParams(0))
+                    check.setOnCheckedChangeListener { _,on ->
+                        if(on) {
+                            action.put("modes",v2Array((modes+modeId).distinct())); draw()
+                        } else if(modes.size==1 && modeId in modes) {
+                            showConfirmDialog(title="取消绑定",bodyHtml="这是该动画行为中的最后一个动画。取消绑定将移除此动画行为，其他行为与组合保持不变。",positiveText="取消绑定") {
+                                owner.optJSONArray("actions")?.let { ActionTree.remove(it,action) }; draw()
                             }
+                            // Restore the check until the confirmation has been accepted.
+                            draw()
+                        } else { action.put("modes",v2Array(modes.filter { it!=modeId })); draw() }
+                    }
+                    rippleClick(row) { check.isChecked=!check.isChecked }
+                }
+                fun drawBindings(parent: LinearLayout, owner: JSONObject, fn: JSONObject, depth: Int) {
+                    if(depth>48) return
+                    val array=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
+                    EngineRegistry.objects(array).forEach { action ->
+                        if(action.optString("type")=="animation.set") animationRow(parent,owner,action,"播放动画")
+                        else if(ActionTree.isGroup(action)) {
+                            val box=v2Section()
+                            box.addView(v2Text(ActionTree.label(action.optString("type")),13f))
+                            action.optJSONObject("conditions")?.let { box.addView(v2Note("执行条件："+v2ConditionSummary(it))) }
+                            val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
+                            drawBindings(children,action,fn,depth+1); box.addView(children)
+                            parent.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(4) })
                         }
                     }
+                    val initializing=RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))
+                    if(!initializing && depth<48) parent.addView(v2Header("＋ 新建动画行为","") {
+                        val scope=fn.optString("scope","role")
+                        val initial=JSONObject().put("type","animation.set").put("modes",v2Array(listOf(modeId)))
+                        v2EditAction(initial,scope,v2QueryOutputs(fn.optJSONObject("conditions")),fn.optJSONObject("conditions")) { action ->
+                            if(modeId !in jsonStrings(action.optJSONArray("modes"))) action.put("modes",v2Array(jsonStrings(action.optJSONArray("modes"))+modeId))
+                            array.put(action); draw()
+                        }
+                    })
                 }
-                draw()
-                ({ change { j -> available.forEach { (id,index) ->
-                    val a=j.getJSONObject("functions").getJSONObject(id).getJSONArray("actions").getJSONObject(index)
-                    val old=jsonStrings(a.optJSONArray("modes"))
-                    if((id to index) in selected) { if(modeId !in old) a.put("modes",v2Array(old+modeId)) }
-                    else if(modeId in old) a.put("modes",v2Array(old.filter { it!=modeId }))
-                } }; onSaved() })
-            }; return
+                for(group in (v2Groups()+"未分组").distinct()) {
+                    val members=entries.filter { (_,fn) -> group in jsonStrings(fn.optJSONArray("groups")).ifEmpty { listOf("未分组") } }
+                    if(members.isEmpty()) continue
+                    functionItem(list,group,"",0,immediate=true,folderCount="${members.size}项",folderOpened=group in expandedGroups) {
+                        if(!expandedGroups.add(group)) expandedGroups.remove(group); draw()
+                    }
+                    if(group !in expandedGroups) continue
+                    members.forEach { (id,fn) ->
+                        val card=v2Section()
+                        val title=fn.optString("name",id)
+                        val condition=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
+                        val count=count(fn); val refs=refs(fn)
+                        val simple=refs.size==1 && EngineRegistry.objects(fn.optJSONArray("actions")).any { it===refs.first() }
+                        if(simple) {
+                            animationRow(card,fn,refs.first(),title)
+                            card.addView(v2Note("功能条件："+condition))
+                            card.addView(v2Header("其他绑定位置",if(id in expandedFunctions) "收起" else "展开") {
+                                if(!expandedFunctions.add(id)) expandedFunctions.remove(id); draw()
+                            })
+                        } else card.addView(v2EditRow((if(id in expandedFunctions) "▾ " else "▸ ")+title,
+                            listOf(condition,if(count>0) "$count 处引用" else "未绑定").filter { it.isNotBlank() }.joinToString("\n"),{
+                                if(!expandedFunctions.add(id)) expandedFunctions.remove(id); draw()
+                            }))
+                        if(id in expandedFunctions) {
+                            val nested=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(px(7),0,0,0) }
+                            if(simple) {
+                                val initializing=RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))
+                                if(!initializing) nested.addView(v2Header("＋ 新建动画行为","") {
+                                    val initial=JSONObject().put("type","animation.set").put("modes",v2Array(listOf(modeId)))
+                                    v2EditAction(initial,fn.optString("scope","role"),v2QueryOutputs(fn.optJSONObject("conditions")),fn.optJSONObject("conditions")) { action ->
+                                        if(modeId !in jsonStrings(action.optJSONArray("modes"))) action.put("modes",v2Array(jsonStrings(action.optJSONArray("modes"))+modeId))
+                                        fn.getJSONArray("actions").put(action); draw()
+                                    }
+                                })
+                            } else drawBindings(nested,fn,fn,0)
+                            card.addView(nested)
+                        }
+                        list.addView(card,selectionRowParams(1))
+                    }
+                }
+            }
+            draw()
+            ({ val changed=entries.filter { (id,fn) -> fn.toString()!=original[id] }
+                if(changed.isNotEmpty()) change { json ->
+                    val functions=json.getJSONObject("functions")
+                    changed.forEach { (id,fn) ->
+                        require(functions.optJSONObject(id)?.toString()==original[id]) { "功能已在其他窗口修改，请重新打开绑定弹窗" }
+                        functions.put(id,fn)
+                    }
+                }
+                onSaved()
+            })
         }
     }
 

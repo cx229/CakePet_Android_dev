@@ -159,7 +159,7 @@ fun normalizeThinkingPack(root: JSONObject) {
     }
     if (FunctionAvailability.isConfigured(root)) {
         root.optJSONObject("functions")?.let { fs -> fs.keys().forEach { id ->
-            EngineRegistry.objects(fs.optJSONObject(id)?.optJSONArray("actions")).filter { it.optString("type")=="thinking.set" }.forEach(::normalize)
+            ActionTree.leaves(fs.optJSONObject(id)?.optJSONArray("actions")).filter { it.optString("type")=="thinking.set" }.forEach(::normalize)
         } }
     } else root.optJSONObject("functions")?.let(::functions)
     root.optJSONObject("modes")?.let { modes ->
@@ -213,7 +213,7 @@ fun cleanPackReferences(root: JSONObject) {
     if (FunctionAvailability.isConfigured(root)) {
         root.optJSONObject("functions")?.let { functions ->
             for (id in functions.keys()) {
-                for (action in EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))) {
+                for (action in ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))) {
                     if (action.optString("type") == "animation.set") action.optJSONArray("modes")?.let { action.put("modes", filterModes(it)) }
                     if (action.optString("type") == "thinking.set") cleanThinking(action,true)
                 }

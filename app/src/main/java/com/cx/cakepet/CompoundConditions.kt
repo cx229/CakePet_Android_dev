@@ -49,12 +49,7 @@ internal object CompoundConditions {
                         val action=v.optJSONObject(i)
                         if(action==null) put(v.opt(i))
                         else {
-                            val copy=JSONObject()
-                            action.keys().forEach { field ->
-                                val raw=action.opt(field)
-                                copy.put(field,if(field=="conditions" && raw is JSONObject) expandedCondition(root,raw,scope) else raw)
-                            }
-                            put(copy)
+                            put(expandedEntry(root,action,scope))
                         }
                     }
                 })

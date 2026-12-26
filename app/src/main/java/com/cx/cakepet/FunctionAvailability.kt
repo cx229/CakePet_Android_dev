@@ -27,7 +27,7 @@ internal object FunctionAvailability {
         }
         val condition=fn.optJSONObject("conditions") ?: JSONObject()
         visit(condition); visit(fn.opt("actions")); visit(fn.opt("probability")); visit(fn.opt("continuation"))
-        return Facts(events,refs,EngineRegistry.objects(fn.optJSONArray("actions")).map { it.optString("type") }.toSet(),fn.optString("scope","role"),condition)
+        return Facts(events,refs,ActionTree.leaves(fn.optJSONArray("actions")).map { it.optString("type") }.toSet(),fn.optString("scope","role"),condition)
     }
     private fun comparison(node: JSONObject, key: String, value: Any): Boolean {
         val a=node.optJSONArray("compare")
@@ -98,7 +98,7 @@ internal object FunctionAvailability {
         val functions=root.optJSONObject("functions") ?: return emptyMap()
         return legacyPaths.associate { path ->
             path.split("/") to related(root,listOf(path)).flatMap { id ->
-                EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
+                ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
                     .filter { it.optString("type")=="animation.set" }
                     .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
             }.distinct()
@@ -108,7 +108,7 @@ internal object FunctionAvailability {
     fun menuActions(root: JSONObject): List<Pair<String,String>> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         return related(root,listOf("menu/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
-            EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
+            ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
                 .filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.distinct().map { id to it }
         }
@@ -121,7 +121,7 @@ internal object FunctionAvailability {
         functions?.keys()?.forEach { id ->
             val fn = functions.optJSONObject(id) ?: return@forEach
             val target = if (fn.optString("scope", "role") == "role") roleModes else otherModes
-            EngineRegistry.objects(fn.optJSONArray("actions")).filter { it.optString("type") == "animation.set" }
+            ActionTree.leaves(fn.optJSONArray("actions")).filter { it.optString("type") == "animation.set" }
                 .forEach { target.addAll(EngineRegistry.strings(it.optJSONArray("modes"))) }
         }
         val all = modes.keys().asSequence().toList()
@@ -132,7 +132,7 @@ internal object FunctionAvailability {
     fun initialModes(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         val normal = related(root,listOf("standby/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
-            EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
+            ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
                 .filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
         }.distinct()
@@ -142,7 +142,7 @@ internal object FunctionAvailability {
                 listOf("all", "any").any { key -> EngineRegistry.objects(node.optJSONArray(key)).any(::containsStart) }
         return functions.keys().asSequence().mapNotNull { functions.optJSONObject(it) }
             .filter { FunctionSwitches.effective(root,it) && it.optString("scope","role") == "role" && CompoundConditions.expandedEntry(root,it,"role").optJSONObject("conditions")?.let(::containsStart) == true }
-            .flatMap { EngineRegistry.objects(it.optJSONArray("actions")).asSequence() }
+            .flatMap { ActionTree.leaves(it.optJSONArray("actions")).asSequence() }
             .filter { it.optString("type") == "animation.set" }
             .flatMap { EngineRegistry.strings(it.optJSONArray("modes")).asSequence() }.distinct().toList()
     }

@@ -200,7 +200,7 @@ internal object RoleSettingCapabilities {
         functions.keys().forEach { id ->
             val fn=functions.optJSONObject(id) ?: return@forEach
             if(fn.optString("scope","role")=="role" && hasInitialization(fn.optJSONObject("conditions")) &&
-                EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in initializationActions }) filtered.put(id,fn)
+                ActionTree.leaves(fn.optJSONArray("actions")).all { it.optString("type") in initializationActions }) filtered.put(id,fn)
         }
         if(filtered.length()==0) return
         val initRoot=JSONObject().put("functions",filtered).put("rules",root.optJSONObject("rules") ?: JSONObject()).put("variables",root.optJSONObject("variables") ?: JSONObject())

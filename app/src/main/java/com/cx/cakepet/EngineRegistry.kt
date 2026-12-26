@@ -151,20 +151,22 @@ internal class EngineRegistry {
             if (condition == null || !ConditionEvaluator.valid(condition, registry)) issues.add("条件结构或引用不受支持")
             if (fn.has("continuation") && fn.optJSONObject("continuation")?.let { ConditionEvaluator.valid(it, registry) } != true) issues.add("持续动画条件不受支持")
             val actions = fn.optJSONArray("actions")
-            if (RoleSettingCapabilities.hasInitialization(condition) && EngineRegistry.objects(actions).any { it.optString("type") !in RoleSettingCapabilities.initializationActions }) issues.add("实例初始化仅支持修改角色设置和大小")
+            if (RoleSettingCapabilities.hasInitialization(condition) && ActionTree.leaves(actions).any { it.optString("type") !in RoleSettingCapabilities.initializationActions }) issues.add("实例初始化仅支持修改角色设置和大小")
             if (actions == null || actions.length() == 0) issues.add("未配置行为")
-            EngineRegistry.items(actions).forEachIndexed { index, item ->
-                val action = item as? JSONObject
-                val def = action?.let { actionDefinitions[it.optString("type")] }
-                if (action == null || def == null || scope !in def.scopes) issues.add("行为 ${index + 1} 不适用于当前对象")
+            if(actions!=null && !ActionTree.valid(actions, { action, _ ->
+                val def=actionDefinitions[action.optString("type")]
+                if(def==null || scope !in def.scopes) { issues.add("行为不适用于当前对象"); false }
                 else {
-                    if (action.has("conditions") && action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry, condition?.let(ConditionEvaluator::queryOutputs).orEmpty()) } != true) issues.add("${def.name}：执行条件不受支持")
-                    val absent = def.parameters.filter { it.required && (!action.has(it.id) || action.isNull(it.id)) }
-                    if (absent.isNotEmpty()) issues.add("${def.name}：缺少 " + absent.joinToString("、") { parameterLabel(it.id) })
-                    if (action.optString("type") in setOf("variable.set", "variable.clear") &&
-                        variables?.has(action.optString("variable").removePrefix("self.vars.")) != true)
-                        issues.add("${def.name}：变量不存在")
+                    val absent=def.parameters.filter { it.required && (!action.has(it.id) || action.isNull(it.id)) }
+                    if(absent.isNotEmpty()) issues.add("${def.name}：缺少 "+absent.joinToString("、") { parameterLabel(it.id) })
+                    val missingVariable=action.optString("type") in setOf("variable.set","variable.clear") &&
+                        variables?.has(action.optString("variable").removePrefix("self.vars."))!=true
+                    if(missingVariable) issues.add("${def.name}：变量不存在")
+                    absent.isEmpty() && !missingVariable
                 }
+            }, { guard, locals -> ConditionEvaluator.valid(guard,registry,locals).also { if(!it) issues.add("行为执行条件不受支持") } },
+                condition?.let(ConditionEvaluator::queryOutputs).orEmpty())) {
+                if(issues.isEmpty()) issues.add("行为组合结构无效")
             }
             return issues
         }

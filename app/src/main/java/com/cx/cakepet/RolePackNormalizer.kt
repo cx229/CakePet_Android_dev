@@ -94,7 +94,7 @@ internal object RolePackNormalizer {
     fun migrateGestureFunctions(root:JSONObject):Boolean {
         if(!FunctionAvailability.isConfigured(root) || root.optInt("gestureSchema")>=1) return false
         val functions=root.optJSONObject("functions") ?: return false
-        if(functions.keys().asSequence().none { id -> EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions")).any { it.optString("type")=="menu.open" } }) {
+        if(functions.keys().asSequence().none { id -> ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions")).any { it.optString("type")=="menu.open" } }) {
             fun add(base:String,name:String,event:String,op:String,action:JSONObject) {
                 var id=base; var n=1; while(functions.has(id)) { id=base+"_"+n; n++ }
                 val condition=JSONObject().put("signal",JSONObject().put("event",event).put("filters",JSONArray().put(RoleAutomation.compare("event.seconds",op,0.5))))
