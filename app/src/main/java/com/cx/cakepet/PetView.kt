@@ -1391,9 +1391,9 @@ class PetView @JvmOverloads constructor(
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
             forageLurePending = false
-            if (usesFunctionEngine && configuredVisible && canTriggerInteraction())
-                dispatchFunctionEvent("food.forageRequested")
-            else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
+            if (usesFunctionEngine) {
+                if (configuredVisible && canTriggerInteraction()) dispatchFunctionEvent("food.forageRequested")
+            } else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()
         updateTargetMovement(dt)
@@ -2461,6 +2461,8 @@ class PetView @JvmOverloads constructor(
         stopTargetMovement(); proximityInside.clear(); previousRoleFacts.clear(); directedLeapPoint = null
         pendingLeapMode = null
         endFoodLure(resume = false)
+        clearConfiguredForage()
+        forageLurePending=false
         imageManager.forceReset()
         flying = false
         imageManager.isFlying = false
@@ -2833,7 +2835,7 @@ class PetView @JvmOverloads constructor(
         if (usesFunctionEngine) imageManager.interruptConfiguredPlayback()
         physics.beginTiltRoll()
         endFoodLure(resume = false)
-        imageManager.forageSelected = false
+        clearConfiguredForage()
         // 每一次真正进入翻滚，都从功能池选取并重新开始一次播放。
         // 即使此前其他功能正好播放了同一个 Mode，也不能沿用其旧帧或动作链。
         // 进入之后由 Controller 在链自然结束时继续从 touch/roll 选择，不逐帧重置。
