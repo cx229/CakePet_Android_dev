@@ -1259,7 +1259,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editor(title: String, compact: Boolean = false, readOnly: Boolean = false,
                        extraAction: (() -> Unit)? = null, confirmLabel: String = "保存",
                        readOnlyActionLabel: String = "重命名", subtitle: String? = null,
-                       renameLayout: Boolean = false, headingAccessory: View? = null,
+                       renameLayout: Boolean = false, headingAccessory: View? = null, footerAccessory: View? = null,
                        create: (LinearLayout) -> (() -> Unit)): android.app.Dialog {
         val frame = layoutInflater.inflate(R.layout.dialog_content_shell, null)
         if (renameLayout) {
@@ -1289,6 +1289,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val save = create(form)
+        footerAccessory?.let { accessory ->
+            frame.findViewById<LinearLayout>(R.id.dialog_actions).addView(accessory, 0, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         val viewport = ScrollView(this).apply {
             isFillViewport = false
             addView(form)
@@ -1583,10 +1586,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun entry(box: LinearLayout, title: String, initial: String,
                       compact: Boolean = false, placeholder: String = "请输入$title",
-                      helper: String? = null): EditText {
+                      helper: String? = null, multiline: Boolean = false): EditText {
         // Use the same permanently notched label in full and compact form dialogs.
         val item = FormInputField(this)
-        val field = item.configure(title, initial, placeholder, helper)
+        val field = item.configure(title, initial, placeholder, helper, multiline)
         box.addView(item, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = px(if (compact) 8 else 12)
         })
@@ -4492,7 +4495,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                              level: Int, immediate: Boolean = false, description: String = "",
                              examplePath: List<String>? = null,
                              folderCount: String? = null,
-                             folderOpened: Boolean = false,
+                             folderOpened: Boolean = false, disabledClick: (() -> Unit)? = null,
+                             conditionFirst: Boolean = false,
                              click: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4548,14 +4552,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
             })
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun addTitle(row: LinearLayout, size: Float) {
+            row.addView(text(title,size).apply { setPadding(0,0,0,0); maxLines=1; ellipsize=TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-2,-2).apply { weight=0f })
+            disabledClick?.let { action ->
+                row.addView(v2Text("禁用",10f).apply {
+                    setTextColor(android.graphics.Color.WHITE)
+                    background=android.graphics.drawable.GradientDrawable().apply { setColor(0xffb3261e.toInt()); cornerRadius=px(3).toFloat() }
+                    setPadding(px(4),px(2),px(4),px(2))
+                    setOnClickListener { action() }
+                },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(5) })
+            }
+        }
         if (folderCount != null) {
             val headingRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            headingRow.addView(text(title, folderHeadingSp).apply {
-                setPadding(0, 0, 0, 0)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val titleRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            addTitle(titleRow,folderHeadingSp)
+            headingRow.addView(titleRow,LinearLayout.LayoutParams(0,-2,1f))
             headingRow.addView(text(folderCount, folderSubtitleSp).apply {
                 setTextColor(getColor(R.color.cp_note))
                 gravity = Gravity.END
@@ -4563,11 +4578,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
             })
             content.addView(headingRow)
         } else {
-            content.addView(text(title, if (examplePath != null) 13f else 15f).apply {
-                setPadding(0, 0, 0, 0)
-            })
+            val titleRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            addTitle(titleRow,if(examplePath!=null) 13f else 15f)
+            content.addView(titleRow)
         }
-        if (description.isNotBlank()) content.addView(text(description, folderSubtitleSp).apply {
+        if (conditionFirst && subtitle.isNotBlank()) content.addView(v2Note(subtitle).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END })
+        if (description.isNotBlank()) content.addView(text(description, if(conditionFirst) 12f else folderSubtitleSp).apply {
+            if(conditionFirst) { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
             setPadding(0, px(if (folderCount != null) 2 else 3), 0, 0)
             setTextColor(getColor(R.color.cp_note))
         })
@@ -4583,7 +4600,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if (linkedMode && linkedReadOnly) linkedReadonlyMode(mode)
                 else openModeFromDetail(mode)
             }.apply { setPadding(0, px(3), 0, 0) })
-        } else if (subtitle.isNotBlank()) {
+        } else if (!conditionFirst && subtitle.isNotBlank()) {
             content.addView(text(subtitle, 10f).apply {
                 setPadding(0, px(3), 0, 0)
                 setTextColor(getColor(R.color.cp_note))
@@ -5001,8 +5018,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2Groups(): List<String> = (jsonStrings(root.optJSONArray("functionGroups")) +
         v2Entries().flatMap { jsonStrings(it.second.optJSONArray("groups")) }).distinct()
+    private fun v2ToggleFunction(key:String) {
+        val fn=root.optJSONObject("functions")?.optJSONObject(key) ?: return
+        val enable=!FunctionSwitches.ownEnabled(fn)
+        val verb=if(enable) "启用" else "禁用"
+        showConfirmDialog(title=verb+"功能",bodyHtml="确认"+verb+"该功能？",positiveText=verb) {
+            change { j -> j.getJSONObject("functions").getJSONObject(key).put("enabled",enable) }
+        }
+    }
+    private fun v2ToggleGroup(group:String) {
+        val enable=group in FunctionSwitches.disabledGroups(root)
+        val verb=if(enable) "启用" else "禁用"
+        showConfirmDialog(title=verb+"功能组",bodyHtml="确认"+verb+"该功能组？",positiveText=verb) {
+            change { j ->
+                val disabled=FunctionSwitches.disabledGroups(j).toMutableSet()
+                if(enable) disabled.remove(group) else disabled.add(group)
+                j.put("disabledFunctionGroups",v2Array(disabled))
+            }
+        }
+    }
     private fun v2GroupMenu(group: String) {
-        optionsDialog(group,listOf("新建功能","重命名分组","删除分组")) { index ->
+        optionsDialog(group,listOf("新建功能","重命名分组","删除分组",if(group in FunctionSwitches.disabledGroups(root)) "启用" else "禁用")) { index ->
             when(index) {
                 0 -> v2FunctionEditor(null,group)
                 1 -> editor("重命名分组",compact=true) { form ->
@@ -5012,6 +5048,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         v2Expanded.remove(group); v2Expanded.add(name)
                         change { j ->
                             j.put("functionGroups",v2Array(v2Groups().map { if(it==group) name else it }.distinct()))
+                            j.put("disabledFunctionGroups",v2Array(FunctionSwitches.disabledGroups(j).map { if(it==group) name else it }.distinct()))
                             v2Entries(j).forEach { (_,fn) -> fn.put("groups",v2Array(jsonStrings(fn.optJSONArray("groups")).map { if(it==group) name else it }.distinct())) }
                         }
                     })
@@ -5020,9 +5057,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     v2Expanded.remove(group)
                     change { j ->
                         j.put("functionGroups",v2Array(v2Groups().filter { it!=group }))
+                        j.put("disabledFunctionGroups",v2Array(FunctionSwitches.disabledGroups(j).filter { it!=group }))
                         v2Entries(j).forEach { (_,fn) -> fn.put("groups",v2Array(jsonStrings(fn.optJSONArray("groups")).filter { it!=group })) }
                     }
                 }
+                3 -> v2ToggleGroup(group)
             }
         }
     }
@@ -5300,8 +5339,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor(if(key==null) "新建复合条件" else "编辑复合条件",compact=true) { form ->
             val name=entry(form,"名称",source?.optString("name").orEmpty()+if(copy!=null) "（副本）" else "")
             val groups=(EngineRegistry.Catalog.conditionGroupOrder(scope).filter { it !in setOf("逻辑组合","自定义变量") }+listOf("自定义条件")).distinct()
+            val description=entry(form,"说明",source?.optString("description").orEmpty(), multiline=true)
             val group=v2Select(form,"所属分组",groups,groups,source?.optString("group","自定义条件") ?: "自定义条件")
-            val description=entry(form,"说明（可选）",source?.optString("description").orEmpty())
             if(key!=null) form.addView(v2Note("修改定义会同步影响所有使用该条件的功能和规则。"))
             val card=v2Section()
             fun draw() {
@@ -5415,7 +5454,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             if(v2Filters.isNotEmpty() && members.isEmpty()) continue
             val folderCard=functionItem(panel, group, "", 0, immediate = true, folderCount = "${members.size}项",
-                folderOpened = group in v2Expanded || v2Filters.isNotEmpty()) {
+                folderOpened = group in v2Expanded || v2Filters.isNotEmpty(),
+                disabledClick = if(group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null) {
                 if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
             }
             if(group!="未分组") folderCard.addView(v2Text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
@@ -5423,9 +5463,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             for ((key, fn) in members) {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
                 val card = functionItem(panel, fn.optString("name", key),
-                    "条件：" + summary.ifBlank { "未配置" }, 1, description = "行为：" + v2FunctionSummary(fn)) { v2FunctionEditor(key) }
+                    "条件：" + summary.ifBlank { "未配置" }, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
+                    disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null) { v2FunctionEditor(key) }
                 (card.getChildAt(0) as? LinearLayout)?.let { labels ->
-                    for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=2; ellipsize=TextUtils.TruncateAt.END }
+                    for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
                 }
                 val modes = v2Actions(fn).filter { it.optString("type") == "animation.set" }.flatMap { jsonStrings(it.optJSONArray("modes")) }
                 val bitmap = if(modes.isEmpty()) null else roleRandomFrame(listOf(key), modes.filter(::playableMode))
@@ -5438,9 +5479,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, 0, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(7) })
                 card.addView(v2Text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener {
-                    optionsDialog("功能 · ${fn.optString("name")}", listOf("编辑", "复制", "删除")) { i ->
+                    optionsDialog("功能 · ${fn.optString("name")}", listOf("编辑", "复制", "删除", if(FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")) { i ->
                         when (i) {
                             0 -> v2FunctionEditor(key)
+                            3 -> v2ToggleFunction(key)
                             1 -> { change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name", fn.optString("name") + " 副本")) } }
                             2 -> showConfirmDialog(title = "删除功能", bodyHtml = "删除该功能及规则中的引用？", positiveText = "删除") {
                                 change { j -> j.getJSONObject("functions").remove(key)
@@ -5521,11 +5563,29 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 popup.show()
             }
         }
-        editor(if (key == null) "新建功能" else "功能 · ${fn.optString("name")}", headingAccessory = scopeControl) { form ->
+        var enabled=FunctionSwitches.ownEnabled(fn)
+        val status=v2Text("",11f)
+        val inherited=v2Text("",10f).apply { setTextColor(getColor(R.color.cp_danger)) }
+        val footer=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; addView(status); addView(inherited) }
+        fun redrawStatus(groups:List<String>) {
+            status.text=if(enabled) "启用 ▾" else "禁用 ▾"
+            status.setTextColor(getColor(if(enabled) R.color.cp_note else R.color.cp_danger))
+            inherited.text="所属分组已禁用"
+            inherited.visibility=if(groups.any { it in FunctionSwitches.disabledGroups(root) }) View.VISIBLE else View.GONE
+        }
+        editor(if (key == null) "新建功能" else "功能 · ${fn.optString("name")}", headingAccessory = scopeControl, footerAccessory=footer) { form ->
             val name = entry(form, "功能名称", fn.optString("name"))
             var groups=jsonStrings(fn.optJSONArray("groups"))
+            redrawStatus(groups)
+            status.setOnClickListener { anchor ->
+                PopupMenu(this,anchor).apply {
+                    menu.add("启用"); menu.add("禁用")
+                    setOnMenuItemClickListener { item -> enabled=item.title=="启用"; redrawStatus(groups); true }
+                    show()
+                }
+            }
             val groupCard=v2Section()
-            fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(v2Header("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups() } }) }
+            fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(v2Header("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups(); redrawStatus(groups) } }) }
             redrawGroups(); v2AddSection(form,groupCard)
             val scope = { currentScope }
             fun pendingRules() = ruleDrafts.getOrPut(currentScope) { linkedMapOf() }
@@ -5742,7 +5802,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val title = name.text.toString().trim(); require(title.isNotBlank()) { "请输入功能名称" }
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
-                    .put("groups", v2Array(groups))
+                    .put("groups", v2Array(groups)).put("enabled",enabled)
                 // An open editor may hold a reference removed by another management window.
                 for (field in listOf("conditions","continuation")) fn.optJSONObject(field)?.let { CompoundConditions.expand(root,it,scope()) }
                 v2Actions(fn).forEach { a -> a.optJSONObject("conditions")?.let { CompoundConditions.expand(root,it,scope()) } }

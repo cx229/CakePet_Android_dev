@@ -86,7 +86,7 @@ internal class FunctionEngine(
         root.optJSONObject("functions")?.let { fs ->
             for (id in fs.keys().asSequence().sorted()) {
                 val f = fs.optJSONObject(id) ?: continue
-                if (f.optString("scope", "role") != scope) continue
+                if (f.optString("scope", "role") != scope || !FunctionSwitches.effective(root,f)) continue
                 val condition = f.optJSONObject("conditions") ?: continue
                 val arr = f.optJSONArray("actions") ?: continue
                 val actions = EngineRegistry.objects(arr)

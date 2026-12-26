@@ -107,7 +107,7 @@ internal object FunctionAvailability {
     /** Menu items retain their authoring function ID even when modes are shared. */
     fun menuActions(root: JSONObject): List<Pair<String,String>> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
-        return related(root,listOf("menu/pool")).flatMap { id ->
+        return related(root,listOf("menu/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
             EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
                 .filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.distinct().map { id to it }
@@ -131,7 +131,7 @@ internal object FunctionAvailability {
     }
     fun initialModes(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
-        val normal = related(root,listOf("standby/pool")).flatMap { id ->
+        val normal = related(root,listOf("standby/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
             EngineRegistry.objects(functions.optJSONObject(id)?.optJSONArray("actions"))
                 .filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
@@ -141,7 +141,7 @@ internal object FunctionAvailability {
             node.optString("event") == "role.initialized" ||
                 listOf("all", "any").any { key -> EngineRegistry.objects(node.optJSONArray(key)).any(::containsStart) }
         return functions.keys().asSequence().mapNotNull { functions.optJSONObject(it) }
-            .filter { it.optString("scope","role") == "role" && CompoundConditions.expandedEntry(root,it,"role").optJSONObject("conditions")?.let(::containsStart) == true }
+            .filter { FunctionSwitches.effective(root,it) && it.optString("scope","role") == "role" && CompoundConditions.expandedEntry(root,it,"role").optJSONObject("conditions")?.let(::containsStart) == true }
             .flatMap { EngineRegistry.objects(it.optJSONArray("actions")).asSequence() }
             .filter { it.optString("type") == "animation.set" }
             .flatMap { EngineRegistry.strings(it.optJSONArray("modes")).asSequence() }.distinct().toList()

@@ -75,7 +75,7 @@
             android:background="@drawable/bg_btn_outline"
             android:clickable="true"
             android:focusable="true"
-            android:contentDescription="添加角色">
+            android:contentDescription="素材包管理">
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -84,7 +84,7 @@
                 android:paddingBottom="0dp"
                 android:layout_marginTop="0dp"
                 android:layout_marginBottom="0dp"
-                android:text="+"
+                android:text="+＆−"
                 android:translationY="2dp"
                 android:textSize="22sp"
                 android:textStyle="normal"
@@ -97,7 +97,7 @@
                 android:paddingBottom="0dp"
                 android:layout_marginTop="0dp"
                 android:layout_marginBottom="0dp"
-                android:text="创建/导入 素材包和角色"
+                android:text="创建/导入/编辑 素材包和角色"
                 android:translationY="-3dp"
                 android:textSize="8sp"
                 android:textColor="@color/cp_note"/>
