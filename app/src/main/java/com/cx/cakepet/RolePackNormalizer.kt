@@ -155,7 +155,7 @@ internal object RolePackNormalizer {
         normalizePlaybackFields(root)
         if (FunctionAvailability.isConfigured(root)) {
             if(migrateGestureFunctions(root)) issues += Issue("已补全","gestureSchema","原长按菜单已迁移为可编辑功能")
-            for (field in listOf("variables", "rules")) {
+            for (field in listOf("variables", "rules", CompoundConditions.FIELD)) {
                 val old = root.opt(field)
                 if (old !is JSONObject) {
                     issues += Issue(if (root.has(field)) "格式不支持" else "已补全", field,
