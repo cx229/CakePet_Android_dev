@@ -4941,8 +4941,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         node.optJSONObject("query")?.let {
             val selector = if (it.optString("select") == "nearest") "最近" else "沿墙最近"
+            val save=it.optString("saveAs")
+            if(it.optBoolean("simple")) {
+                val filters=EngineRegistry.objects(it.optJSONObject("where")?.optJSONArray("all")).mapNotNull { f -> f.optJSONArray("compare") }
+                val name=filters.firstOrNull { f -> f.optString(0)=="[candidate.name]" }?.opt(2)?.toString() ?: "任意食物"
+                val distance=filters.firstOrNull { f -> f.optString(0)=="[candidate.distancePx]" }?.opt(2)
+                return "存在食物 · $name"+(distance?.let { d -> " · ≤ $d px" } ?: "")+
+                    (if(filters.any { f -> f.optString(0)=="[candidate.inActivityRange]" }) " · 活动范围内" else "")+
+                    (if(filters.any { f -> f.optString(0)=="[candidate.held]" }) " · 手持" else "")+
+                    (if(save.isBlank()) "" else " · $selector · 保存至 "+v2ReferenceLabel("self.vars.$save"))
+            }
             val filter = it.optJSONObject("where")?.let(::v2ConditionLabel).orEmpty()
-            return (if (it.optString("source") == "role") "附近角色" else "寻找食物") + " · $selector" + if (filter.isBlank()) "" else "（$filter）"
+            return (if (it.optString("source") == "role") "附近角色" else "存在食物") + (if(save.isBlank() && it.optString("output").isBlank()) "" else " · $selector") + (if (filter.isBlank()) "" else "（$filter）") + (if(save.isBlank()) "" else " · 保存至 "+v2ReferenceLabel("self.vars.$save"))
         }
         node.optJSONObject("not")?.let { return "非（${v2ConditionLabel(it)}）" }
         for (key in listOf("all", "any")) node.optJSONArray(key)?.let {
@@ -4953,7 +4963,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         return "未定义条件"
     }
-    private fun v2ActionLabel(a: JSONObject): String = EngineRegistry.Catalog.actionDefinitions[a.optString("type")]?.name ?: a.optString("type")
+    private fun v2ActionLabel(a: JSONObject): String = when {
+        a.optString("type")=="config.set" && a.optString("setting")=="alpha" -> "修改透明度"
+        a.optString("type").startsWith("size.") -> "修改大小"
+        a.optString("type").startsWith("facing.") && a.optString("type")!="facing.food" -> "修改朝向"
+        a.optString("type").startsWith("timer.") -> "管理倒计时"
+        a.optString("type")=="physics.leapTo" -> "飞跃"
+        else -> EngineRegistry.Catalog.actionDefinitions[a.optString("type")]?.name ?: a.optString("type")
+    }
     private fun v2Groups(): List<String> = (jsonStrings(root.optJSONArray("functionGroups")) +
         v2Entries().flatMap { jsonStrings(it.second.optJSONArray("groups")) }).distinct()
     private fun v2GroupMenu(group: String) {
@@ -5635,6 +5652,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2PickerHelp(node: JSONObject): String {
         val catalog = EngineRegistry.Catalog
         if (node.has("pickerChildren")) return "展开后选择需要读取的属性或设置项。"
+        if (node.has("edgeDistance")) return "判断角色与活动边缘的距离，可选择进入、离开或处于范围内。"
         if (node.has("timeRange")) return "判断手机当前时间是否处于指定范围，支持跨午夜。"
         if (node.has("timerState")) return "读取本角色指定倒计时的状态或剩余时间。"
         if (node.optJSONObject("signal")?.optString("event")=="environment.appCurrent") return "判断当前手机前台应用，需要启用无障碍服务。"
@@ -5680,7 +5698,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
             "input.holdReached","input.holdReleased" -> title + " · " + (signalValue(signal,"seconds") ?: 0.5) + " 秒"
             "time.minute" -> "到达 " + formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 0)
             "timer.ended" -> "倒计时「" + (signalValue(signal,"timer") ?: "") + "」结束"
-            "environment.appEntered","environment.appLeft" -> title + " · " + appLabel(signalValue(signal,"package")?.toString().orEmpty())
+            "environment.appEntered","environment.appLeft" -> title + " · " + (signalValue(signal,"package")?.toString()?.let(::appLabel) ?: "任意应用")
+            "environment.appChanged" -> title+" · "+(signalValue(signal,"oldPackage")?.toString()?.let(::appLabel) ?: "任意应用")+" → "+(signalValue(signal,"package")?.toString()?.let(::appLabel) ?: "任意应用")
+            "food.consumed" -> title+" · "+(signalValue(signal,"food.name") ?: "任意食物")
+            "menu.actionSelected" -> title+" · "+(signalValue(signal,"mode") ?: "任意动作")
+            "physics.bounce","physics.throwEnded" -> title + ((signalValue(signal,if(event=="physics.bounce") "side" else "landingSide") as? Number)?.toInt()?.let { " · "+listOf("下边","左边","右边","上边").getOrElse(it) { "未知边缘" } } ?: "")
+            "environment.orientationChanged" -> title + when(signalValue(signal,"orientation")) { "portrait" -> " · 竖屏"; "landscape" -> " · 横屏"; else -> "" }
+            "movement.targetReached","movement.targetLost" -> title + ((signalValue(signal,"target.name") ?: signalValue(signal,"target.packName"))?.let { " · $it" } ?: "")
             else -> title
         }
     }
@@ -5693,11 +5717,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun appLabel(pkg:String):String = if(pkg.isBlank()) "未选择" else runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
     private fun chooseAuthoredSetting(done:(String)->Unit) {
-        val groups=RoleSettingCapabilities.entries.values.groupBy { RoleSettingCapabilities.group(it) }.toList()
-        optionsDialog("选择设置模块",groups.map { it.first }) { i ->
-            val (group,settings)=groups[i]
-            optionsDialog(group,settings.map { it.label }) { index -> done(settings[index].key) }
+        val groups=RoleSettingCapabilities.entries.values.groupBy { RoleSettingCapabilities.group(it) }.mapValues { (_,defs) ->
+            defs.map { d -> d.label to JSONObject().put("id","self.config."+d.key).put("setting",d.key) }
         }
+        v2GroupedPicker("选择设置项",groups,opensDetails={false}) { node,finish -> done(node.optString("setting")); finish() }
     }
     private fun editSignal(signal: JSONObject, done: (JSONObject) -> Unit) {
         val event = signal.optString("event")
@@ -5740,6 +5763,35 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(names.isNotEmpty()) form.addView(v2Header("引用已有倒计时","选择") { optionsDialog("选择倒计时",names.toList()) { i -> input.setText(names.elementAt(i)) } })
         return input
     }
+    private fun v2ApplicationChoice(form:LinearLayout,label:String,initial:String,allowAny:Boolean):()->String {
+        var pkg=initial
+        val card=v2Section()
+        fun draw() {
+            card.removeAllViews()
+            card.addView(v2Header(label,if(pkg.isBlank() && allowAny) "任意应用" else appLabel(pkg)) {
+                val intent=android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+                val apps=packageManager.queryIntentActivities(intent,0).distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(packageManager).toString() }
+                val options=(if(allowAny) listOf("任意应用") else emptyList())+apps.map { it.loadLabel(packageManager).toString() }+"手动填写包名"
+                optionsDialog("选择应用",options) { i ->
+                    val n=i-if(allowAny) 1 else 0
+                    if(n<0) { pkg=""; draw() }
+                    else if(n<apps.size) { pkg=apps[n].activityInfo.packageName; draw() }
+                    else editor("应用包名",compact=true) { box -> val input=entry(box,"包名",pkg); ({ pkg=input.text.toString().trim(); draw() }) }
+                }
+            })
+        }
+        draw(); v2AddSection(form,card)
+        return { pkg }
+    }
+    private fun v2TimeEntry(form:LinearLayout,label:String,initial:String):EditText {
+        val input=entry(form,label,initial)
+        input.isFocusable=false
+        input.setOnClickListener {
+            val minute=runCatching { parseMinute(input.text.toString()) }.getOrDefault(0)
+            android.app.TimePickerDialog(this,{ _,h,m -> input.setText(formatMinute(h*60+m)) },minute/60,minute%60,true).show()
+        }
+        return input
+    }
     private fun editOtherSignal(signal:JSONObject,done:(JSONObject)->Unit) {
         val event=signal.optString("event")
         editor(if(event=="environment.appCurrent") "当前处于指定应用" else EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件",compact=true) { form ->
@@ -5747,8 +5799,52 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var signalUnit=signal.optString("unit",if(signal.optJSONArray("filters")==null) "px" else "rw")
             var collect:()->Unit={}
             when(event) {
+                "food.consumed" -> {
+                    val target=v2Select(form,"目标食物",listOf("any","name"),listOf("任意食物","指定名称"),if(signalValue(signal,"food.name")==null) "any" else "name")
+                    val input=entry(form,"食物名称",signalValue(signal,"food.name")?.toString().orEmpty())
+                    val spinner=(form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
+                    fun refresh() { formFieldOf(input).visibility=if(target()=="name") View.VISIBLE else View.GONE }
+                    spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                        override fun onNothingSelected(parent:AdapterView<*>?) {}
+                        override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
+                    }
+                    refresh()
+                    collect={ if(target()=="name") filters.put(signalFilter("food.name",input.text.toString().trim().also { require(it.isNotBlank()) { "请输入食物名称" } })) }
+                }
+                "menu.actionSelected" -> {
+                    val names=listOf("")+root.optJSONObject("modes")?.keys()?.asSequence()?.toList().orEmpty()
+                    val pick=v2Select(form,"菜单动作",names,names.map { it.ifBlank { "任意动作" } },signalValue(signal,"mode")?.toString().orEmpty())
+                    collect={ if(pick().isNotBlank()) filters.put(signalFilter("mode",pick())) }
+                }
+                "physics.bounce","physics.throwEnded" -> {
+                    val field=if(event=="physics.bounce") "side" else "landingSide"
+                    val keys=listOf("","0","1","2","3")
+                    val pick=v2Select(form,"边缘",keys,listOf("任意边缘","下边","左边","右边","上边"),signalValue(signal,field)?.toString().orEmpty())
+                    collect={ if(pick().isNotBlank()) filters.put(signalFilter(field,pick().toInt())) }
+                }
+                "environment.orientationChanged" -> {
+                    val pick=v2Select(form,"变化后方向",listOf("","portrait","landscape"),listOf("任意方向","竖屏","横屏"),signalValue(signal,"orientation")?.toString().orEmpty())
+                    collect={ if(pick().isNotBlank()) filters.put(signalFilter("orientation",pick())) }
+                }
+                "movement.targetReached","movement.targetLost" -> {
+                    val target=v2Select(form,"目标",listOf("any","name","pack"),listOf("任意目标","指定名称","指定素材包"),when { signalValue(signal,"target.name")!=null->"name"; signalValue(signal,"target.packName")!=null->"pack"; else->"any" })
+                    val input=entry(form,"名称",(signalValue(signal,"target.name") ?: signalValue(signal,"target.packName"))?.toString().orEmpty())
+                    val spinner=(form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
+                    fun refresh() { formFieldOf(input).visibility=if(target()=="any") View.GONE else View.VISIBLE }
+                    spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                        override fun onNothingSelected(parent:AdapterView<*>?) {}
+                        override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
+                    }
+                    refresh()
+                    collect={ if(target()!="any") filters.put(signalFilter(if(target()=="name") "target.name" else "target.packName",input.text.toString().trim().also { require(it.isNotBlank()) })) }
+                }
+                "environment.appChanged" -> {
+                    val from=v2ApplicationChoice(form,"原应用",signalValue(signal,"oldPackage")?.toString().orEmpty(),true)
+                    val to=v2ApplicationChoice(form,"新应用",signalValue(signal,"package")?.toString().orEmpty(),true)
+                    collect={ if(from().isNotBlank()) filters.put(signalFilter("oldPackage",from())); if(to().isNotBlank()) filters.put(signalFilter("package",to())) }
+                }
                 "input.clicks" -> {
-                    val input=entry(form,"连续点击次数",(signalValue(signal,"count") ?: 2).toString())
+                    val input=entry(form,"连续点击次数",(signalValue(signal,"count") ?: 1).toString())
                     input.inputType=InputType.TYPE_CLASS_NUMBER
                     collect={ val n=input.text.toString().toIntOrNull() ?: error("请输入次数"); require(n in 1..99); filters.put(signalFilter("count",n)) }
                 }
@@ -5766,7 +5862,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入距离"); require(n.isFinite() && n>=0) { "距离无效" }; signalUnit=unit(); filters.put(signalFilter("edge",edge())).put(signalFilter("threshold",n)) }
                 }
                 "time.minute" -> {
-                    val input=entry(form,"时间（HH:mm）",formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 420))
+                    val input=v2TimeEntry(form,"时间",formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 420))
                     collect={ filters.put(signalFilter("minute",parseMinute(input.text.toString()))) }
                 }
                 "timer.ended" -> {
@@ -5774,22 +5870,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     collect={ val name=input.text.toString().trim(); require(RoleAutomation.validTimerName(name)) { "请输入有效名称（不含 . 或方括号）" }; filters.put(signalFilter("timer",name)) }
                 }
                 "environment.appEntered","environment.appLeft","environment.appCurrent" -> {
-                    var pkg=signalValue(signal,"package")?.toString().orEmpty()
-                    val card=v2Section()
-                    fun draw() {
-                        card.removeAllViews()
-                        card.addView(v2Header("选择应用",appLabel(pkg)) {
-                            val intent=android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-                            val apps=packageManager.queryIntentActivities(intent,0).distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(packageManager).toString() }
-                            optionsDialog("选择应用",apps.map { it.loadLabel(packageManager).toString() } + "手动填写包名") { i ->
-                                if(i<apps.size) { pkg=apps[i].activityInfo.packageName; draw() }
-                                else editor("应用包名",compact=true) { box -> val input=entry(box,"包名",pkg); ({ pkg=input.text.toString().trim(); draw() }) }
-                            }
-                        })
-                    }
-                    draw(); v2AddSection(form,card)
-                    collect={ require(pkg.isNotBlank()) { "请选择应用" }; filters.put(signalFilter("package",pkg)) }
+                    val app=v2ApplicationChoice(form,"应用",signalValue(signal,"package")?.toString().orEmpty(),event!="environment.appCurrent")
+                    form.addView(v2Note("需要开启无障碍服务。仅应用实际切换时触发。"))
+                    collect={ if(app().isNotBlank()) filters.put(signalFilter("package",app())) else require(event!="environment.appCurrent") { "请选择应用" } }
                 }
+                else -> collect={ EngineRegistry.objects(signal.optJSONArray("filters")).forEach { filters.put(it) } }
             }
             val captures=v2EventCaptures(form,signal)
             ({ collect(); if(event=="environment.appCurrent") done(RoleAutomation.compare("self.appPackage","==",filters.getJSONObject(0).getJSONArray("compare").get(2))) else {
@@ -5802,8 +5887,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editTimeRange(node:JSONObject,done:(JSONObject)->Unit) {
         val old=node.optJSONObject("timeRange")
         editor("当前时间范围",compact=true) { form ->
-            val start=entry(form,"开始时间（HH:mm）",formatMinute(old?.optInt("start",1380) ?: 1380))
-            val end=entry(form,"结束时间（HH:mm）",formatMinute(old?.optInt("end",420) ?: 420))
+            val start=v2TimeEntry(form,"开始时间",formatMinute(old?.optInt("start",1380) ?: 1380))
+            val end=v2TimeEntry(form,"结束时间",formatMinute(old?.optInt("end",420) ?: 420))
             form.addView(v2Note("结束时间早于开始时间时，时间范围跨越午夜。"))
             ({ done(JSONObject().put("timeRange",JSONObject().put("start",parseMinute(start.text.toString())).put("end",parseMinute(end.text.toString())))) })
         }
@@ -5893,27 +5978,39 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editSettingAction(original: JSONObject, scope: String, locals: List<String>, context: JSONObject?, done: (JSONObject)->Unit) {
         val a=JSONObject(original.toString())
         val settings=RoleSettingCapabilities.entries.values.toList()
-        editor("修改角色设置",compact=true) { form ->
+        val fixedAlpha=a.optString("setting")=="alpha"
+        editor(if(fixedAlpha) "修改透明度" else "修改角色设置",compact=true) { form ->
             var chosen=a.optString("setting").takeIf { it in RoleSettingCapabilities.entries } ?: settings.first().key
             var op=a.optString("operation","set")
             var value: Any?=a.opt("value")
+            var read:(()->Any)?=null
             val card=v2Section()
+            fun remember() { read?.let { value=runCatching(it).getOrNull() ?: value } }
             fun draw() {
-                card.removeAllViews()
+                card.removeAllViews(); read=null
                 val def=RoleSettingCapabilities.entries.getValue(chosen)
-                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; op="set"; value=null; draw() } })
+                if(!fixedAlpha) card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; op="set"; value=null; draw() } })
                 val ops=if(def.type=="boolean") listOf("set" to "设置为","toggle" to "反转开关","reset" to "恢复默认值") else listOf("set" to "设置为","add" to "增加","subtract" to "减少","multiply" to "乘以倍率","reset" to "恢复默认值")
                 if (ops.none { it.first==op }) op="set"
-                card.addView(v2Header("修改方式",ops.first { it.first==op }.second) { optionsDialog("修改方式",ops.map { it.second }) { i -> op=ops[i].first; draw() } })
-                if (op !in setOf("reset","toggle")) card.addView(v2Header("值",value?.let(::v2DisplayValue) ?: "未设置") {
-                    editor(def.label,compact=true) { box ->
-                        val read=v2ValueSource(box,"值",value,def.type,scope,locals,context,def.type=="number",def.type=="number")
-                        ({ value=read(); draw() })
-                    }
-                })
+                val method=v2FormulaColumn().apply {
+                    addView(v2FormulaLabel("修改方式"))
+                    addView(v2FormulaMenu(ops.first { it.first==op }.second,ops,op) { next -> remember(); op=next; value=null; draw() })
+                }
+                if(op in setOf("reset","toggle")) card.addView(method)
+                else {
+                    var refresh:()->Unit={}
+                    val id="self.config.$chosen"
+                    val factor=if(op=="multiply") 1.0 else v2DisplayFactor(id)
+                    val initial=value ?: if(def.type=="boolean") true else if(fixedAlpha && op=="set") 100.0 else if(op=="multiply") 1.0 else 0.0
+                    val module=v2ValueModule(initial,def.type,scope,locals,context,displayFactor=factor,booleanLabels=listOf("开","关"),changed={refresh()})
+                    read=module.read
+                    val unit=if(op=="multiply") "" else if(factor!=1.0) "%" else EngineRegistry.Catalog.variableUnit(id)
+                    if(unit.isNotBlank()) module.view.addView(v2Note(unit))
+                    refresh=v2FormulaLayout(card,listOf(method to 1f,module.view to 1.4f),module.wrap)
+                }
             }
             draw(); v2AddSection(form,card); v2AddSection(form,v2ActionGuardCard(a,scope))
-            ({ a.put("setting",chosen).put("operation",op); if(op in setOf("reset","toggle")) a.remove("value") else a.put("value",value ?: error("请设置值")); done(a) })
+            ({ a.put("setting",chosen).put("operation",op); if(op in setOf("reset","toggle")) a.remove("value") else a.put("value",read?.invoke() ?: error("请设置值")); done(a) })
         }
     }
 
@@ -5928,26 +6025,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
         fun compare(id: String, type: String): JSONObject = JSONObject().put("compare", JSONArray().put("[$id]").put("==").put(
             when (type) { "boolean" -> true; "number" -> 0; "object" -> JSONObject.NULL; else -> "" }))
         val events = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }
-        if (queryAlias == null) events.filter { it.id !in setOf("role.nearEntered","role.nearLeft","input.doubleTap","config.movementChanged","state.scan") }.forEach {
-            val details = it.id in RoleAutomation.parameterizedEvents || catalog.captureFields(it.id).isNotEmpty()
+        if (queryAlias == null) events.filter { it.id !in setOf("role.nearEntered","role.nearLeft","input.doubleTap","config.movementChanged","state.scan","physics.edgeEntered","physics.edgeLeft") }.forEach {
+            val details = it.id in RoleAutomation.parameterizedEvents || catalog.captureFields(it.id).isNotEmpty() || it.id in setOf("menu.actionSelected","environment.orientationChanged")
             add(catalog.eventGroup(it), it.name, if(details) JSONObject().put("signal", JSONObject().put("event",it.id)) else JSONObject().put("event",it.id))
         }
         val defs = catalog.variableDefinitions.values.filter { (scope == "all" || scope in it.scopes) && it.id !in catalog.hiddenVariables }
-        defs.filter { !it.id.startsWith("self.config.") }.forEach {
+        defs.filter { (!it.id.startsWith("self.config.") || it.id=="self.config.alpha") && !it.id.startsWith("self.edge") }.forEach {
             val group = catalog.variableGroup(it,scope)
             if(it.type=="object" && it.id!="self") {
-                val items = listOf("对象本身" to compare(it.id,it.type)) + catalog.publicProperties("any").map { p -> v2FoodPropertyLabel(p.id) to compare(it.id+"."+p.id,p.type) }
+                val items = listOf("对象是否存在" to compare(it.id,it.type)) + catalog.publicProperties(if(it.id=="self.target") "target" else "any").map { p -> v2FoodPropertyLabel(p.id) to compare(it.id+"."+p.id,p.type) }
                 add(group,catalog.variableName(it),v2PickerBranch(items))
             } else add(group,catalog.variableName(it),compare(it.id,it.type))
         }
-        defs.filter { it.id.startsWith("self.config.") }.groupBy { d -> RoleSettingCapabilities.entries[d.id.removePrefix("self.config.")]?.let(RoleSettingCapabilities::group) ?: "其他设置" }.forEach { (group, items) ->
+        defs.filter { it.id.startsWith("self.config.") && it.id!="self.config.alpha" }.groupBy { d -> RoleSettingCapabilities.entries[d.id.removePrefix("self.config.")]?.let(RoleSettingCapabilities::group) ?: "其他设置" }.forEach { (group, items) ->
             add(catalog.ownSettingGroup(scope),group,v2PickerBranch(items.map { catalog.variableName(it) to compare(it.id,it.type) }))
         }
         v2Entries(field="variables").forEach { (id,v) ->
             val base = "self.vars.$id"
             val name = "["+v.optString("name",id)+"]"
             val type = v.optString("type")
-            if(type=="object") add("自定义变量",name,v2PickerBranch(listOf("对象本身" to compare(base,type)) +
+            if(type=="object") add("自定义变量",name,v2PickerBranch(listOf("对象是否存在" to compare(base,type)) +
                 catalog.publicProperties(v.optString("objectKind","any")).map { p -> v2FoodPropertyLabel(p.id) to compare("$base.${p.id}",p.type) }))
             else add("自定义变量",name,compare(base,type))
         }
@@ -5958,6 +6055,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         } else {
             if(scope=="role" || scope=="all") {
                 add("时间与计时","当前时间范围",JSONObject().put("timeRange",JSONObject()))
+                add("移动与位置","边缘距离",JSONObject().put("edgeDistance",JSONObject()))
                 add("时间与计时","倒计时状态",JSONObject().put("timerState",JSONObject()))
                 add("系统环境","当前处于指定应用",JSONObject().put("signal",JSONObject().put("event","environment.appCurrent")))
                 add("角色交互","角色距离",JSONObject().put("proximity",JSONObject().put("mode","inside").put("unit","px").put("distance",100)))
@@ -6056,9 +6154,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refreshTarget() }
             }
             refreshTarget()
-            val distance=entry(form,"距离",p.optString("distance","100"))
-            distance.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            val unit=v2Select(form,"单位",listOf("px","rw"),listOf("px","rw"),p.optString("unit","rw"))
+            val (distance,unit)=v2DistanceRow(form,"距离",p.optString("distance","100"),p.optString("unit","rw"))
             form.addView(v2Note("进入或离开范围时触发一次；处于范围内是可与其他条件组合的持续判断。"))
             val save=v2CaptureSelect(form,"保存对象至","object","role",p.optString("saveAs"))
             ({ val d=distance.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it>=0 } ?: error("请输入有效距离")
@@ -6134,6 +6230,47 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return { JSONObject().apply { if(enabled.isChecked) readers.forEach { (field,read) -> read().takeIf { it.isNotBlank() }?.let { put(field,it) } } } }
     }
 
+    private fun editEdgeDistance(node:JSONObject,done:(JSONObject)->Unit) {
+        val signal=node.optJSONObject("signal")
+        val compare=node.optJSONArray("compare")
+        val raw=compare?.optString(0)?.removeSurrounding("[","]").orEmpty()
+        val oldEdge=signal?.let { signalValue(it,"edge")?.toString() } ?: when {
+            raw.contains("Left")->"left"; raw.contains("Right")->"right"; raw.contains("Top")->"top"; else->"bottom"
+        }
+        val oldUnit=signal?.optString("unit","rw") ?: if(raw.isBlank() || raw.endsWith("Px")) "px" else "rw"
+        val oldMode=when(signal?.optString("event")) { "physics.edgeEntered"->"enter"; "physics.edgeLeft"->"leave"; else->"inside" }
+        val oldValue=signal?.let { signalValue(it,"threshold") } ?: compare?.opt(2) ?: 100
+        editor("边缘距离",compact=true) { form ->
+            val sides=listOf("left","right","top","bottom")
+            val edge=v2Select(form,"边缘",sides,sides.map(::edgeName),oldEdge)
+            val mode=v2Select(form,"满足方式",listOf("inside","enter","leave"),listOf("处于范围内","进入范围时","离开范围时"),oldMode)
+            val (distance,unit)=v2DistanceRow(form,"距离",oldValue.toString(),oldUnit)
+            ({ val d=distance.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it>=0 } ?: error("请输入有效距离")
+                if(mode()=="inside") {
+                    val name=mapOf("left" to "Left","right" to "Right","top" to "Top","bottom" to "Bottom").getValue(edge())
+                    done(RoleAutomation.compare("self.edge"+name+if(unit()=="px") "Px" else "","<=",d))
+                } else {
+                    done(JSONObject().put("signal",JSONObject().put("event",if(mode()=="enter") "physics.edgeEntered" else "physics.edgeLeft")
+                        .put("unit",unit()).put("filters",JSONArray().put(signalFilter("edge",edge())).put(signalFilter("threshold",d)))))
+                }
+            })
+        }
+    }
+    private fun v2DistanceRow(form:LinearLayout,label:String,initial:String,initialUnit:String):Pair<EditText,()->String> {
+        val row=detailListRow()
+        row.addView(v2Text(label,13f),LinearLayout.LayoutParams(0,-2,1f))
+        val input=v2FormulaInput(initial,true)
+        row.addView(input,LinearLayout.LayoutParams(0,-2,1.5f))
+        val unit=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        row.addView(unit,LinearLayout.LayoutParams(0,-2,0.8f).apply { leftMargin=px(5) })
+        var selected=initialUnit.takeIf { it in setOf("px","rw") } ?: "px"
+        fun draw() {
+            unit.removeAllViews()
+            unit.addView(v2FormulaMenu(selected,listOf("px" to "px","rw" to "rw"),selected) { selected=it; draw() })
+        }
+        draw(); form.addView(row)
+        return input to { selected }
+    }
     private fun v2DisplayFactor(id:String):Double = if(id in setOf("self.xRatio","self.yRatio","self.config.leapProbability","self.config.feedingFishAlpha")) 100.0 else 1.0
     private fun v2ComparisonOptions(id:String):List<Pair<Any,String>> = when {
         id in setOf("self.snapSide","self.climbSide","self.gravitySide") -> listOf(0 to "下边",1 to "左边",2 to "右边",3 to "上边")
@@ -6145,7 +6282,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
         val node = JSONObject(original.toString())
+        if(node.has("edgeDistance")) { editEdgeDistance(node,done); return }
+        if(node.optJSONObject("signal")?.optString("event") in setOf("physics.edgeEntered","physics.edgeLeft")) { editEdgeDistance(node,done); return }
         node.optJSONArray("compare")?.let { a ->
+            val key=a.optString(0).removeSurrounding("[","]")
+            if(key in setOf("self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom","self.edgeLeftPx","self.edgeRightPx","self.edgeTopPx","self.edgeBottomPx") && a.optString(1)=="<=" && a.opt(2) is Number) {
+                editEdgeDistance(node,done); return
+            }
             if(a.optString(0)=="[self.appPackage]" && a.optString(1)=="==" && a.opt(2) is String && !a.optString(2).startsWith("[")) {
                 editOtherSignal(JSONObject().put("event","environment.appCurrent").put("filters",JSONArray().put(signalFilter("package",a.optString(2)))),done); return
             }
@@ -7165,11 +7308,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val old=key?.let { root.optJSONObject("variables")?.optJSONObject(it) } ?: JSONObject()
         editor(if(key==null) "新建变量" else "变量 · ${old.optString("name")}") { form ->
             val name=entry(form,"名称",old.optString("name"))
-            val type=v2Select(form,"记录内容",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","目标"),old.optString("type",initialType))
-            if (fixedType) ((form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner).isEnabled = false
+            val type=v2Select(form,"记录内容",listOf("number","boolean","string","object"),listOf("数值","是 / 否","文本","对象"),old.optString("type",initialType))
+            if (fixedType || (key!=null && v2VariableUses(key).isNotEmpty())) ((form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner).isEnabled = false
             val objectKind = v2Select(form,"对象类型",listOf("any","role","food"),listOf("任意对象","角色","食物"),requiredObjectKind ?: old.optString("objectKind","any"))
             val kindRow = form.getChildAt(form.childCount-1)
-            if(requiredObjectKind!=null) (kindRow as? LinearLayout)?.getChildAt(1)?.isEnabled=false
+            if(requiredObjectKind!=null || (key!=null && v2VariableUses(key).isNotEmpty())) (kindRow as? LinearLayout)?.getChildAt(1)?.isEnabled=false
             form.addView(v2Text("数值：次数、心情等\n是 / 否：状态\n文本：名称或文字\n对象：角色或食物，可读取对象属性", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             val initial=entry(form,"初始值",old.optString("default",if(initialType=="number") "0" else ""))
             val initialRow=formFieldOf(initial)
