@@ -47,37 +47,41 @@ class PetView @JvmOverloads constructor(
         imageManager.forageSelected = false
         forageChosenX = Float.NaN; forageChosenY = Float.NaN
     }
-    internal fun refreshConfiguredLure() {
-        val id = configuredLureTarget ?: return
-        val target = foodQueryObjects.firstOrNull { it["object"] === id }
-        if (target == null || target["held"] != true) {
-            configuredLureSnap?.let { finishFoodLure(it) }
-        } else {
-            faceFoodLure((target["relativeX"] as Number).toFloat(), (target["relativeY"] as Number).toFloat())
-        }
-    }
+    /** One decision per role and food snapshot. Physics/target state does not
+     * depend on whether a pack has an animation or is playing a reaction. */
     private fun updateDefaultFoodInteraction() {
-        if (!configuredVisible || movementTarget != null || !canTriggerInteraction() || imageManager.isPlayingForced()) return
-        if (wallClimb && autoForage && !useStaticPool && !physics.isSnapped) {
-            if (configuredForageTarget == null && configuredLureTarget == null) {
-                val target = foodQueryObjects.filter { it["inActivityRange"] == true }.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
-                if (target != null) {
-                    configuredForageTarget = target["object"]
-                    forageTargetX = (target["x"] as Number).toFloat()
-                    forageTargetY = (target["y"] as Number).toFloat()
-                    forageActive = true
-                    imageManager.forageSelected = true
-                    dispatchFunctionEvent("food.forageStarted")
-                }
-            }
-        } else if (configuredLureTarget == null) {
-            val target = foodQueryObjects.filter { it["held"] == true }.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY } ?: return
-            configuredLureTarget = target["object"]
-            configuredLureSnap = physics.isSnapped
-            imageManager.forageSelected = false
-            faceFoodLure((target["relativeX"] as Number).toFloat(), (target["relativeY"] as Number).toFloat())
-            dispatchFunctionEvent("food.lureStarted")
+        val available=configuredVisible && movementTarget==null && canTriggerInteraction()
+        if(!available) {
+            clearConfiguredForage()
+            endFoodLure(false)
+            return
         }
+        val automatic=wallClimb && autoForage && !useStaticPool && !physics.isSnapped
+        if(automatic) {
+            endFoodLure(false)
+            val candidates=foodQueryObjects.filter { it["inActivityRange"]==true }
+            val target=candidates.firstOrNull { it["object"]===configuredForageTarget }
+                ?: candidates.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+            if(target==null) { clearConfiguredForage(); return }
+            val started=configuredForageTarget==null || !forageActive
+            configuredForageTarget=target["object"]
+            setForage(true,(target["x"] as Number).toFloat(),(target["y"] as Number).toFloat())
+            imageManager.forageSelected=true
+            if(started) dispatchFunctionEvent("food.forageStarted")
+            return
+        }
+        clearConfiguredForage()
+        val held=foodQueryObjects.filter { it["held"]==true }
+        val target=held.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+        if(target==null) {
+            configuredLureSnap?.let { finishFoodLure(it) }
+            return
+        }
+        val started=configuredLureSnap==null || configuredLureSnap!=physics.isSnapped
+        configuredLureTarget=target["object"]
+        configuredLureSnap=physics.isSnapped
+        faceFoodLure((target["relativeX"] as Number).toFloat(),(target["relativeY"] as Number).toFloat())
+        if(started) dispatchFunctionEvent("food.lureStarted")
     }
     private var roleQueryObjects: List<Map<String, Any?>> = emptyList()
     internal var configuredRoleName = ""
@@ -464,6 +468,7 @@ class PetView @JvmOverloads constructor(
                 if (target?.get("object") != null && canTriggerInteraction() && configuredVisible) {
                     val changed=configuredLureTarget !== target["object"] || configuredLureSnap==null
                     stopTargetMovement()
+                    clearConfiguredForage()
                     configuredLureTarget = target["object"]
                     configuredLureSnap = physics.isSnapped
                     imageManager.forageSelected = false
@@ -479,9 +484,10 @@ class PetView @JvmOverloads constructor(
                 val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] && it["inActivityRange"]==true }
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
-                if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb) {
+                if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb && autoForage) {
                     val changed=configuredForageTarget !== target["object"] || !forageActive
                     stopTargetMovement()
+                    endFoodLure(false)
                     configuredForageTarget = target["object"]
                     forageActive = true
                     forageTargetX = x; forageTargetY = y
@@ -524,6 +530,14 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.throwing") { physics.isThrowing }
             registry.variable("self.flying") { flying }
             registry.isPresentationProtected = imageManager::isPlayingForced
+            registry.animationSerial = { imageManager.configuredPlaybackSerial }
+            registry.releaseAnimation = imageManager::releaseConfiguredPresentation
+            registry.releaseThinking = {
+                onThinkingQueueReset?.invoke()
+                val off=ThinkingConfig(policy="off")
+                imageManager.setIndependentThinking(off)
+                onThinkingModeEntered?.invoke(off,imageManager.currentThinkingConfig().second)
+            }
             registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
             registry.appendAnimation = imageManager::appendConfiguredMode
             registry.appendThinking = { a -> onThinkingQueued?.invoke(PackThinking.config(a, "cycle")) }
@@ -570,7 +584,7 @@ class PetView @JvmOverloads constructor(
         }
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial
-            if (movementTarget == null && canStartLeap() && !(autoForage && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
+            if (movementTarget == null && canStartLeap() && !(wallClimb && autoForage && !useStaticPool && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
             else dispatchFunctionEvent("animation.selection")
             imageManager.configuredPlaybackSerial != before
         })
@@ -1367,12 +1381,7 @@ class PetView @JvmOverloads constructor(
         }
         updateAnimByState()
         if (usesFunctionEngine) {
-            refreshConfiguredLure()
             updateDefaultFoodInteraction()
-        }
-        if (usesFunctionEngine && configuredForageTarget != null && (!wallClimb || !autoForage || useStaticPool)) {
-            clearConfiguredForage()
-            dispatchFunctionEvent("animation.selection")
         }
         dispatchFunctionEvent("state.scan")
         // Treat the previous animation chain as finished and ask the existing
@@ -2100,7 +2109,7 @@ class PetView @JvmOverloads constructor(
             endFoodLure(resume = false)
             dispatchFunctionEvent("food.lureLost")
             if (imageManager.configuredPlaybackSerial == before && !imageManager.isPlayingForced()) {
-                dispatchFunctionEvent("state.resume")
+                dispatchFunctionEvent("state.scan")
             }
             return
         }
@@ -2115,7 +2124,7 @@ class PetView @JvmOverloads constructor(
     /** Lure facing is state-local. The resources face right before runtime mirroring. */
     fun faceFoodLure(relX: Float, relY: Float) {
         if (usesFunctionEngine) {
-            if (configuredLureSnap == null || imageManager.isPlayingForced()) return
+            if (configuredLureSnap == null) return
         } else if (foodLurePath == null || !imageManager.executingFoodLure()) return
         val rotation = when {
             physics.isSnapped -> dirToRotation(physics.snapSide)

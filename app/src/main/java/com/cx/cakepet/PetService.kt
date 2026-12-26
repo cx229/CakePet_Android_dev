@@ -797,21 +797,13 @@ class PetService : Service() {
                     }
                     v.configuredFoodAvailable = available
                     val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
-                    // Only physical feasibility here; feature switches belong to configured conditions.
-                    val valid = target != null && rc.autoForage && rc.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool
-                    if (!valid || target == null) {
-                        v.clearConfiguredForage()
-                        v.setForage(false, 0f, 0f)
-                        continue
-                    }
+                    // PetView owns the session lifecycle. This service only checks
+                    // live collision/consumption; never silently clears its target.
+                    val valid = target != null && rc.autoForage && v.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool && v.configuredVisible
+                    if (!valid || target == null) continue
                     val x = target.lp.x + target.lp.width / 2f
                     val y = target.lp.y + target.lp.height / 2f
-                    if (x < area.left || x > area.right || y < area.top || y > area.bottom) {
-                        v.clearConfiguredForage()
-                        v.setForage(false, 0f, 0f)
-                        continue
-                    }
-                    v.setForage(true, x, y)
+                    if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
                     if (findPetAt(x, y) == inst && target.iv !in heldFish) {
                         if (!v.usesFunctionEngine) removeFish(target)
                         val lp = inst.displayLp

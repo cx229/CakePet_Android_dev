@@ -682,6 +682,9 @@ internal class EngineRegistry {
     }
     // The animation owner decides whether its current reaction chain is protected.
     internal var isPresentationProtected: (() -> Boolean)? = null
+    internal var animationSerial: (() -> Long)? = null
+    internal var releaseAnimation: (() -> Unit)? = null
+    internal var releaseThinking: (() -> Unit)? = null
     internal var appendThinking: ((JSONObject) -> Unit)? = null
     internal var appendAnimation: ((List<String>, Boolean, Boolean) -> Unit)? = null
     fun bindAnimation(play: (List<String>, Boolean, Boolean) -> Unit) {

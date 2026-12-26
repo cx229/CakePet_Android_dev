@@ -16,6 +16,12 @@ internal class FunctionEngine(
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
+    // Conditions and actual resource ownership are independent. A losing or
+    // temporarily blocked state must still be available at the next selection.
+    private var presentationScene: Pair<Set<String>, List<String>>? = null
+    private val animationOwners = linkedSetOf<String>()
+    private val thinkingOwners = linkedSetOf<String>()
+    private val continuingEvents = linkedSetOf<String>()
     private val userValues get() = variableStore.values
     private val variableTypes get() = variableStore.types
     private val registeredVariables = mutableSetOf<String>()
@@ -55,6 +61,8 @@ internal class FunctionEngine(
         val previousDefinitions = definitions.toMap()
         val previousActive = activeConditions.toMap()
         definitions.clear(); rules.clear(); activeConditions.clear()
+        presentationScene=null
+        continuingEvents.clear()
         variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()
@@ -173,30 +181,51 @@ internal class FunctionEngine(
                 val explicitEvents = mutableSetOf<String>()
                 // Snapshot once: later functions in this dispatch still obey the authored serial merge.
                 val protectedPresentation = registry.isPresentationProtected?.invoke() == true
-                val eligible = definitions.values.filter {
-                    if (requestedFunction != null && it.id != requestedFunction) return@filter false
-                    val local = ctx.fork()
-                    if (policy == "selection" && it.continuation?.let { guard -> ConditionEvaluator.matches(guard, local) } == true) {
-                        contexts[it.id] = local
-                        continuing.add(it.id)
-                        return@filter true
+                val stateMatches = linkedSetOf<String>()
+                val rising = linkedSetOf<String>()
+                val candidates = linkedSetOf<String>()
+                for (definition in definitions.values) {
+                    val fid=definition.id
+                    if (requestedFunction!=null && fid!=requestedFunction) continue
+                    val local=ctx.fork()
+                    val stateLocal=stateContext.fork()
+                    val condition=ConditionEvaluator.matches(definition.conditions,local)
+                    val state=ConditionEvaluator.matches(definition.conditions,stateLocal)
+                    val explicit=condition && local.matchedEvent
+                    if(explicit) explicitEvents.add(fid)
+                    if(state) {
+                        stateMatches.add(fid)
+                        if(activeConditions[fid]!=true) rising.add(fid)
                     }
-                    val stateLocal = stateContext.fork()
-                    val condition = ConditionEvaluator.matches(it.conditions, local)
-                    val state = ConditionEvaluator.matches(it.conditions, stateLocal)
-                    if (condition && local.matchedEvent) explicitEvents.add(it.id)
-                    contexts[it.id] = if (condition && local.matchedEvent) local else if (state) stateLocal else local
-                    val prior = activeConditions[it.id] == true
-                    if (stateScan || refresh) activeConditions[it.id] = state
-                    val presentation = it.actions.all { action ->
-                        registry.isPresentation(action.optString("type"))
-                    }
-                    val trigger = if (stateScan) (condition && local.matchedEvent) || (state && !prior)
-                        else condition && (local.matchedEvent || (refresh && state && (presentation || !prior)))
-                    trigger && random.nextDouble() < (contexts.getValue(it.id).number(it.probability) ?: 0.0).coerceIn(0.0, 1.0)
-                }.map { it.id }
+                    if(stateScan || refresh) activeConditions[fid]=state
+                    val guard=definition.continuation
+                    val continuation=guard!=null && fid in continuingEvents && ConditionEvaluator.matches(guard,stateContext.fork())
+                    if(!continuation && guard!=null && !explicit) continuingEvents.remove(fid)
+                    if(continuation && !explicit && !state) continuing.add(fid)
+                    contexts[fid]=if(explicit) local else if(state) stateLocal else if(continuation) stateContext.fork() else local
+                    if((state || continuation) && definition.actions.any { registry.isPresentation(it.optString("type")) }) candidates.add(fid)
+                }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
+                val scene=candidates.toSet() to matched.map { it.toString() }
+                val stateUpdate=stateScan || refresh
+                val sceneChanged=stateUpdate && presentationScene!=scene
+                if(stateUpdate) presentationScene=scene
+                val selectPresentation=refresh || sceneChanged
+                val eligible=definitions.values.filter { definition ->
+                    val fid=definition.id
+                    val context=contexts[fid] ?: return@filter false
+                    val trigger=fid in explicitEvents ||
+                        (stateUpdate && fid in rising) ||
+                        (selectPresentation && fid in candidates)
+                    trigger && random.nextDouble() < (context.number(definition.probability) ?: 0.0).coerceIn(0.0,1.0)
+                }.map { it.id }
                 val selected = RuleEngine.select(eligible, matched, random)
+                val explicitAnimation=selected.any { fid -> fid in explicitEvents &&
+                    definitions.getValue(fid).actions.any { it.optString("type")=="animation.set" } }
+                // Expired state presentation is released even when no replacement exists.
+                // Instantaneous event chains have no state owner and finish normally.
+                val expiredAnimation=stateUpdate && animationOwners.any { it !in candidates }
+                val expiredThinking=stateUpdate && thinkingOwners.any { it !in candidates }
                 val sharedWrites = linkedMapOf<String, Any?>()
                 val resourceOwners = linkedMapOf<String, String>()
                 var animationStarted = false
@@ -223,31 +252,47 @@ internal class FunctionEngine(
                     }
                     commitCaptures(context)
                     val actions = definitions.getValue(function).actions
-                    // Passive state refresh is not a new interruption request. Keep its
-                    // animation and matching thinking from replacing an unfinished reaction,
-                    // but allow explicitly interrupting animation actions and non-presentation work.
-                    val passive = stateScan || (refresh && function !in explicitEvents)
-                    val preservePresentation = protectedPresentation && passive &&
-                        actions.any { it.optString("type") == "animation.set" } &&
-                        actions.none { it.optString("type") == "animation.set" && it.optBoolean("interrupt") }
+                    val explicit=function in explicitEvents
+                    val stateOwned=!explicit && function in candidates
+                    val preservePresentation = !explicit && (explicitAnimation ||
+                        (protectedPresentation && actions.none { it.optString("type")=="animation.set" && it.optBoolean("interrupt") }))
+                    if(explicit && definitions.getValue(function).continuation!=null) continuingEvents.add(function)
                     for (action in actions) {
-                        if (preservePresentation && registry.isPresentation(action.optString("type"))) continue
-                        if (function in continuing && !registry.isPresentation(action.optString("type"))) continue
+                        val presentation=registry.isPresentation(action.optString("type"))
+                        if(presentation && (preservePresentation || (!explicit && !selectPresentation && function !in rising))) continue
+                        // Re-selecting a state animation must not repeat variable increments,
+                        // timers, vibrations or other entry effects.
+                        if(!presentation && !explicit && (function !in rising || function in continuing)) continue
                         val resource = EngineRegistry.Catalog.resource(action)
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
                         val guard = action.optJSONObject("conditions")
                         val guarded = context.fork()
                         if (guard == null || ConditionEvaluator.matches(guard, guarded)) {
                             if (guard != null) { context.commit(guarded); commitCaptures(context) }
-                            if (resource == "animation" && animationStarted && registry.appendAnimation != null) {
-                                registry.appendAnimation?.invoke(EngineRegistry.animationModes(action, context), action.optBoolean("interrupt"), action.optBoolean("avoidCurrent"))
+                            val type=action.getString("type")
+                            // "interrupt" permits taking over a reaction; it does not
+                            // turn a continuously satisfied state into a protected one-shot.
+                            val playback=if(stateOwned && type=="animation.set" && action.optBoolean("interrupt"))
+                                JSONObject(action.toString()).put("interrupt",false) else action
+                            val serial=registry.animationSerial?.invoke()
+                            val queued=resource=="animation" && animationStarted && registry.appendAnimation!=null
+                            if (queued) {
+                                registry.appendAnimation?.invoke(EngineRegistry.animationModes(playback, context), playback.optBoolean("interrupt"), playback.optBoolean("avoidCurrent"))
                             } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
                                 registry.appendThinking?.invoke(action)
                             } else {
-                                registry.actions.getValue(action.getString("type")).execute(action, context)
+                                registry.actions.getValue(type).execute(playback, context)
                             }
-                            if (resource == "animation") animationStarted = true
-                            if (resource == "thinking") thinkingStarted = true
+                            if(resource=="animation" && (queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
+                                if(!animationStarted) animationOwners.clear()
+                                if(stateOwned) animationOwners.add(function)
+                                animationStarted=true
+                            }
+                            if(resource=="thinking") {
+                                if(!thinkingStarted) thinkingOwners.clear()
+                                if(stateOwned) thinkingOwners.add(function)
+                                thinkingStarted=true
+                            }
                             if (resource != null && resource in exclusiveResources) resourceOwners[resource] = function
                             if(action.optString("type") in setOf("variable.set","variable.clear")) {
                                 capturedObjects.remove("self.vars."+action.optString("variable").removePrefix("self.vars."))
@@ -260,6 +305,14 @@ internal class FunctionEngine(
                             }
                         }
                     }
+                }
+                if(expiredAnimation && !animationStarted) {
+                    animationOwners.clear()
+                    registry.releaseAnimation?.invoke()
+                }
+                if(expiredThinking && !thinkingStarted) {
+                    thinkingOwners.clear()
+                    registry.releaseThinking?.invoke()
                 }
             }
         } finally {

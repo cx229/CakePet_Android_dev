@@ -60,14 +60,14 @@ internal object FunctionAvailability {
             "snap/pool" -> animation && (eq("self.snapIdle",true) || snapped(true) && event("animation.selection","state.resume"))
             "snap/pat_head/pat_head" -> event("input.doubleTap") && snapped(true)
             "pat_head/pat_head" -> event("input.doubleTap") && !snapped(true)
-            "snap/feed/lure" -> snapped(true) && (action("food.lure.start") || event("food.lureStarted"))
-            "feed/lure" -> !snapped(true) && action("food.lure.start")
+            "snap/feed/lure" -> snapped(true) && (action("food.lure.start") || event("food.lureStarted") || eq("self.foodLureActive",true))
+            "feed/lure" -> !snapped(true) && (action("food.lure.start") || event("food.lureStarted") || eq("self.foodLureActive",true))
             "snap/feed/lure_fail" -> snapped(true) && event("food.lureLost")
             "feed/lure_fail" -> !snapped(true) && event("food.lureLost")
             "snap/feed/eat" -> snapped(true) && event("food.consumed")
             "feed/eat" -> !snapped(true) && event("food.consumed")
             "feed/food" -> f.scope=="food" && event("object.created") && animation
-            "climb/leap/leap" -> (action("physics.leap") || event("physics.leapStarted"))
+            "climb/leap/leap" -> (action("physics.leap") || event("physics.leapStarted") || eq("self.flying",true))
             "climb/leap/landing" -> event("physics.leapLanded")
             "climb/forage/move" -> action("movement.forage") || event("food.forageStarted") || eq("self.forageTravelActive",true)
             "menu/preview" -> f.scope=="preview" && eq("self.previewSource","preview")
@@ -77,7 +77,7 @@ internal object FunctionAvailability {
                 "standby" -> eq("self.idle",true) || event("role.initialized","role.reset","state.resume")
                 "touch" -> event("input.dragStart","input.dragEnd","physics.throwEnded","physics.rollEntered") || ref("self.dragging","self.throwing","self.config.throwEnabled") || action("physics.throw","physics.roll","movement.drag")
                 "snap" -> event("physics.snapEntered") || ref("self.snapped","self.snapIdle") || action("physics.attach","physics.detach")
-                "feed" -> event("food.consumed","food.lureLost") || action("food.lure.start","food.consume","size.add") || f.scope=="food"
+                "feed" -> event("food.consumed","food.lureLost","food.lureStarted") || ref("self.foodLureActive") || action("food.lure.start","food.consume","size.add") || f.scope=="food"
                 "climb" -> action("physics.climb","physics.climbExit","physics.leap","movement.forage") || ref("self.config.wallClimb","self.config.leapEnabled","self.config.autoForage","self.config.forageEnabled")
                 "menu" -> f.scope=="preview" || event("menu.actionSelected")
                 "pat_head" -> event("input.doubleTap","input.tap")

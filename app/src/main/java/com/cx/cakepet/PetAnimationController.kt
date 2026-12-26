@@ -251,6 +251,14 @@ class PetAnimationController(private val assets: ImageModeManager) {
     }
 
     /** A real physical takeover cancels the reaction and any queued presentation. */
+    /** Stop a state-owned loop without inventing a fallback animation. */
+    internal fun releaseConfiguredPresentation() {
+        configuredQueue.clear()
+        forced=false; forcedReturn=null; forcedStart=null
+        frozenDisplay=true
+        frameMotionPending=false
+    }
+
     internal fun interruptConfiguredPlayback() {
         configuredQueue.clear()
         cancelForced()

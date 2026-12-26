@@ -850,7 +850,8 @@
           "type": "animation.set",
           "modes": [
             "轻晃提起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -913,7 +914,8 @@
           "type": "animation.set",
           "modes": [
             "中速向左提起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -976,7 +978,8 @@
           "type": "animation.set",
           "modes": [
             "快速向左提起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1039,7 +1042,8 @@
           "type": "animation.set",
           "modes": [
             "中速向右提起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1102,7 +1106,8 @@
           "type": "animation.set",
           "modes": [
             "快速向右提起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1165,7 +1170,8 @@
           "type": "animation.set",
           "modes": [
             "滚动"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1862,7 +1868,11 @@
       "conditions": {
         "all": [
           {
-            "event": "food.lureStarted"
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
           },
           {
             "compare": [
@@ -1878,7 +1888,8 @@
           "type": "animation.set",
           "modes": [
             "吸引-探头"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -1958,25 +1969,7 @@
             }
           }
         }
-      ],
-      "continuation": {
-        "all": [
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          }
-        ]
-      }
+      ]
     },
     "f014": {
       "name": "吸附吸引落空",
@@ -2167,7 +2160,11 @@
       "conditions": {
         "all": [
           {
-            "event": "food.lureStarted"
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              true
+            ]
           },
           {
             "compare": [
@@ -2183,7 +2180,8 @@
           "type": "animation.set",
           "modes": [
             "吸引"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2263,25 +2261,7 @@
             }
           }
         }
-      ],
-      "continuation": {
-        "all": [
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          }
-        ]
-      }
+      ]
     },
     "f021": {
       "name": "普通吸引落空",
@@ -2470,14 +2450,23 @@
         "攀岩及移动"
       ],
       "conditions": {
-        "event": "physics.leapStarted"
+        "all": [
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              true
+            ]
+          }
+        ]
       },
       "actions": [
         {
           "type": "animation.set",
           "modes": [
             "跳起"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2561,18 +2550,7 @@
             }
           }
         }
-      ],
-      "continuation": {
-        "all": [
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              true
-            ]
-          }
-        ]
-      }
+      ]
     },
     "f017": {
       "name": "飞跃落地",
@@ -2652,14 +2630,30 @@
         "攀岩及移动"
       ],
       "conditions": {
-        "event": "food.forageStarted"
+        "all": [
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        ]
       },
       "actions": [
         {
           "type": "animation.set",
           "modes": [
             "走路"
-          ]
+          ],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -2691,25 +2685,7 @@
             }
           }
         }
-      ],
-      "continuation": {
-        "all": [
-          {
-            "compare": [
-              "[self.forageTravelActive]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          }
-        ]
-      }
+      ]
     },
     "f022": {
       "name": "食物展示",

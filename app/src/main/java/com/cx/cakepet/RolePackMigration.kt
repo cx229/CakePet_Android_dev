@@ -516,7 +516,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -536,7 +537,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -556,7 +558,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -576,7 +579,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -596,7 +600,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -616,7 +621,8 @@ internal object RolePackMigration {
       "actions": [
         {
           "type": "animation.set",
-          "modes": []
+          "modes": [],
+          "interrupt": true
         },
         {
           "type": "thinking.set",
@@ -772,31 +778,6 @@ internal object RolePackMigration {
       "conditions": {
         "all": [
           {
-            "event": "food.lureStarted"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": []
-        },
-        {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {}
-        }
-      ],
-      "continuation": {
-        "all": [
-          {
             "compare": [
               "[self.foodLureActive]",
               "==",
@@ -811,7 +792,19 @@ internal object RolePackMigration {
             ]
           }
         ]
-      }
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off",
+          "pool": {}
+        }
+      ]
     },
     "f014": {
       "name": "吸附吸引落空",
@@ -888,31 +881,6 @@ internal object RolePackMigration {
       "conditions": {
         "all": [
           {
-            "event": "food.lureStarted"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": []
-        },
-        {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {}
-        }
-      ],
-      "continuation": {
-        "all": [
-          {
             "compare": [
               "[self.foodLureActive]",
               "==",
@@ -927,7 +895,19 @@ internal object RolePackMigration {
             ]
           }
         ]
-      }
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off",
+          "pool": {}
+        }
+      ]
     },
     "f021": {
       "name": "普通吸引落空",
@@ -1002,20 +982,6 @@ internal object RolePackMigration {
         "攀岩及移动"
       ],
       "conditions": {
-        "event": "physics.leapStarted"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": []
-        },
-        {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {}
-        }
-      ],
-      "continuation": {
         "all": [
           {
             "compare": [
@@ -1025,7 +991,19 @@ internal object RolePackMigration {
             ]
           }
         ]
-      }
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off",
+          "pool": {}
+        }
+      ]
     },
     "f017": {
       "name": "飞跃落地",
@@ -1054,20 +1032,6 @@ internal object RolePackMigration {
         "攀岩及移动"
       ],
       "conditions": {
-        "event": "food.forageStarted"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": []
-        },
-        {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {}
-        }
-      ],
-      "continuation": {
         "all": [
           {
             "compare": [
@@ -1084,7 +1048,19 @@ internal object RolePackMigration {
             ]
           }
         ]
-      }
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off",
+          "pool": {}
+        }
+      ]
     },
     "f022": {
       "name": "食物展示",

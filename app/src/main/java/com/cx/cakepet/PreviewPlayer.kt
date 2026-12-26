@@ -39,6 +39,9 @@ class PreviewPlayer(
         registry.event("input.tap")
         registry.variable("self.previewSource") { previewScene }
         registry.variable("self.previewPatEnabled") { PersonalizationPrefs.previewPat(imageView.context) }
+        registry.isPresentationProtected = mgr::isPlayingForced
+        registry.animationSerial = { mgr.configuredPlaybackSerial }
+        registry.releaseAnimation = mgr::releaseConfiguredPresentation
         registry.bindAnimation { modes, interrupt, avoid -> mgr.playConfiguredMode(modes, interrupt, avoid) }
         FunctionEngine(root, registry, "preview")
     }
