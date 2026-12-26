@@ -5984,7 +5984,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews()
                 val def = RoleSettingCapabilities.entries.getValue(chosen)
-                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting {
+                card.addView(v2HelpRow("设置项",def.label,RoleSettingCapabilities.help(chosen).orEmpty()) { chooseAuthoredSetting {
                     val oldType=RoleSettingCapabilities.entries.getValue(chosen).type
                     val saved=captures()
                     chosen=it; mode="any"
