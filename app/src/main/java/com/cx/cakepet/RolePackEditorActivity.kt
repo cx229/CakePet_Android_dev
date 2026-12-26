@@ -4675,15 +4675,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
         draft?.pending?.forEach { (id, rule) -> if (rule == null) entries.remove(id) else entries[id] = rule }
         return entries.entries.sortedBy { it.key }.map { it.key to it.value }
     }
-    private fun v2Expanded(node:JSONObject):JSONObject = CompoundConditions.expandedCondition(root,node)
-    private fun v2SceneMatches(a:JSONObject,b:JSONObject):Boolean = RuleEngine.sceneMatches(v2Expanded(a),v2Expanded(b))
-    private fun v2SameScene(a:JSONObject,b:JSONObject):Boolean = RuleEngine.sameScene(v2Expanded(a),v2Expanded(b))
-    private fun v2RuleBranches(node:JSONObject):List<List<JSONObject>>? = RuleEngine.branches(v2Expanded(node))
+    private fun v2ExpandedCondition(node:JSONObject):JSONObject = CompoundConditions.expandedCondition(root,node)
+    private fun v2SceneMatches(a:JSONObject,b:JSONObject):Boolean = RuleEngine.sceneMatches(v2ExpandedCondition(a),v2ExpandedCondition(b))
+    private fun v2SameScene(a:JSONObject,b:JSONObject):Boolean = RuleEngine.sameScene(v2ExpandedCondition(a),v2ExpandedCondition(b))
+    private fun v2RuleBranches(node:JSONObject):List<List<JSONObject>>? = RuleEngine.branches(v2ExpandedCondition(node))
     private fun v2ExpandedFunction(fn:JSONObject):JSONObject = CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role"))
     private fun v2CompactRuleFacts(original:JSONObject, missing:List<JSONObject>):List<JSONObject> {
         val compounds=mutableListOf<JSONObject>()
         fun visit(node:JSONObject) {
             if(node.has("compound")) compounds.add(node)
+            else if(node.has("not") && CompoundConditions.containsReference(node)) compounds.add(node)
             else for(kind in listOf("all","any")) EngineRegistry.objects(node.optJSONArray(kind)).forEach(::visit)
         }
         visit(original)
@@ -4704,7 +4705,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         v2RuleFunctions(draft).mapNotNull { (id,fn) ->
             if (fn.optString("scope","role") != scope) return@mapNotNull null
             val condition = fn.optJSONObject("conditions") ?: return@mapNotNull null
-            val additions = RuleEngine.additions(v2Expanded(condition), v2Expanded(scene), forDispatch = true)
+            val additions = RuleEngine.additions(v2ExpandedCondition(condition), v2ExpandedCondition(scene), forDispatch = true)
             if (additions.isEmpty()) return@mapNotNull null
             val matched = additions.any { it.isEmpty() } && v2SceneMatches(condition, scene)
             V2RelatedFunction(id,fn,matched,additions.map { v2CompactRuleFacts(condition,it) })
@@ -4775,11 +4776,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 if(uses.isNotEmpty()) add(Triple("functions",id,uses.distinct().joinToString(" · ")))
             }
-            v2Entries(field="rules").forEach { (id,r) -> if(r.optJSONObject("conditions")?.let { read(v2Expanded(it)) }==true) add(Triple("rules",id,"规则条件读取")) }
+            v2Entries(field="rules").forEach { (id,r) -> if(r.optJSONObject("conditions")?.let { read(v2ExpandedCondition(it)) }==true) add(Triple("rules",id,"规则条件读取")) }
             v2Entries(field=CompoundConditions.FIELD).forEach { (id,d) ->
                 val body=d.optJSONObject("conditions") ?: return@forEach
-                val expanded=v2Expanded(body)
-                if(read(expanded) || write(expanded)) add(Triple(CompoundConditions.FIELD,id,"复合条件"))
+                val expanded=v2ExpandedCondition(body)
+                if(read(body) || write(body) || read(expanded) || write(expanded)) add(Triple(CompoundConditions.FIELD,id,"复合条件"))
             }
         }
     }
@@ -5142,19 +5143,28 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         EngineRegistry.items(group.optJSONArray("functions")).mapNotNull { if(it is JSONObject) it.optString("id") else it as? String }
                     }
                 val missing=refs.distinct().filter { functions?.has(it)!=true }
-                if(missing.isNotEmpty()) {
+                val conditionIssue=rule.optJSONObject("conditions")?.let { condition ->
+                    runCatching { CompoundConditions.expand(root,condition,v2RuleScope(rule)) }.exceptionOrNull()?.message
+                }
+                if(missing.isNotEmpty() || conditionIssue!=null) {
                     count++
                     val card=v2Section()
                     card.addView(v2Header("规则 · "+v2ConditionLabel(rule.optJSONObject("conditions") ?: JSONObject()),"查看") { v2RuleEditor(id,null) })
-                    card.addView(v2Text("引用了不存在的功能："+missing.joinToString("、"),12f))
+                    if(missing.isNotEmpty()) card.addView(v2Text("引用了不存在的功能："+missing.joinToString("、"),12f))
+                    if(conditionIssue!=null) card.addView(v2Text(conditionIssue,12f))
                     v2AddSection(form,card)
                 }
             }
             v2Entries(field=CompoundConditions.FIELD).forEach { (id,d) ->
-                val issue=runCatching { CompoundConditions.expand(root,CompoundConditions.reference(id),d.optString("scope","role")) }.exceptionOrNull()
-                if(issue!=null) {
+                val issues=runCatching {
+                    val scope=d.optString("scope","role")
+                    val expanded=CompoundConditions.expand(root,CompoundConditions.reference(id),scope)
+                    val probe=JSONObject().put("scope",scope).put("conditions",expanded).put("actions",JSONArray())
+                    EngineRegistry.Catalog.inspectFunction(probe,variables).filterNot { it=="未配置行为" }
+                }.getOrElse { listOf(it.message ?: "复合条件无效") }
+                if(issues.isNotEmpty()) {
                     count++
-                    form.addView(v2EditRow(d.optString("name",id),issue.message ?: "复合条件无效",{ v2CompoundEditor(id,d.optString("scope","role")) {} }))
+                    form.addView(v2EditRow(d.optString("name",id),issues.joinToString("；"),{ v2CompoundEditor(id,d.optString("scope","role")) {} }))
                 }
             }
             form.addView(v2Text(if(count==0) "未发现配置结构或引用问题" else "共 $count 项配置需要检查",13f))
@@ -5250,7 +5260,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val name=d.optString("name",id)
                         val use=v2CompoundUses(id)
                         val count=use.sumOf { it.third.substringBefore(" ").toIntOrNull() ?: 0 }
-                        val row=v2EditRow(name,"当前引用 · $count",{
+                        val scopeName=mapOf("role" to "桌面角色","preview" to "首页预览","food" to "食物")[d.optString("scope","role")].orEmpty()
+                        val row=v2EditRow(name,(if(scope=="all") "$scopeName · " else "")+"当前引用 · $count",{
                             if(linkedReadOnly) v2Help(name,v2CompoundHelp(id))
                             else v2CompoundEditor(id,d.optString("scope","role")) { draw(); onChanged() }
                         },if(linkedReadOnly) null else ({
@@ -5332,11 +5343,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val issues=EngineRegistry.Catalog.inspectFunction(probe,j.optJSONObject("variables")).filterNot { it=="未配置行为" }
                     require(issues.isEmpty()) { issues.joinToString("；") }
                     // Refuse changes which introduce invalid references or unsupported conditions into an existing function.
-                    v2Entries(j).forEach { (fid,fn) ->
+                    val affected=CompoundConditions.dependentIds(j,id)
+                    v2Entries(j).filter { (_,fn) -> affected.any { CompoundConditions.references(fn,it)>0 } }.forEach { (fid,fn) ->
                         val before=root.optJSONObject("functions")?.optJSONObject(fid)
                         val previous=before?.let { EngineRegistry.Catalog.inspectFunction(CompoundConditions.expandedEntry(root,it,it.optString("scope","role")),root.optJSONObject("variables")) }.orEmpty()
                         val next=EngineRegistry.Catalog.inspectFunction(CompoundConditions.expandedEntry(j,fn,fn.optString("scope","role")),j.optJSONObject("variables"))
                         require(next.all { it in previous }) { "修改后功能「"+fn.optString("name",fid)+"」配置无效" }
+                    }
+                    v2Entries(j, "rules").filter { (_,rule) -> affected.any { CompoundConditions.references(rule,it)>0 } }.forEach { (_,rule) ->
+                        rule.optJSONObject("conditions")?.let { CompoundConditions.expand(j,it,v2RuleScope(rule)) }
                     }
                 }
                 done(id)
@@ -5728,7 +5743,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
                     .put("groups", v2Array(groups))
-                if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2Expanded))) require(EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
+                // An open editor may hold a reference removed by another management window.
+                for (field in listOf("conditions","continuation")) fn.optJSONObject(field)?.let { CompoundConditions.expand(root,it,scope()) }
+                v2Actions(fn).forEach { a -> a.optJSONObject("conditions")?.let { CompoundConditions.expand(root,it,scope()) } }
+                if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))) require(EngineRegistry.objects(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
                 if (key == null || currentScope != originalScope) {
                     val issues = EngineRegistry.Catalog.inspectFunction(v2ExpandedFunction(fn), root.optJSONObject("variables")).filterNot { it == "未配置行为" }
                     require(issues.isEmpty()) { issues.joinToString("；") }
@@ -6272,10 +6290,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val details = it.id in RoleAutomation.parameterizedEvents || catalog.captureFields(it.id).isNotEmpty() || it.id in setOf("menu.actionSelected","environment.orientationChanged")
             add(catalog.eventGroup(it), it.name, if(details) JSONObject().put("signal", JSONObject().put("event",it.id)) else JSONObject().put("event",it.id))
         }
-        val defs = catalog.variableDefinitions.values.filter { (scope == "all" || scope in it.scopes) && it.id !in catalog.hiddenVariables &&
-            !(it.id in setOf("self.idle","self.snapIdle","self.interactionReady") && CompoundConditions.definition(root,when(it.id) {
-                "self.idle" -> "c_idle"; "self.snapIdle" -> "c_snap_idle"; else -> "c_ready"
-            })!=null) }
+        val defs = catalog.variableDefinitions.values.filter { (scope == "all" || scope in it.scopes) && it.id !in catalog.hiddenVariables }
         defs.filter { (!it.id.startsWith("self.config.") || it.id=="self.config.alpha") && !it.id.startsWith("self.edge") }.forEach {
             val group = catalog.variableGroup(it,scope)
             if(it.type=="object" && it.id!="self") {
@@ -6312,7 +6327,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
         add("逻辑组合","任一满足",JSONObject().put("any",JSONArray()))
         add("逻辑组合","不满足",JSONObject().put("not",JSONObject()))
         fun groups():Map<String,List<Pair<String,JSONObject>>> {
-            val combined=choices.mapValues { it.value.toMutableList() }.toMutableMap()
+            val aliases=mapOf("self.idle" to "c_idle","self.snapIdle" to "c_snap_idle","self.interactionReady" to "c_ready")
+            val combined=choices.mapValues { (_,items) -> items.filterNot { (_,node) ->
+                val key=node.optJSONArray("compare")?.optString(0)?.removeSurrounding("[","]")
+                aliases[key]?.let { CompoundConditions.definition(root,it)!=null }==true
+            }.toMutableList() }.toMutableMap()
             v2Entries(field=CompoundConditions.FIELD).filter { (_,d) -> scope=="all" || d.optString("scope","role")==scope }.forEach { (id,d) ->
                 combined.getOrPut(d.optString("group","自定义条件")) { mutableListOf() }.add(d.optString("name",id) to CompoundConditions.reference(id))
             }
@@ -6330,7 +6349,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
-        val initializing=RoleSettingCapabilities.hasInitialization(context?.let(::v2Expanded))
+        val initializing=RoleSettingCapabilities.hasInitialization(context?.let(::v2ExpandedCondition))
         val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "movement.retreat", "timer.stop", "timer.pause", "timer.resume") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
@@ -6600,9 +6619,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 content.addView(v2ConditionTree(child, edit = {
                                     v2EditCondition(child, scope, queryAlias) { children[i] = it; refresh() }
                                 }, menu = {
-                                    optionsDialog("条件", listOf("替换条件", "删除")) { option ->
-                                        if (option == 0) v2ChooseCondition(scope, queryAlias) { children[i] = it; refresh() }
-                                        else { children.removeAt(i); refresh() }
+                                    val ops=listOf("替换条件","删除")+if(child.has("compound")) listOf("解除封装") else if(child.has("all") || child.has("any") || child.has("not")) listOf("封装为复合条件") else emptyList()
+                                    optionsDialog("条件",ops) { option ->
+                                        when(option) {
+                                            0 -> v2ChooseCondition(scope,queryAlias) { children[i]=it; refresh() }
+                                            1 -> { children.removeAt(i); refresh() }
+                                            2 -> if(child.has("compound")) {
+                                                CompoundConditions.definition(root,child.optString("compound"))?.optJSONObject("conditions")?.let { children[i]=JSONObject(it.toString()); refresh() }
+                                            } else v2CompoundEditor(null,scope,child) { id -> children[i]=CompoundConditions.reference(id); refresh() }
+                                        }
                                     }
                                 }), LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12); topMargin = px(5) })
                             }
@@ -6799,7 +6824,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2QueryOutputs(node: JSONObject?): List<String> {
         if(node==null) return emptyList()
         node.optJSONObject("query")?.let { return listOf(it.optString("output")).filter { id -> id.isNotBlank() } }
-        return ConditionEvaluator.queryOutputs(v2Expanded(node)).toList()
+        return ConditionEvaluator.queryOutputs(v2ExpandedCondition(node)).toList()
     }
     private fun v2Value(raw: String, previous: Any? = null): Any {
         if(previous is JSONObject && previous.optString("expression")==raw.trim()) return previous
@@ -7780,6 +7805,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             lateinit var draw: () -> Unit
             fun save() {
                 if (!dirty) return
+                CompoundConditions.expand(root,scenario,scope)
                 require(v2RuleBranches(scenario)?.any(RuleEngine::consistent) != false) { "当前条件组合无法同时满足" }
                 val id = editKey ?: v2Id("r")
                 val old = v2RuleEntries(draft).firstOrNull { it.first == id }?.second

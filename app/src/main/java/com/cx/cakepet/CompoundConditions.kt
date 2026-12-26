@@ -78,6 +78,22 @@ internal object CompoundConditions {
         }
         return result
     }
+    fun containsReference(value:Any?):Boolean = when(value) {
+        is JSONObject -> value.has("compound") || value.keys().asSequence().any { containsReference(value.opt(it)) }
+        is JSONArray -> (0 until value.length()).any { containsReference(value.opt(it)) }
+        else -> false
+    }
+    fun dependentIds(root:JSONObject,id:String):Set<String> {
+        val result=linkedSetOf(id)
+        val defs=root.optJSONObject(FIELD) ?: return result
+        do {
+            val before=result.size
+            defs.keys().forEach { key ->
+                if(key !in result && result.any { references(defs.opt(key),it)>0 }) result.add(key)
+            }
+        } while(result.size!=before)
+        return result
+    }
     fun references(value: Any?, id: String): Int = when(value) {
         is JSONObject -> if(value.optString("compound")==id) 1 else value.keys().asSequence().sumOf { references(value.opt(it),id) }
         is JSONArray -> (0 until value.length()).sumOf { references(value.opt(it),id) }

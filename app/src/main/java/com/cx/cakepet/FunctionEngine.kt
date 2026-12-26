@@ -81,6 +81,7 @@ internal class FunctionEngine(
                 val arr = f.optJSONArray("actions") ?: continue
                 val actions = EngineRegistry.objects(arr)
                 if (!ConditionEvaluator.valid(condition, registry) ||
+                    f.optJSONObject("continuation")?.has("invalidCompound")==true ||
                     actions.size != arr.length() || actions.isEmpty() ||
                     !actions.all { action -> registry.supportsAction(action) &&
                         (!action.has("conditions") || action.optJSONObject("conditions")?.let { ConditionEvaluator.valid(it, registry, ConditionEvaluator.queryOutputs(condition)) } == true) }) {
