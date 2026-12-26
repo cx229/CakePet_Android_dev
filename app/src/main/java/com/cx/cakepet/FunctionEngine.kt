@@ -227,7 +227,7 @@ internal class FunctionEngine(
                             val type=action.optString("type")
                             if(registry.isPresentation(type)) {
                                 val guard=action.optJSONObject("conditions")
-                                // This read is only for steady-state scene invalidation; a rising function\u0027s actual action guard is evaluated in order below.
+                                // Only detects steady-state scene changes; entry behavior guards run in order below.
                                 val allowed=guard==null || ConditionEvaluator.matches(guard,presentationContext.fork())
                                 presentationGuards.add("$fid:$index:$allowed")
                                 if(allowed) {
@@ -299,8 +299,8 @@ internal class FunctionEngine(
                     val stateOwned=(!explicit && (activeConditions[function]==true || function in continuing)) || initialContinuation
                     // Only actual runtime reads are refreshed; function eligibility and rule
                     // selection remain fixed to the initial dispatch snapshot.
-                    fun refreshActionValues() {
-                        registry.variables.forEach { (key, variable) ->
+                    fun refreshActionValues(includeSystem: Boolean) {
+                        if (includeSystem) registry.variables.forEach { (key, variable) ->
                             if (!key.startsWith("self.vars.")) context.updateValue(key, variable.read())
                         }
                         variableTypes.keys.forEach { name ->
@@ -320,7 +320,7 @@ internal class FunctionEngine(
                         if(!presentation && !explicit && (function !in rising || function in continuing)) continue
                         val resource = EngineRegistry.Catalog.resource(action)
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
-                        refreshActionValues()
+                        refreshActionValues(includeSystem = true)
                         val guard = action.optJSONObject("conditions")
                         val guarded = context.fork()
                         if (guard == null || ConditionEvaluator.matches(guard, guarded)) {
@@ -360,7 +360,7 @@ internal class FunctionEngine(
                             if(action.optString("type") in setOf("variable.set","variable.clear")) {
                                 capturedObjects.remove("self.vars."+action.optString("variable").removePrefix("self.vars."))
                             }
-                            refreshActionValues()
+                            refreshActionValues(includeSystem = false)
                         }
                     }
                 }

@@ -4877,16 +4877,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val ref = raw.removeSurrounding("[", "]")
         val id = if (root.optJSONObject("variables")?.has(ref.substringBefore('.')) == true) "self.vars.$ref" else ref
         val catalog = EngineRegistry.Catalog
-        catalog.variableDefinitions[id]?.let { return "[_${catalog.variableName(it)}]" }
-        catalog.variableDefinitions.values.filter { it.type=="object" && id.startsWith(it.id+".") }.maxByOrNull { it.id.length }?.let {
-            return "[_${catalog.variableName(it)}]的${v2FoodPropertyLabel(id.removePrefix(it.id+"."))}"
-        }
-        if (id.startsWith("event.")) return if (id == "event.role") "本次互动角色" else "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
+        // Custom variables must be resolved before object properties: the catalog
+        // also contains the generic object "self", which otherwise matches self.vars.*.
         if (id.startsWith("self.vars.")) {
             val key = id.removePrefix("self.vars.").substringBefore('.')
             val name = v2VariableName(key)
             val property = id.removePrefix("self.vars.$key").removePrefix(".")
             return if (property.isEmpty()) "[$name]" else "[$name]的${v2FoodPropertyLabel(property)}"
+        }
+        catalog.variableDefinitions[id]?.let { return "[_${catalog.variableName(it)}]" }
+        if (id.startsWith("event.")) return if (id == "event.role") "本次互动角色" else "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
+        catalog.variableDefinitions.values.filter { it.type=="object" && id.startsWith(it.id+".") }.maxByOrNull { it.id.length }?.let {
+            return "[_${catalog.variableName(it)}]的${v2FoodPropertyLabel(id.removePrefix(it.id+"."))}"
         }
         if (id == "food") return "查询到的食物"
         if (id == "role") return "查询到的角色"
