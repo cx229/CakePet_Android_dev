@@ -4,9 +4,11 @@ import org.json.JSONObject
 
 /** Read-only projection for existing material/settings screens, never a runtime chooser. */
 internal object FunctionAvailability {
-    fun isConfigured(root: JSONObject): Boolean = root.optJSONObject("functions")?.let { fs ->
-        fs.keys().asSequence().any { fs.optJSONObject(it)?.optJSONArray("actions") != null }
-    } == true || root.optString("version").substringBefore('.') == "2"
+    fun isConfigured(root:JSONObject):Boolean =
+        root.optString("version")==RolePackageContract.VERSION ||
+            (root.optString("version")!=RolePackMigration.SOURCE_VERSION && root.optJSONObject("functions")?.let { fs ->
+                fs.keys().asSequence().any { fs.optJSONObject(it)?.optJSONArray("actions") != null }
+            }==true)
     /** Settings links are queries over authored capabilities, never built-in function IDs. */
     private data class Facts(val events: Set<String>, val refs: Set<String>, val actions: Set<String>, val scope: String, val condition: JSONObject)
     private fun facts(fn: JSONObject): Facts {

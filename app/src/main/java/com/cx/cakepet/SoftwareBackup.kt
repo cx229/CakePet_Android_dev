@@ -219,7 +219,10 @@ object SoftwareBackup {
                     relative != id || value.optString("source") != "FILES") continue
                 val sourceDir = File(stagedRoles, id)
                 val manifest = File(sourceDir, "modes.jsonc")
-                val parsed = runCatching { parseJsonc(manifest.readText()) }.getOrNull() ?: continue
+                val parsed = runCatching {
+                    RolePackEditing.migrateManifest(sourceDir)
+                    parseJsonc(manifest.readText())
+                }.getOrNull() ?: continue
                 if (!parsed.has("modes") || !parsed.has("functions")) continue
                 // An incomplete new pack may be imported for repair in the editor.
                 // However, never replace a working pack used by existing roles

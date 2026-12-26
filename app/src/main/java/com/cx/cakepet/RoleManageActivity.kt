@@ -347,6 +347,7 @@ class RoleManageActivity : AppCompatActivity() {
                 // the modes.jsonc that was actually extracted in this import.
                 File(dest, RolePackNormalizer.REPORT_FILE).delete()
                 RolePackNormalizer.original(dest).delete()
+                File(dest,RolePackNormalizer.PRE_120_FILE).delete()
                 RolePackEditing.prepareEditable(dest, id, originalName)
                 ok = true
                 break

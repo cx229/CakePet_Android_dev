@@ -62,17 +62,35 @@ object RolePackEditing {
     }
 
     fun newId() = "custom_" + UUID.randomUUID().toString().replace("-", "").take(16)
-    fun migrateGestureManifest(ctx:Context,role:RoleDescriptor) {
+    private fun writeManifest(file:File,root:JSONObject,source:String) {
+        val contents=CompactJsoncWriter.write(root,source).toByteArray(Charsets.UTF_8)
+        val atomic=android.util.AtomicFile(file)
+        val stream=atomic.startWrite()
+        try { stream.write(contents); atomic.finishWrite(stream) }
+        catch(e:Exception) { atomic.failWrite(stream); throw e }
+    }
+    private fun backupMigration(directory:File,source:String) {
+        val original=RolePackNormalizer.original(directory)
+        val target=if(original.exists() && original.readText()!=source)
+            File(directory,RolePackNormalizer.PRE_120_FILE) else original
+        if(!target.exists()) target.writeText(source)
+    }
+    internal fun migrateManifest(directory:File):Boolean {
+        val file=File(directory,"modes.jsonc")
+        if(!file.isFile) return false
+        val old=file.readText()
+        val root=parseJsonc(old)
+        val issues=RolePackMigration.migrate(root) ?: return false
+        backupMigration(directory,old)
+        RolePackNormalizer.writeReport(directory,RolePackMigration.SOURCE_VERSION,issues)
+        writeManifest(file,root,old)
+        return true
+    }
+    fun migrateInstalledManifest(ctx:Context,role:RoleDescriptor) {
         if(role.source!=RoleSource.FILES) return
-        val file=File(dir(ctx,role.rootPath),"modes.jsonc")
         runCatching {
-            val old=file.readText(); val root=parseJsonc(old)
-            if(!RolePackNormalizer.migrateGestureFunctions(root)) return@runCatching
-            val atomic=android.util.AtomicFile(file); val stream=atomic.startWrite()
-            try { stream.write(CompactJsoncWriter.write(root,old).toByteArray(Charsets.UTF_8)); atomic.finishWrite(stream) }
-            catch(e:Exception) { atomic.failWrite(stream); throw e }
-            markChanged(role.id)
-        }.onFailure { android.util.Log.w("RolePackEditing","Unable to migrate gestures for "+role.id,it) }
+            if(migrateManifest(dir(ctx,role.rootPath))) markChanged(role.id)
+        }.onFailure { android.util.Log.w("RolePackEditing","Unable to migrate pack "+role.id,it) }
     }
     fun dir(ctx: Context, id: String): File {
         val live = File(ctx.filesDir, "roles/$id")
@@ -125,8 +143,10 @@ object RolePackEditing {
             result.exceptionOrNull()?.message ?: "无法解析 JSONC" else null
         val json = parsed ?: JSONObject()
         val originVersion = parsed?.optString("version")?.takeIf { it.isNotBlank() }
-        json.put("version", RolePackageContract.VERSION)
-        val issues = RolePackNormalizer.normalize(json).toMutableList()
+        val migration=RolePackMigration.migrate(json)
+        if(originVersion==null) json.put("version",RolePackageContract.VERSION)
+        val issues=migration.orEmpty().toMutableList()
+        issues.addAll(RolePackNormalizer.normalize(json))
         fun replaceWrong(field: String, expected: String, replacement: Any) {
             val old = json.opt(field)
             issues += RolePackNormalizer.Issue(
@@ -135,7 +155,6 @@ object RolePackEditing {
                 else "缺失，已填入默认值", old?.toString())
             json.put(field, replacement)
         }
-        json.put("version", RolePackageContract.VERSION)
         json.put("id", id)
         if (json.optString("name").isBlank()) replaceWrong("name", "非空 String", suggestedName.ifBlank { id })
         if (json.optString("shortName").isBlank()) replaceWrong("shortName", "非空 String", json.optString("name"))
@@ -146,18 +165,19 @@ object RolePackEditing {
         if (source.isNotBlank() && (parseError != null || originVersion != RolePackageContract.VERSION ||
                 issues.any { it.type == "格式不支持" || it.type == "未定义" })) {
             val original = RolePackNormalizer.original(directory)
-            if (persist && !original.exists()) original.writeText(source)
+            if(persist && migration!=null) backupMigration(directory,source)
+            else if(persist && !original.exists()) original.writeText(source)
         }
         normalizeThinkingPack(json)
-        RolePackNormalizer.syncOrders(json, directory)
-        cleanPackReferences(json)
+        RolePackNormalizer.syncOrders(json,directory,scanResources=migration==null)
+        if(migration==null) cleanPackReferences(json)
         if (persist && (parseError != null || issues.isNotEmpty() ||
             !File(directory, RolePackNormalizer.REPORT_FILE).exists())) {
             // Keep the first import report while ordinary saves/reopens change the repaired structure.
             val existing = File(directory, RolePackNormalizer.REPORT_FILE)
-            if (!existing.exists()) RolePackNormalizer.writeReport(directory, originVersion, issues, parseError)
+            if(migration!=null || !existing.exists()) RolePackNormalizer.writeReport(directory,originVersion,issues,parseError)
         }
-        if (persist) file.writeText(CompactJsoncWriter.write(json, if (parsed == null) "" else source))
+        if(persist) writeManifest(file,json,if(parsed==null) "" else source)
         return json
     }
 
@@ -192,6 +212,8 @@ object RolePackEditing {
         cleanPackReferences(json)
         val configFile = File(directory, "modes.jsonc")
         val original = if (configFile.isFile) configFile.readText() else ""
+        if(runCatching { parseJsonc(original).optString("version")==RolePackMigration.SOURCE_VERSION }.getOrDefault(false) &&
+            json.optString("version")==RolePackageContract.VERSION) backupMigration(directory,original)
         val contents = CompactJsoncWriter.write(json, original).toByteArray(Charsets.UTF_8)
         val atomic = android.util.AtomicFile(configFile)
         val stream = atomic.startWrite()
@@ -218,7 +240,8 @@ object RolePackEditing {
                     val config = File(root, "modes.jsonc")
                     val original = config.takeIf { it.isFile }?.readText().orEmpty()
                     val normalized = parseJsonc(original)
-                    normalized.put("version", RolePackageContract.VERSION)
+                    val migration=RolePackMigration.migrate(normalized)
+                    if(normalized.optString("version").isBlank()) normalized.put("version",RolePackageContract.VERSION)
                     RolePackNormalizer.normalize(normalized)
                     normalized.put("id", role.id)
                     if (normalized.optString("name").isBlank()) normalized.put("name", role.displayName)
@@ -227,8 +250,8 @@ object RolePackEditing {
                     if (normalized.opt("decodeTarget") !is Number) normalized.put("decodeTarget", 256)
                     if (normalized.opt("anchorRes") !is Number) normalized.put("anchorRes", 128)
                     normalizeThinkingPack(normalized)
-                    RolePackNormalizer.syncOrders(normalized, root)
-                    cleanPackReferences(normalized)
+                    RolePackNormalizer.syncOrders(normalized,root,scanResources=migration==null)
+                    if(migration==null) cleanPackReferences(normalized)
                     zip.putNextEntry(ZipEntry("modes.jsonc"))
                     zip.write(CompactJsoncWriter.writeExport(normalized, original).toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
@@ -243,7 +266,7 @@ object RolePackEditing {
                     if (root.isDirectory) root.walkTopDown().filter {
                         it.isFile && it != config &&
                         it.name != RolePackNormalizer.ORIGINAL_FILE &&
-                        it.name != RolePackNormalizer.REPORT_FILE
+                        it.name != RolePackNormalizer.REPORT_FILE && it.name != RolePackNormalizer.PRE_120_FILE
                     }.forEach { file ->
                         zip.putNextEntry(ZipEntry(file.relativeTo(root).invariantSeparatorsPath))
                         file.inputStream().use { it.copyTo(zip) }

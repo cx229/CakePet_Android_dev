@@ -48,7 +48,7 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
             RoleSource.FILES -> File(ctx.filesDir, "roles/${skeleton.configPath}").bufferedReader().use { it.readText() }
         }
     } catch (_: Exception) { return skeleton }
-    val root = try { parseJsonc(raw) } catch (_: Exception) { return skeleton }
+    val root = try { parseJsonc(raw).also { RolePackMigration.migrate(it) } } catch (_: Exception) { return skeleton }
     val functionConfig = root.takeIf(FunctionAvailability::isConfigured)
     return skeleton.copy(
         id = if (root.has("id")) root.optString("id", base) else base,

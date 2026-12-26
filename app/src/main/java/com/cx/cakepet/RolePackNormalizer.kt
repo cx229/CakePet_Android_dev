@@ -11,6 +11,7 @@ import java.io.File
 internal object RolePackNormalizer {
     const val REPORT_FILE = ".cakepet-import-report.json"
     const val ORIGINAL_FILE = "modes.original.jsonc"
+    const val PRE_120_FILE = "modes.pre-1.20.jsonc"
 
     // Runtime contract and optional paths represented by the shipped v1.12 template.
     val supportedPaths: List<List<String>> = (
@@ -154,7 +155,7 @@ internal object RolePackNormalizer {
         }
         normalizePlaybackFields(root)
         if (FunctionAvailability.isConfigured(root)) {
-            if(migrateGestureFunctions(root)) issues += Issue("已补全","gestureSchema","原长按菜单已迁移为可编辑功能")
+            // 1.20 menu gestures are authored. Do not recreate deleted functions.
             for (field in listOf("variables", "rules", CompoundConditions.FIELD)) {
                 val old = root.opt(field)
                 if (old !is JSONObject) {

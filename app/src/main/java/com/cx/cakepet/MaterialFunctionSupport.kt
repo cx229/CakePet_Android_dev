@@ -69,7 +69,7 @@ internal object MaterialFunctionSupport {
             } else {
                 java.io.File(ctx.filesDir, "roles/${descriptor.rootPath}/modes.jsonc").readText()
             }
-            parseJsonc(source)
+            parseJsonc(source).also { RolePackMigration.migrate(it) }
         }.getOrNull()
     }
 
