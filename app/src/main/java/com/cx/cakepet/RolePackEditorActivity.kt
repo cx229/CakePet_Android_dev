@@ -5032,8 +5032,20 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun v2ActionSummary(a: JSONObject): String = when(a.optString("type")) {
-        "config.set" -> (RoleSettingCapabilities.entries[a.optString("setting")]?.label ?: a.optString("setting")) + " · " + when(a.optString("operation")) {
-            "reset" -> "恢复默认"; "toggle" -> "反转"; "add" -> "增加 " + v2DisplayValue(a.opt("value")); "subtract" -> "减少 " + v2DisplayValue(a.opt("value")); else -> if (a.opt("value") is Boolean) (if (a.optBoolean("value")) "开" else "关") else v2DisplayValue(a.opt("value"))
+        "config.set" -> {
+            val setting=a.optString("setting")
+            val op=a.optString("operation","set")
+            val raw=a.opt("value")
+            val id="self.config.$setting"
+            val factor=if(op=="multiply") 1.0 else v2DisplayFactor(id)
+            val value=when(raw) {
+                is Boolean -> if(raw) "开" else "关"
+                is Number -> v2FormulaDisplay(raw.toDouble()*factor)+if(op=="multiply") " 倍" else if(factor!=1.0) "%" else EngineRegistry.Catalog.variableUnit(id).let { if(it.isBlank()) "" else " $it" }
+                else -> v2DisplayValue(raw)
+            }
+            (RoleSettingCapabilities.entries[setting]?.label ?: setting)+" · "+when(op) {
+                "reset"->"恢复默认"; "toggle"->"反转"; "add"->"增加 $value"; "subtract"->"减少 $value"; "multiply"->"乘以 $value"; else->"设置为 $value"
+            }
         }
         "variable.set" -> {
             val name = v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars."))
@@ -5773,7 +5785,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     draw()
                 } })
                 if (def.type == "boolean") card.addView(v2Header("触发方式", mapOf("on" to "被开启时","off" to "被关闭时","any" to "发生变化时").getValue(mode)) {
-                    optionsDialog("触发方式",listOf("发生变化时","被开启时","被关闭时")) { i -> mode=listOf("any","on","off")[i]; draw() }
+                    optionsDialog("触发方式",listOf("发生变化时","被开启时","被关闭时")) { i -> captureSignal.put("capture",captures()); mode=listOf("any","on","off")[i]; draw() }
                 })
                 captureCard.removeAllViews()
                 captures=v2EventCaptures(captureCard,captureSignal,def.type)
@@ -6044,10 +6056,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     var refresh:()->Unit={}
                     val id="self.config.$chosen"
                     val factor=if(op=="multiply") 1.0 else v2DisplayFactor(id)
-                    val initial=value ?: if(def.type=="boolean") true else if(fixedAlpha && op=="set") 100.0 else if(op=="multiply") 1.0 else 0.0
+                    val initial=value ?: if(op=="set") def.read(PetConfigData()) else if(op=="multiply") 1.0 else 0.0
                     val module=v2ValueModule(initial,def.type,scope,locals,context,displayFactor=factor,booleanLabels=listOf("开","关"),changed={refresh()})
                     read=module.read
-                    val unit=if(op=="multiply") "" else if(factor!=1.0) "%" else EngineRegistry.Catalog.variableUnit(id)
+                    val unit=if(op=="multiply" || factor!=1.0) "" else EngineRegistry.Catalog.variableUnit(id)
                     if(unit.isNotBlank()) module.view.addView(v2Note(unit))
                     refresh=v2FormulaLayout(card,listOf(method to 1f,module.view to 1.4f),module.wrap)
                 }
@@ -6121,11 +6133,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
         val initializing=RoleSettingCapabilities.hasInitialization(context)
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "timer.stop", "timer.pause", "timer.resume") }
+        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "movement.retreat", "timer.stop", "timer.pause", "timer.resume") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = catalog.actionGroup(c, scope)
-            groups.getOrPut(group) { mutableListOf() }.add(c.name to JSONObject().put("type", c.id))
+            groups.getOrPut(group) { mutableListOf() }.add((if(c.id=="movement.approach") "靠近／远离对象" else c.name) to JSONObject().put("type", c.id))
         }
         if (scope == "role") groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify")) + if(initializing) emptyList() else listOf("修改朝向" to JSONObject().put("type", "facing.modify")))
         if (scope == "role") {
@@ -6476,14 +6488,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             } else v2ValueModule(previous ?: when (type) { "number" -> 0.0; "boolean" -> true; "object" -> JSONObject.NULL; else -> "" },
                                 type, scope, listOfNotNull(queryAlias), null, false, type == "number", allowEmpty = type == "object",
                                 booleanLabels = listOf(catalog.booleanValueLabel(lhs, true), catalog.booleanValueLabel(lhs, false)),
-                                fixedOptions=options,displayFactor=v2DisplayFactor(lhs),changed = { refresh() })
+                                fixedOptions=options,displayFactor=v2DisplayFactor(lhs),dateValue=lhs=="self.date",changed = { refresh() })
                             read = right.read
                             val units = catalog.unitAlternatives(lhs)
                             val currentUnit = if(v2DisplayFactor(lhs)!=1.0) "%" else catalog.variableUnit(lhs)
                             if(units.size>1) right.view.addView(v2FormulaMenu(currentUnit,units.map { it to catalog.variableUnit(it) },lhs) { next ->
                                 previous = runCatching { read() }.getOrNull()
                                 lhs=next; drawComparison()
-                            }) else if(currentUnit.isNotBlank()) right.view.addView(v2Note(currentUnit))
+                            }) else if(currentUnit.isNotBlank() && v2DisplayFactor(lhs)==1.0) right.view.addView(v2Note(currentUnit))
                             refresh = v2FormulaLayout(card, listOf(left to 4f, middle to 1.7f, right.view to 4f), right.wrap)
                         }
                         drawComparison()
@@ -6741,7 +6753,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ValueModule(previous: Any?, type: String, scope: String, locals: List<String>, context: JSONObject?,
                               allowRandom: Boolean = true, allowCalculation: Boolean = true, depth: Int = 0,
                               allowEmpty: Boolean = false, booleanLabels: List<String> = listOf("是", "否"),
-                              objectKind:String?=null, fixedOptions:List<Pair<Any,String>> = emptyList(), displayFactor:Double=1.0,
+                              objectKind:String?=null, fixedOptions:List<Pair<Any,String>> = emptyList(), displayFactor:Double=1.0, dateValue:Boolean=false,
                               changed: () -> Unit = {}): V2ValueModule {
         val view = v2FormulaColumn()
         val modes = mutableListOf<Pair<String, String>>()
@@ -6777,7 +6789,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }, LinearLayout.LayoutParams(-1, -2))
             when (mode) {
-                "fixed" -> if(fixedOptions.isNotEmpty()) {
+                "fixed" -> if(dateValue) {
+                    val cal=java.util.Calendar.getInstance()
+                    val parts=current?.toString()?.split("-")
+                    if(parts!=null && parts.size==3) runCatching { cal.set(parts[0].toInt(),parts[1].toInt()-1,parts[2].toInt()) }
+                    val date="%04d-%02d-%02d".format(java.util.Locale.ROOT,cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH)+1,cal.get(java.util.Calendar.DAY_OF_MONTH))
+                    read={date}
+                    view.addView(v2FormulaChoice(date) {
+                        android.app.DatePickerDialog(this,{ _,y,m,d ->
+                            values["fixed"]="%04d-%02d-%02d".format(java.util.Locale.ROOT,y,m+1,d)
+                            draw(); changed()
+                        },cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH),cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+                    })
+                } else if(fixedOptions.isNotEmpty()) {
                     val chosen=fixedOptions.firstOrNull { (v,_) -> v.toString()==current?.toString() || (v is Number && current is Number && v.toDouble()==current.toDouble()) } ?: fixedOptions.first()
                     read={ chosen.first }
                     view.addView(v2FormulaMenu(chosen.second,fixedOptions.map { it.first.toString() to it.second },chosen.first.toString()) { next ->
@@ -6819,9 +6843,21 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     read = { JSONObject.NULL }
                 }
             }
+            if(displayFactor!=1.0) view.addView(v2Note(if(mode=="fixed") "%" else "比例（0～1）"))
         }
         draw()
-        return V2ValueModule(view, { read() ?: error("请配置${modes.first { it.first == mode }.second}") }, { width ->
+        return V2ValueModule(view, {
+            val result=read() ?: error("请配置${modes.first { it.first == mode }.second}")
+            if(type=="object" && objectKind!=null && result!=JSONObject.NULL) {
+                if(result is JSONObject && result.has("objectTarget")) require(result.optJSONObject("objectTarget")?.optString("source")==objectKind) { "目标对象类型不匹配" }
+                if(result is String && result.startsWith("[self.vars.")) {
+                    val id=result.removeSurrounding("[","]").removePrefix("self.vars.")
+                    val variable=root.optJSONObject("variables")?.optJSONObject(id) ?: error("目标变量不存在")
+                    require(variable.optString("type")=="object" && variable.optString("objectKind","any") in setOf(objectKind,"any")) { "目标对象类型不匹配" }
+                }
+            }
+            result
+        }, { width ->
             mode in setOf("calc", "reference", "random") && values[mode]?.let { !v2FormulaBodyFits(v2FormulaDisplay(it), width) } == true
         })
     }
@@ -7113,12 +7149,61 @@ open class RolePackEditorActivity : AppCompatActivity() {
             else v2ChooseValueSource(scope,locals,context,"object") { done(it) }
         }
     }
+    private fun editPositionAction(original:JSONObject,scope:String,locals:List<String>,context:JSONObject?,done:(JSONObject)->Unit) {
+        val a=JSONObject(original.toString())
+        val presets=listOf(0.0,0.5,1.0).flatMap { y -> listOf(0.0,0.5,1.0).map { x -> x to y } }
+        val labels=listOf("左上","上方","右上","左侧","中央","右侧","左下","下方","右下")
+        val oldX=a.opt("xRatio"); val oldY=a.opt("yRatio")
+        val oldIndex=presets.indexOfFirst { (x,y) -> oldX is Number && oldY is Number && oldX.toDouble()==x && oldY.toDouble()==y }
+        editor("移动到指定位置",compact=true) { form ->
+            val mode=v2Select(form,"位置",listOf("preset","custom"),listOf("选择位置","自定义位置"),if(oldIndex>=0 || !a.has("xRatio")) "preset" else "custom")
+            val grid=v2Section()
+            var index=oldIndex.takeIf { it>=0 } ?: 4
+            fun drawGrid() {
+                grid.removeAllViews()
+                for(r in 0..2) {
+                    val row=detailListRow()
+                    for(col in 0..2) {
+                        val i=r*3+col
+                        val tile=v2FormulaChoice(labels[i]+if(index==i) " ✓" else "",arrow=false) { index=i; drawGrid() }
+                        row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=if(col==0) 0 else px(5) })
+                    }
+                    grid.addView(row)
+                }
+            }
+            drawGrid(); v2AddSection(form,grid)
+            val custom=v2Section()
+            val x=v2ValueModule(oldX ?: 0.5,"number",scope,locals,context,displayFactor=100.0)
+            val y=v2ValueModule(oldY ?: 0.5,"number",scope,locals,context,displayFactor=100.0)
+            custom.addView(v2Text("横向位置",13f)); custom.addView(x.view)
+            custom.addView(v2Text("纵向位置",13f)); custom.addView(y.view)
+            v2AddSection(form,custom)
+            val spinner=(form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
+            fun refresh() { grid.visibility=if(mode()=="preset") View.VISIBLE else View.GONE; custom.visibility=if(mode()=="custom") View.VISIBLE else View.GONE }
+            spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent:AdapterView<*>?) {}
+                override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
+            }
+            refresh()
+            val speed=v2ValueSource(form,"速度",a.opt("speed") ?: if(a.length()==1) 150 else 1,"number",scope,locals,context)
+            val unit=v2Select(form,"单位",listOf("px/s","rw/s"),listOf("px/s","rw/s"),a.optString("speedUnit",if(a.length()==1) "px/s" else "rw/s"))
+            v2AddSection(form,v2ActionGuardCard(a,scope))
+            ({
+                val rx:Any=if(mode()=="preset") presets[index].first else x.read()
+                val ry:Any=if(mode()=="preset") presets[index].second else y.read()
+                listOf(rx,ry).forEach { if(it is Number) require(it.toDouble() in 0.0..1.0) { "位置必须在 0～100% 之间" } }
+                a.put("xRatio",rx).put("yRatio",ry).put("speed",speed()).put("speedUnit",unit())
+                done(a)
+            })
+        }
+    }
     private fun v2EditAction(original: JSONObject, scope: String = "role", locals: List<String> = emptyList(), context: JSONObject? = null, done: (JSONObject) -> Unit) {
         if (original.optString("type").startsWith("timer.")) { editTimerAction(original,scope,locals,context,done); return }
         if (original.optString("type") in setOf("leap.modify","physics.leap","physics.leapTo")) {
             editLeapAction(original,scope,locals,context,done); return
         }
         if (original.optString("type") == "config.set") { editSettingAction(original,scope,locals,context,done); return }
+        if(original.optString("type")=="movement.position") { editPositionAction(original,scope,locals,context,done); return }
         if (original.optString("type") == "thinking.set") { v2EditThinkingAction(original, scope, done); return }
         if (original.optString("type").startsWith("size.")) {
             v2EditSizeAction(original, scope, locals, context, done); return
@@ -7133,7 +7218,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val a = JSONObject(original.toString())
         val d = EngineRegistry.Catalog.actionDefinitions[a.optString("type")] ?: return
         var refreshChains: (() -> Unit)? = null
-        val actionDialog = editor(d.name, compact = true) { form ->
+        val relative=d.id in setOf("movement.approach","movement.retreat")
+        val actionDialog = editor(if(relative) "靠近／远离对象" else d.name, compact = true) { form ->
+            val moveKind=if(relative) v2Select(form,"移动方式",listOf("movement.approach","movement.retreat"),listOf("靠近","远离"),d.id) else ({ d.id })
             if (d.id.startsWith("size.")) form.addView(v2Text("大小以角色设置中的倍率为单位，受大小阈值限制；修改会同步到该角色的大小设置。恢复大小使用软件默认倍率。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
             val saves = mutableListOf<() -> Unit>()
             var animationOptions: LinearLayout? = null
@@ -7222,7 +7309,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val kind=if(parameter.type=="object" && d.id in setOf("food.lure.start","movement.forage")) "food" else null
                         if(kind=="food" && value==null) value=JSONObject().put("objectTarget",JSONObject().put("source","food").put("match","nearest"))
                         val factor=if(key in setOf("xRatio","yRatio")) 100.0 else 1.0
-                        if(factor!=1.0) unit="%"
+                        if(factor!=1.0) unit=""
                         var refresh:()->Unit={}
                         val module=v2ValueModule(value,parameter.type,scope,locals,context,parameter.type=="number",parameter.type=="number",objectKind=kind,displayFactor=factor,changed={refresh()})
                         val left=v2FormulaColumn().apply { addView(v2FormulaLabel(label)) }
@@ -7248,7 +7335,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             v2AddSection(form, v2ActionGuardCard(a, scope))
-            ({ saves.forEach { it() }; require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
+            ({ saves.forEach { it() }; a.put("type",moveKind()); require(d.parameters.filter { it.required }.all { a.has(it.id) }) { "请补齐必填参数" }; done(a) })
         }
         refreshChains?.let { refresh -> modeChainPickerRefreshers[actionDialog] = refresh }
     }
