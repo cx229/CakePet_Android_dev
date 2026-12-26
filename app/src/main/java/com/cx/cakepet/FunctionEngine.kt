@@ -227,12 +227,11 @@ internal class FunctionEngine(
                         // Inspect eligible presentation branches without executing actions or
                         // drawing random choices. Stable state scans do not replay entry effects.
                         fun inspect(action: JSONObject, local: FunctionContext, path: String, prechecked: Boolean = false) {
+                            // Non-presentation guards must not invalidate the animation scene.
+                            if(!ActionTree.isGroup(action) && !registry.isPresentation(action.optString("type"))) return
                             val branch=if(prechecked) local else local.fork()
                             val guard=action.optJSONObject("conditions")
-                            if(!prechecked && guard!=null && !ConditionEvaluator.matches(guard,branch)) {
-                                presentationGuards.add("$fid:$path:false")
-                                return
-                            }
+                            if(!prechecked && guard!=null && !ConditionEvaluator.matches(guard,branch)) return
                             if(ActionTree.isGroup(action)) {
                                 val children=ActionTree.children(action)
                                 when(action.optString("type")) {
@@ -241,7 +240,6 @@ internal class FunctionEngine(
                                             if(ActionTree.isGroup(child) && ActionTree.children(child).isEmpty()) continue
                                             val next=branch.fork()
                                             if(child.optJSONObject("conditions")?.let { ConditionEvaluator.matches(it,next) } == false) continue
-                                            presentationGuards.add("$fid:$path:choice:$index")
                                             inspect(child,next,"$path.$index",true)
                                             break
                                         }
@@ -345,6 +343,8 @@ internal class FunctionEngine(
                         if(ActionTree.isGroup(action)) {
                             val children=ActionTree.children(action)
                             if(children.isEmpty()) return
+                            if(!explicit && (function !in rising || function in continuing) &&
+                                ActionTree.leaves(action.optJSONArray("actions")).none { registry.isPresentation(it.optString("type")) }) return
                             val guarded=checked ?: matchAction(action) ?: return
                             context.commit(guarded); commitCaptures(context)
                             when(type) {

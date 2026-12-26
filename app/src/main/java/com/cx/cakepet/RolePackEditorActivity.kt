@@ -4751,9 +4751,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return "触发概率：" + v2DisplayValue(value)
     }
     private fun v2RuleActionText(fn: JSONObject): String {
-        val summaries = v2Actions(fn).map { a ->
+        fun summarize(a: JSONObject, depth: Int = 0): String {
+            if(ActionTree.isGroup(a)) {
+                val children=ActionTree.children(a)
+                return ActionTree.label(a.optString("type"))+"（"+if(depth>=2) "${children.size} 项行为）"
+                    else v2CompactList(children.map { summarize(it,depth+1) },2)+"）"
+            }
             val value = v2FormulaDisplay(a.opt("value"))
-            when (a.optString("type")) {
+            return when (a.optString("type")) {
                 "animation.set" -> "动画：" + v2ActionSummary(a)
                 "thinking.set" -> "碎碎念：" + if (a.optString("policy", "cycle") == "off") "不播放" else v2ActionSummary(a)
                 "variable.set" -> v2ActionSummary(a)
@@ -4774,6 +4779,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 else -> v2ActionLabel(a) + v2ActionSummary(a).takeIf { it.isNotBlank() }?.let { "：" + it }.orEmpty()
             }
         }
+        val summaries=EngineRegistry.objects(fn.optJSONArray("actions")).map { summarize(it) }
         return (summaries.take(3).joinToString("；") +
             if (summaries.size > 3) "；共 ${summaries.size} 项行为" else "").ifBlank { "未配置行为" }
     }
@@ -5556,13 +5562,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
             c.addView(v2Text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
             v2AddSection(form,c)
             val a=v2Section(); a.addView(v2Text("行为",15f))
-            v2Actions(fn).forEach { action ->
-                a.addView(v2Text(v2ActionLabel(action),14f))
-                if(action.optString("type")=="animation.set") jsonStrings(action.optJSONArray("modes")).forEach { mode ->
-                    a.addView(v2Header(mode,"查看") { linkedReadonlyMode(mode) })
+            fun display(parent: LinearLayout, array: JSONArray?, depth: Int) {
+                if(depth>48) return
+                EngineRegistry.objects(array).forEach { action ->
+                    val group=ActionTree.isGroup(action)
+                    val card=if(group) v2Section() else LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+                    card.addView(v2Text(v2ActionLabel(action),14f))
+                    action.optJSONObject("conditions")?.let { card.addView(v2Note("执行条件："+v2ConditionSummary(it))) }
+                    if(action.optString("type")=="animation.set") jsonStrings(action.optJSONArray("modes")).forEach { mode ->
+                        card.addView(v2Header(mode,"查看") { linkedReadonlyMode(mode) })
+                    }
+                    if(action.optString("type")=="thinking.set") thinkingPoolJson(action).keys.forEach { id -> card.addView(v2Text(thinkingBody(id),12f)) }
+                    if(group) {
+                        val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
+                        display(children,action.optJSONArray("actions"),depth+1); card.addView(children)
+                    }
+                    parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(5) })
                 }
-                if(action.optString("type")=="thinking.set") thinkingPoolJson(action).keys.forEach { id -> a.addView(v2Text(thinkingBody(id),12f)) }
             }
+            display(a,fn.optJSONArray("actions"),0)
             v2AddSection(form,a)
             ({})
         }
@@ -8605,7 +8623,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     rippleClick(row) { check.isChecked=!check.isChecked }
                 }
-                fun drawBindings(parent: LinearLayout, owner: JSONObject, fn: JSONObject, depth: Int) {
+                fun drawBindings(parent: LinearLayout, owner: JSONObject, fn: JSONObject, depth: Int, inherited: JSONObject?) {
                     if(depth>48) return
                     val array=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
                     EngineRegistry.objects(array).forEach { action ->
@@ -8615,7 +8633,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             box.addView(v2Text(ActionTree.label(action.optString("type")),13f))
                             action.optJSONObject("conditions")?.let { box.addView(v2Note("执行条件："+v2ConditionSummary(it))) }
                             val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
-                            drawBindings(children,action,fn,depth+1); box.addView(children)
+                            val combined=action.optJSONObject("conditions")?.let { guard ->
+                                JSONObject().put("all",v2Array(listOfNotNull(inherited,guard)))
+                            } ?: inherited
+                            drawBindings(children,action,fn,depth+1,combined); box.addView(children)
                             parent.addView(box,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(4) })
                         }
                     }
@@ -8623,7 +8644,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     if(!initializing && depth<48) parent.addView(v2Header("＋ 新建动画行为","") {
                         val scope=fn.optString("scope","role")
                         val initial=JSONObject().put("type","animation.set").put("modes",v2Array(listOf(modeId)))
-                        v2EditAction(initial,scope,v2QueryOutputs(fn.optJSONObject("conditions")),fn.optJSONObject("conditions")) { action ->
+                        v2EditAction(initial,scope,v2QueryOutputs(inherited),inherited) { action ->
                             if(modeId !in jsonStrings(action.optJSONArray("modes"))) action.put("modes",v2Array(jsonStrings(action.optJSONArray("modes"))+modeId))
                             array.put(action); draw()
                         }
@@ -8641,7 +8662,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val title=fn.optString("name",id)
                         val condition=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
                         val count=count(fn); val refs=refs(fn)
-                        val simple=refs.size==1 && EngineRegistry.objects(fn.optJSONArray("actions")).any { it===refs.first() }
+                        val simple=refs.size==1 && EngineRegistry.objects(fn.optJSONArray("actions")).none(ActionTree::isGroup)
                         if(simple) {
                             animationRow(card,fn,refs.first(),title)
                             card.addView(v2Note("功能条件："+condition))
@@ -8663,7 +8684,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                         fn.getJSONArray("actions").put(action); draw()
                                     }
                                 })
-                            } else drawBindings(nested,fn,fn,0)
+                            } else drawBindings(nested,fn,fn,0,fn.optJSONObject("conditions"))
                             card.addView(nested)
                         }
                         list.addView(card,selectionRowParams(1))
