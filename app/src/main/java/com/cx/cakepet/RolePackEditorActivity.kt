@@ -5982,6 +5982,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val catalog = EngineRegistry.Catalog
         if(node.has("compound")) return v2CompoundHelp(node.optString("compound"))
         if (node.has("pickerChildren")) return "选择其中需要判断的属性或角色设置。"
+        when (node.optString("pickerFamily")) {
+            "角色位置" -> return "判断角色的横向或纵向位置，可使用坐标或位置比例。"
+            "移动速度" -> return "判断角色横向或纵向移动的速度。"
+            "显示尺寸" -> return "判断角色在屏幕上的显示宽度或高度。"
+            "充电状态变化" -> return "选择开始充电或停止充电时触发。"
+            "输入法状态变化" -> return "选择输入法弹出或收起时触发。"
+            "应用进出" -> return "进入或离开指定应用时触发。"
+        }
         if (node.has("edgeDistance")) return "判断角色与活动边缘的距离，可选择进入、离开或处于范围内。"
         if (node.has("timeRange")) return "判断手机当前时间是否处于指定范围，支持跨午夜。"
         if (node.has("timerState")) return "读取本角色指定倒计时的状态或剩余时间。"
@@ -6157,7 +6165,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun editOtherSignal(signal:JSONObject,done:(JSONObject)->Unit) {
         val event=signal.optString("event")
-        editor(if(event=="environment.appCurrent") "当前处于指定应用" else EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件",compact=true) { form ->
+        val appTransition = event in setOf("environment.appEntered","environment.appLeft")
+        editor(when {
+            appTransition -> "应用进出"
+            event == "environment.appCurrent" -> "当前处于指定应用"
+            else -> EngineRegistry.Catalog.eventDefinitions[event]?.name ?: "条件"
+        },compact=true) { form ->
+            val eventChoice = if (appTransition) v2Select(form,"触发方式",listOf("environment.appEntered","environment.appLeft"),
+                listOf("进入应用","离开应用"),event) else ({ event })
             val filters=JSONArray()
             var signalUnit=signal.optString("unit",if(signal.optJSONArray("filters")==null) "px" else "rw")
             var collect:()->Unit={}
@@ -6234,14 +6249,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 "environment.appEntered","environment.appLeft","environment.appCurrent" -> {
                     val app=v2ApplicationChoice(form,"应用",signalValue(signal,"package")?.toString().orEmpty(),event!="environment.appCurrent")
-                    form.addView(v2Note("需要开启无障碍服务。仅应用实际切换时触发。"))
+                    form.addView(v2Note(if(event=="environment.appCurrent") "需要开启无障碍服务。" else "需要开启无障碍服务。应用切换时触发。"))
                     collect={ if(app().isNotBlank()) filters.put(signalFilter("package",app())) else require(event!="environment.appCurrent") { "请选择应用" } }
                 }
                 else -> collect={ EngineRegistry.objects(signal.optJSONArray("filters")).forEach { filters.put(it) } }
             }
             val captures=v2EventCaptures(form,signal)
             ({ collect(); if(event=="environment.appCurrent") done(RoleAutomation.compare("self.appPackage","==",filters.getJSONObject(0).getJSONArray("compare").get(2))) else {
-                val result=JSONObject().put("event",event).put("filters",filters); val saved=captures(); if(saved.length()>0) result.put("capture",saved)
+                val result=JSONObject().put("event",eventChoice()).put("filters",filters); val saved=captures(); if(saved.length()>0) result.put("capture",saved)
                 if(event in setOf("physics.edgeEntered","physics.edgeLeft")) result.put("unit",signalUnit)
                 done(JSONObject().put("signal",result))
             } })
@@ -6384,7 +6399,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     /** The same predicate controls both the picker indicator and the click route. */
     private fun v2ConditionOpensDetails(node: JSONObject): Boolean =
-        !node.optBoolean("pickerImmediate") && !node.has("compound") && (node.optBoolean("newUserVariable") || !node.has("event"))
+        !node.optBoolean("pickerImmediate") && !node.has("compound") && (node.has("pickerFamily") || node.optBoolean("newUserVariable") || !node.has("event"))
 
     // Presentation families only: each saved comparison still refers to one existing variable.
     private fun v2ComparisonFamily(id: String): Pair<String,List<String>>? {
@@ -6395,6 +6410,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         )
         return families.firstOrNull { id in it.second }
     }
+    // These are alternative transitions, not a new event type.
+    private fun v2TransitionFamily(id: String): Pair<String,List<String>>? = listOf(
+        "充电状态变化" to listOf("environment.chargingStarted","environment.chargingStopped"),
+        "输入法状态变化" to listOf("environment.keyboardShown","environment.keyboardHidden"),
+        "应用进出" to listOf("environment.appEntered","environment.appLeft")
+    ).firstOrNull { id in it.second }
+
     private fun v2ConditionPickerId(node: JSONObject): String =
         node.optJSONObject("signal")?.optString("event")?.takeIf { it.isNotBlank() }
             ?: node.optString("event").takeIf { it.isNotBlank() }
@@ -6452,14 +6474,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
         // Combine equivalent comparison entry points; keep the concrete variable in the saved node.
         val emittedFamilies = mutableSetOf<String>()
         val entries = items.mapNotNull { (label,node) ->
-            val family = v2ComparisonFamily(v2ConditionPickerId(node))
-            if (family == null || !node.has("compare")) label to node
+            val id = v2ConditionPickerId(node)
+            val family = if (node.has("compare")) v2ComparisonFamily(id)
+                else if (node.has("event") || node.has("signal")) v2TransitionFamily(id) else null
+            if (family == null) label to node
             else if (!emittedFamilies.add(family.first)) null
             else {
-                val available = items.filter { (_,n) -> n.has("compare") && v2ConditionPickerId(n) in family.second }
+                val available = items.filter { (_,n) -> v2ConditionPickerId(n) in family.second &&
+                    if (node.has("compare")) n.has("compare") else n.has("event") || n.has("signal") }
                 val first = available.first()
                 if (available.size == 1) first else family.first to JSONObject(first.second.toString())
-                    .put("pickerSearch",available.joinToString(" ") { it.first })
+                    .put("pickerFamily",family.first).put("pickerSearch",available.joinToString(" ") { it.first })
             }
         }
         val topics = entries.groupBy { (_,node) -> v2ConditionTopic(group,v2ConditionPickerId(node)) }
@@ -6541,7 +6566,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         v2GroupedPicker("添加条件",groups(),opensDetails=::v2ConditionOpensDetails, dynamicGroups=::groups,
             manage={ refresh -> v2CompoundManager(scope,refresh) }) { node,finish ->
             val accept: (JSONObject)->Unit = { done(JSONObject(it.toString()).apply {
-                remove("pickerImmediate"); remove("pickerSearch")
+                remove("pickerImmediate"); remove("pickerSearch"); remove("pickerFamily")
             }); finish() }
             if(node.optBoolean("newUserVariable")) v2CreateVariable { id ->
                 val variable = root.optJSONObject("variables")?.optJSONObject(id)
@@ -6785,6 +6810,22 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(node.has("timeRange")) { editTimeRange(node,done); return }
         if(node.has("timerState")) { editTimerState(node,done); return }
         if(node.optString("event")=="input.doubleTap" && scope=="role") { editOtherSignal(JSONObject().put("event","input.clicks").put("filters",JSONArray().put(signalFilter("count",2))),done); return }
+        if (node.has("event")) {
+            val event = node.optString("event")
+            val family = v2TransitionFamily(event)
+            if (family != null && (scope == "role" || scope == "all")) {
+                if (event in setOf("environment.appEntered","environment.appLeft")) {
+                    editOtherSignal(JSONObject().put("event",event),done)
+                } else editor(family.first,compact=true) { form ->
+                    val pick = v2Select(form,"触发方式",family.second,
+                        family.second.map { EngineRegistry.Catalog.eventDefinitions[it]?.name ?: it },event)
+                    ({ done(JSONObject(node.toString()).apply {
+                        put("event",pick()); remove("pickerFamily"); remove("pickerSearch")
+                    }) })
+                }
+                return
+            }
+        }
         node.optJSONObject("signal")?.let { editSignal(it, done); return }
         if(node.optString("event") in setOf("role.nearEntered","role.nearLeft")) {
             editRoleDistance(JSONObject().put("mode",if(node.optString("event")=="role.nearLeft") "leave" else "enter").put("distance",1).put("unit","rw"),done); return
@@ -6887,8 +6928,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             if (op !in ops) op = "=="
                             fun chooseReference(next: String) {
                                 if(next != lhs) {
-                                    previous = if(typesById[next]==typesById[lhs] && v2DisplayFactor(next)==v2DisplayFactor(lhs) &&
-                                        catalog.variableUnit(next)==catalog.variableUnit(lhs)) runCatching { read() }.getOrNull() else null
+                                    val familySwitch = v2ComparisonFamily(lhs)?.second?.contains(next) == true
+                                    val sameUnit = v2DisplayFactor(next)==v2DisplayFactor(lhs) && catalog.variableUnit(next)==catalog.variableUnit(lhs)
+                                    previous = if(typesById[next]==typesById[lhs] && (!familySwitch || sameUnit))
+                                        runCatching { read() }.getOrNull() else null
                                     val base = next.removePrefix("self.vars.").substringBefore('.')
                                     if(next !in typesById) typesById[next] = root.optJSONObject("variables")?.optJSONObject(base)?.optString("type") ?: "number"
                                     lhs=next; drawComparison()
