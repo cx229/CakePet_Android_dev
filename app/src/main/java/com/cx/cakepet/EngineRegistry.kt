@@ -229,9 +229,9 @@ internal class EngineRegistry {
             "self.visible" -> "角色当前是否可见。"
             "self.config.autoForage" -> "角色设置中是否开启了自动觅食。"
             "self.relativeVx" -> "角色当前的横向速度，以每秒移动的角色宽度数表示。"
-            "self.idle" -> "角色当前是否处于普通待机状态。"
-            "self.interactionReady" -> "角色当前是否可以进行普通互动。"
-            "self.snapIdle" -> "角色当前是否处于吸附待机状态。"
+            "self.idle" -> "未吸附、拖动、抛掷、飞跃，也未处于指定食物交互时成立。待机时仍可能移动。"
+            "self.interactionReady" -> "当前未被拖动、抛掷或飞跃，允许一般交互。"
+            "self.snapIdle" -> "当前吸附在边缘，未被拖动、抛掷、飞跃，也没有食物吸引。"
             "self.config.forageEnabled" -> "角色当前的设置是否允许自动觅食。"
             "self.vx" -> "角色当前的横向移动速度。"
             "self.viewWidth" -> "角色当前在屏幕上的显示宽度。"
@@ -268,8 +268,8 @@ internal class EngineRegistry {
             "facing.set" -> "将角色朝向设置为指定方向。"
             "food.lure.start" -> "让角色进入指定食物的吸引状态，需要提供食物对象。"
             "movement.forage" -> "让角色向指定食物进行觅食移动，需要提供有效食物对象。"
-            "physics.leap" -> "让角色向指定目标飞跃。"
-            "food.lure.stop" -> "结束当前食物吸引，可选择是否恢复常规活动。"
+            "physics.leap" -> "飞向其他边缘或目标对象附近，受攀岩与飞跃设置限制。已贴着目标边缘时不重复起跳。"
+            "food.lure.stop" -> "结束当前食物吸引，并恢复常规活动。"
             "facing.food" -> "根据提供的食物位置调整角色朝向。"
             "animation.set" -> "设置候选动画供引擎选择播放，可配置是否打断当前动画及避免重复选择。"
             "thinking.set" -> "设置碎碎念内容和播放策略，支持轮播、持续或不播放。"
@@ -357,8 +357,8 @@ internal class EngineRegistry {
             Capability("environment.chargingStarted", "开始充电", listOf("role"), "environment"),
             Capability("environment.chargingStopped", "停止充电", listOf("role"), "environment"),
             Capability("environment.batteryChanged", "电量变化", listOf("role"), "environment", parameters = listOf(Parameter("battery", "number"))),
-            Capability("physics.edgeEntered", "靠近边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
-            Capability("physics.edgeLeft", "远离边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"))),
+            Capability("physics.edgeEntered", "靠近边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"),Parameter("unit","string",false))),
+            Capability("physics.edgeLeft", "远离边缘", listOf("role"), "physics", parameters=listOf(Parameter("edge","string"),Parameter("threshold","number"),Parameter("unit","string",false))),
             Capability("physics.snapExited", "退出吸附", listOf("role"), "physics"),
             Capability("physics.climbStarted", "开始攀岩", listOf("role"), "physics"),
             Capability("physics.climbEnded", "结束攀岩", listOf("role"), "physics"),
@@ -493,7 +493,7 @@ internal class EngineRegistry {
             Capability("facing.set", "设置朝向", listOf("role"), "facing", parameters = listOf(Parameter("direction", "enum", choices = listOf("left", "right")))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("movement.forage", "开始觅食", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
-            Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall"), null))),
+            Capability("physics.leap", "飞跃", listOf("role"), "physics", "", listOf(Parameter("target", "enum", true, listOf("randomOtherWall","bottom","left","right","top"), null))),
             Capability("food.lure.stop", "停止吸引", listOf("role"), "food", "", listOf(Parameter("resume", "boolean", false, listOf(), "false"))),
             Capability("facing.food", "朝向食物", listOf("role"), "facing", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
             Capability("animation.set", "设置动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
@@ -670,6 +670,9 @@ internal class FunctionContext(
             val name = target.optString("value")
             return source.read().filter {
                 when(key) { "name" -> it["name"]==name; "pack" -> it["packName"]==name; else -> true }
+            }.filter {
+                (!target.optBoolean("heldOnly") || it["held"]==true) &&
+                    (!target.optBoolean("reachableOnly") || it["inActivityRange"]==true)
             }.minByOrNull { (it["distancePx"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
         }
         if (raw is JSONObject && raw.has("random")) {

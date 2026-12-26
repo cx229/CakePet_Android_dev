@@ -146,7 +146,20 @@ internal class FunctionEngine(
                     val objects = source.read()
                     EngineRegistry.QuerySource({ objects }, source.selectors)
                 }
-                val ctx = FunctionContext(id, data, snapshot, querySnapshot)
+                // A stored identity can still match the object that just left or was
+                // consumed. This fallback exists only in the event context.
+                val eventObjects=data.values.filterIsInstance<Map<*, *>>().filter { it["object"]!=null }
+                val eventValues=snapshot.toMutableMap()
+                val vanished=mutableMapOf<String,Any?>()
+                userValues.forEach { (name,value) ->
+                    val key="self.vars.$name"
+                    if(value is RuntimeVariableStore.ObjectRef && snapshot[key]==null) {
+                        eventObjects.firstOrNull { it["object"]===value.identity && it["source"]==value.source }?.let {
+                            eventValues[key]=it; vanished[key]=it
+                        }
+                    }
+                }
+                val ctx = FunctionContext(id, data, eventValues, querySnapshot)
                 // Every candidate sees the same pre-action snapshot. OR branches
                 // produce at most one execution of a function per dispatch.
                 val policy = EngineRegistry.Catalog.eventDefinitions[id]?.dispatchPolicy ?: "event"
@@ -192,6 +205,7 @@ internal class FunctionEngine(
                     sharedWrites.forEach { (key, value) -> context.updateSharedValue(key, value) }
                     // Captured objects remain readable for this execution even if consumed.
                     val capturedObjects = mutableMapOf<String,Any?>()
+                    if(context.event!=null) capturedObjects.putAll(vanished)
                     fun commitCaptures(local: FunctionContext) {
                         local.applyWrites { name, value ->
                             assign(name, value)

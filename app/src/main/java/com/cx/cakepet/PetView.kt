@@ -41,11 +41,7 @@ class PetView @JvmOverloads constructor(
     internal var configuredForageTarget: Any? = null
         private set
     internal fun clearConfiguredForage() {
-        val target = configuredForageTarget
         configuredForageTarget = null
-        if (target != null) runtimeVariables.values.entries.forEach { entry ->
-            if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
-        }
         forageActive = false
         imageManager.forageActive = false
         imageManager.forageSelected = false
@@ -288,13 +284,14 @@ class PetView @JvmOverloads constructor(
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
         if (configuredEngine == null) return false
         val identity = (food as? Map<*, *>)?.get("object") ?: food
-        val eaten = foodQueryObjects.firstOrNull { it["object"] === identity } ?: (food as? Map<*, *>)
+        val eaten = (foodQueryObjects.firstOrNull { it["object"] === identity }.orEmpty() + (food as? Map<*, *>).orEmpty())
         consume?.invoke()
+        foodQueryObjects=foodQueryObjects.filterNot { it["object"]===identity }
         endFoodLure(false)
         clearConfiguredForage()
         configuredFaceFood?.invoke(x, y)
         if (growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
-        dispatchFunctionEvent("food.consumed", mapOf("food" to (eaten ?: food), "food.name" to eaten?.get("name"), "food.ownerName" to eaten?.get("ownerName"), "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        dispatchFunctionEvent("food.consumed", mapOf("food" to eaten.takeIf { it.isNotEmpty() }, "food.name" to eaten["name"], "food.ownerName" to eaten["ownerName"], "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
     private val automation = RoleAutomation { event, payload -> dispatchFunctionEvent(event,payload) }
@@ -462,7 +459,7 @@ class PetView @JvmOverloads constructor(
             registry.bindFoodQuery { foodQueryObjects }
             registry.action("food.lure.start") { a, c ->
                 val raw = c.value(a.opt("target")) as? Map<*, *> ?: return@action
-                val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] }
+                val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] && it["held"]==true }
                 if (target?.get("object") != null && canTriggerInteraction() && configuredVisible) {
                     val changed=configuredLureTarget !== target["object"] || configuredLureSnap==null
                     stopTargetMovement()
@@ -504,9 +501,13 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
             registry.variable("self.forageAvailable") { configuredFoodAvailable }
             registry.action("physics.leap") { a, _ ->
-                if (a.optString("target") == "randomOtherWall" && canStartLeap()) startLeapFlight("")
+                if(canStartLeap()) {
+                    val target=a.optString("target")
+                    if(target=="randomOtherWall") startLeapFlight("")
+                    else mapOf("bottom" to 0,"left" to 1,"right" to 2,"top" to 3)[target]?.let { startLeapFlight("",requestedWall=it) }
+                }
             }
-            registry.action("food.lure.stop") { a, _ -> endFoodLure(a.optBoolean("resume", false)) }
+            registry.action("food.lure.stop") { a, _ -> endFoodLure(a.optBoolean("resume", true)) }
             registry.action("facing.food") { a, c ->
                 val x = c.number(a.opt("x"))?.toFloat()
                 val y = c.number(a.opt("y"))?.toFloat()
@@ -2076,12 +2077,8 @@ class PetView @JvmOverloads constructor(
     fun endFoodLure(resume: Boolean = true) {
         if (usesFunctionEngine) {
             val active = configuredLureSnap != null
-            val target = configuredLureTarget
             configuredLureSnap = null
             configuredLureTarget = null
-            if (target != null) runtimeVariables.values.entries.forEach { entry ->
-                if ((entry.value as? RuntimeVariableStore.ObjectRef)?.identity === target) entry.setValue(null)
-            }
             if (active && resume) dispatchFunctionEvent("state.resume")
             return
         }
@@ -2397,12 +2394,7 @@ class PetView @JvmOverloads constructor(
     // 引擎批准飞跃后，从 Functions 获得 Mode 并启动物理飞行。
     // 飞行全程：脚朝向【永远朝手机底部】(gravityDir=0)，不随起跳墙/目标墙变；
     // 镜像只看目标相对原位置的水平方向（目标在右→镜像、在左→不镜像）。落地后进入攀爬态（setClimb）脚朝目标墙。
-    private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null) {
-        directedLeapPoint = target
-        // Mode 由 Engine 的飞跃决策在功能映射中选择，不能重新随机选择第二个。
-        // The chooser has already committed the exact selected function/Mode.
-        if (!usesFunctionEngine) imageManager.setActiveStateFunction(leapPath)
-        imageManager.isFlying = true
+    private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null, requestedWall:Int?=null) {
         // 起飞瞬间所有紧贴墙：角落会同时贴两面墙，整组记录并排除（不能作目标、也不能作命中墙）。
         val launchTouched = mutableSetOf<Int>().apply {
             if (physics.x <= physics.minX + 0.5f) add(1)   // 左墙
@@ -2410,10 +2402,13 @@ class PetView @JvmOverloads constructor(
             if (physics.y <= physics.minY + 0.5f) add(3)   // 天花板
             if (physics.y >= physics.maxY - 0.5f) add(0)   // 地板
         }
-        leapLaunchWalls = launchTouched
-        // 目标墙只从“当前没贴着”的墙选（矩形最多贴2面 → 候选≥2，永不为空），必是跨屏的真目的地。
         val choices = listOf(0, 1, 2, 3) - launchTouched
-        leapTargetWall = if (target == null) choices.random() else choices.minByOrNull { wall ->
+        if(requestedWall!=null && requestedWall !in choices) return
+        directedLeapPoint = target
+        if (!usesFunctionEngine) imageManager.setActiveStateFunction(leapPath)
+        imageManager.isFlying = true
+        leapLaunchWalls = launchTouched
+        leapTargetWall = requestedWall ?: if (target == null) choices.random() else choices.minByOrNull { wall ->
             when (wall) { 1 -> kotlin.math.abs(target.first - physics.minX); 2 -> kotlin.math.abs(target.first - physics.maxX); 3 -> kotlin.math.abs(target.second - physics.minY); else -> kotlin.math.abs(target.second - physics.maxY) }
         } ?: choices.random()
         // 飞行中脚永远朝底部（仅渲染用 gravityDir=0；全局重力由 physics.inLeapFlight 屏蔽，不污染重力开关）。

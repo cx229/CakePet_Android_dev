@@ -4926,6 +4926,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val raw = a.optString(0).removeSurrounding("[", "]")
             val label = v2ReferenceLabel(raw)
             if(raw=="self.appPackage" && a.optString(1)=="==" && a.opt(2) is String && !a.optString(2).startsWith("[")) return "当前处于 " + appLabel(a.optString(2))
+            if(a.isNull(2) && a.optString(1) in setOf("==","!=")) return "$label"+if(a.optString(1)=="!=") " 存在" else " 不存在"
             val value = when (val rawValue=a.opt(2)) {
                 is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue)
                 else -> v2ComparisonOptions(raw).firstOrNull { (v,_) -> v.toString()==rawValue.toString() || (v is Number && rawValue is Number && v.toDouble()==rawValue.toDouble()) }?.second
@@ -5043,11 +5044,39 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         "variable.clear" -> v2ReferenceLabel("self.vars." + a.optString("variable").removePrefix("self.vars."))
+        "size.set" -> "设置为 "+v2DisplayValue(a.opt("value"))
+        "size.add" -> "增加 "+v2DisplayValue(a.opt("value"))
+        "size.subtract" -> "减少 "+v2DisplayValue(a.opt("value"))
+        "size.multiply" -> "按 "+v2DisplayValue(a.opt("value"))+" 倍缩放"
+        "size.reset" -> "恢复默认大小"
+        "facing.set" -> if(a.optString("direction")=="left") "朝左" else "朝右"
+        "facing.reverse" -> "反转朝向"
+        "facing.randomize" -> "随机朝向"
+        "facing.target" -> "朝向 "+v2DisplayValue(a.opt("target"))
+        "timer.start" -> "开始 "+a.optString("timer")+" · "+v2DisplayValue(a.opt("seconds"))+" s"
+        "timer.pause" -> "暂停 "+a.optString("timer")
+        "timer.resume" -> "恢复 "+a.optString("timer")
+        "timer.stop" -> "停止 "+a.optString("timer")
+        "physics.leap" -> if(a.optString("target")=="randomOtherWall") "随机其他边缘" else edgeName(a.optString("target"))
+        "physics.leapTo" -> "飞向 "+v2DisplayValue(a.opt("target"))
+        "movement.position","movement.approach","movement.retreat" -> {
+            val target=if(a.optString("type")=="movement.position") listOf("xRatio","yRatio").map { k ->
+                val value=a.opt(k); if(value is Number) v2FormulaDisplay(value.toDouble()*100)+"%" else v2DisplayValue(value)
+            }.joinToString("，") else v2DisplayValue(a.opt("target"))
+            val distance=if(a.has("distance")) " · 间距 "+v2DisplayValue(a.opt("distance"))+" "+a.optString("distanceUnit","rw") else ""
+            target+distance+" · 速度 "+v2DisplayValue(a.opt("speed"))+" "+a.optString("speedUnit","rw/s")
+        }
         "animation.set" -> v2CompactList(jsonStrings(a.optJSONArray("modes"))).ifBlank { "未选择动画" }
         "thinking.set" -> if (a.optString("policy", "cycle") == "off") "不播放碎碎念" else
             (if (a.optString("policy") == "hold") "持续" else "轮播") + "（${thinkingPoolJson(a).size} 条）"
         else -> EngineRegistry.Catalog.actionDefinitions[a.optString("type")]?.parameters.orEmpty().mapNotNull { p ->
-            if(a.has(p.id)) v2ParamLabel(p.id)+"："+v2DisplayValue(a.opt(p.id)) else null
+            if(a.has(p.id)) {
+                val raw=a.opt(p.id)
+                val value=if(p.type=="edge" && raw is Number) listOf("下边","左边","右边","上边").getOrElse(raw.toInt()) { "未知边缘" } else v2DisplayValue(raw)
+                val label=when { a.optString("type")=="velocity.set" && p.id=="x" -> "横向速度"; a.optString("type")=="velocity.set" && p.id=="y" -> "纵向速度"; else -> v2ParamLabel(p.id) }
+                val unit=when { a.optString("type")=="velocity.set" || p.id in setOf("vx","vy") -> " px/s"; a.optString("type")=="vibration.play" -> " ms"; else -> "" }
+                "$label：$value$unit"
+            } else null
         }.joinToString(" · ")
     }
     private fun v2ParamLabel(id: String): String = EngineRegistry.Catalog.parameterLabel(id)
@@ -5716,8 +5745,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         require(h in 0..23 && m in 0..59) { "时间无效" }; return h*60+m
     }
     private fun appLabel(pkg:String):String = if(pkg.isBlank()) "未选择" else runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
-    private fun chooseAuthoredSetting(done:(String)->Unit) {
-        val groups=RoleSettingCapabilities.entries.values.groupBy { RoleSettingCapabilities.group(it) }.mapValues { (_,defs) ->
+    private fun chooseAuthoredSetting(includeAppearance:Boolean=true,done:(String)->Unit) {
+        val groups=RoleSettingCapabilities.entries.values.filter { includeAppearance || it.key !in setOf("scale","alpha") }.groupBy { RoleSettingCapabilities.group(it) }.mapValues { (_,defs) ->
             defs.map { d -> d.label to JSONObject().put("id","self.config."+d.key).put("setting",d.key) }
         }
         v2GroupedPicker("选择设置项",groups,opensDetails={false}) { node,finish -> done(node.optString("setting")); finish() }
@@ -5730,16 +5759,26 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var chosen = signalValue(signal,"setting")?.toString()?.takeIf { it in RoleSettingCapabilities.entries } ?: settings.first().key
             var mode = when (signalValue(signal,"newValue")) { true -> "on"; false -> "off"; else -> "any" }
             val card = v2Section()
+            val captureCard=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            var captureSignal=JSONObject(signal.toString())
+            var captures:()->JSONObject={JSONObject()}
             fun draw() {
                 card.removeAllViews()
                 val def = RoleSettingCapabilities.entries.getValue(chosen)
-                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; mode="any"; draw() } })
+                card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting {
+                    val oldType=RoleSettingCapabilities.entries.getValue(chosen).type
+                    val saved=captures()
+                    chosen=it; mode="any"
+                    if(oldType==RoleSettingCapabilities.entries.getValue(chosen).type) captureSignal.put("capture",saved) else captureSignal.remove("capture")
+                    draw()
+                } })
                 if (def.type == "boolean") card.addView(v2Header("触发方式", mapOf("on" to "被开启时","off" to "被关闭时","any" to "发生变化时").getValue(mode)) {
                     optionsDialog("触发方式",listOf("发生变化时","被开启时","被关闭时")) { i -> mode=listOf("any","on","off")[i]; draw() }
                 })
+                captureCard.removeAllViews()
+                captures=v2EventCaptures(captureCard,captureSignal,def.type)
             }
-            draw(); v2AddSection(form,card)
-            val captures=v2EventCaptures(form,signal)
+            draw(); v2AddSection(form,card); form.addView(captureCard)
             ({ val filters=JSONArray().put(signalFilter("setting",chosen)); if (mode!="any") filters.put(signalFilter("newValue",mode=="on"))
                 val result=JSONObject().put("event",event).put("filters",filters); val saved=captures(); if(saved.length()>0) result.put("capture",saved)
                 done(JSONObject().put("signal",result)) })
@@ -5896,7 +5935,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun editLeapAction(original:JSONObject,scope:String,locals:List<String>,context:JSONObject?,done:(JSONObject)->Unit) {
         val a=JSONObject(original.toString())
         editor("飞跃",compact=true) { form ->
-            val mode=v2Select(form,"目标",listOf("random","object"),listOf("随机其他边缘","指定对象"),if(a.optString("type")=="physics.leapTo") "object" else "random")
+            val mode=v2Select(form,"目标",listOf("random","edge","object"),listOf("随机其他边缘","指定边缘","指定对象"),if(a.optString("type")=="physics.leapTo") "object" else if(a.optString("target") in setOf("bottom","left","right","top")) "edge" else "random")
+            val sides=listOf("bottom","left","right","top")
+            val sideCard=v2Section()
+            val edge=v2Select(sideCard,"边缘",sides,sides.map(::edgeName),a.optString("target","top"))
+            v2AddSection(form,sideCard)
             var target=a.opt("target").takeIf { a.optString("type")=="physics.leapTo" }
             val card=v2Section()
             fun draw() {
@@ -5907,14 +5950,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             draw(); v2AddSection(form,card)
             val spinner=(form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
-            fun refresh() { card.visibility=if(mode()=="object") View.VISIBLE else View.GONE }
+            fun refresh() { card.visibility=if(mode()=="object") View.VISIBLE else View.GONE; sideCard.visibility=if(mode()=="edge") View.VISIBLE else View.GONE }
             spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent:AdapterView<*>?) {}
                 override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
             }
             refresh(); v2AddSection(form,v2ActionGuardCard(a,scope))
             ({ if(mode()=="object") a.put("type","physics.leapTo").put("target",requireNotNull(target) { "请选择目标对象" })
-                else a.put("type","physics.leap").put("target","randomOtherWall")
+                else a.put("type","physics.leap").put("target",if(mode()=="edge") edge() else "randomOtherWall")
                 done(a) })
         }
     }
@@ -5989,7 +6032,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews(); read=null
                 val def=RoleSettingCapabilities.entries.getValue(chosen)
-                if(!fixedAlpha) card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting { chosen=it; op="set"; value=null; draw() } })
+                if(!fixedAlpha) card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting(includeAppearance=false) { chosen=it; op="set"; value=null; draw() } })
                 val ops=if(def.type=="boolean") listOf("set" to "设置为","toggle" to "反转开关","reset" to "恢复默认值") else listOf("set" to "设置为","add" to "增加","subtract" to "减少","multiply" to "乘以倍率","reset" to "恢复默认值")
                 if (ops.none { it.first==op }) op="set"
                 val method=v2FormulaColumn().apply {
@@ -6022,7 +6065,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val catalog = EngineRegistry.Catalog
         val choices = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         fun add(group: String, label: String, node: JSONObject) { choices.getOrPut(group) { mutableListOf() }.add(label to node) }
-        fun compare(id: String, type: String): JSONObject = JSONObject().put("compare", JSONArray().put("[$id]").put("==").put(
+        fun compare(id: String, type: String): JSONObject = JSONObject().put("compare", JSONArray().put("[$id]").put(if(type=="object") "!=" else "==").put(
             when (type) { "boolean" -> true; "number" -> 0; "object" -> JSONObject.NULL; else -> "" }))
         val events = catalog.eventDefinitions.values.filter { scope == "all" || scope in it.scopes }
         if (queryAlias == null) events.filter { it.id !in setOf("role.nearEntered","role.nearLeft","input.doubleTap","config.movementChanged","state.scan","physics.edgeEntered","physics.edgeLeft") }.forEach {
@@ -6097,7 +6140,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
         fun details(node:JSONObject):Boolean {
             val type=node.optString("type")
-            return catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true
+            return type!="food.lure.stop" && (catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true)
         }
         v2GroupedPicker("添加行为", ordered, setOf("动画与碎碎念"), opensDetails = ::details) { node, finish ->
             if(details(node)) v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
@@ -6125,7 +6168,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
             })
         }
         draw(); form.addView(row)
-        return { selected }
+        return {
+            if(selected.isNotBlank()) {
+                val def=root.optJSONObject("variables")?.optJSONObject(selected) ?: error("所选变量不存在")
+                require(type=="value" || def.optString("type")==type) { "所选变量类型不匹配" }
+                require(type!="object" || kind==null || def.optString("objectKind","any") in setOf(kind,"any")) { "所选对象类型不匹配" }
+            }
+            selected
+        }
     }
 
     private fun editRoleDistance(p:JSONObject,done:(JSONObject)->Unit) {
@@ -6210,7 +6260,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun v2EventCaptures(form:LinearLayout,signal:JSONObject):()->JSONObject {
+    private fun v2EventCaptures(form:LinearLayout,signal:JSONObject,valueType:String?=null):()->JSONObject {
         val fields=EngineRegistry.Catalog.captureFields(signal.optString("event"))
         if(fields.isEmpty()) return { JSONObject() }
         val old=signal.optJSONObject("capture")
@@ -6220,7 +6270,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
         card.addView(body)
         val readers=fields.map { f ->
-            val type=if(f.type=="edge") "number" else f.type
+            val type=if(f.type=="edge") "number" else if(f.type=="value") valueType ?: "value" else f.type
             val kind=if(f.id=="food") "food" else null
             f.id to v2CaptureSelect(body,EngineRegistry.Catalog.parameterLabel(f.id),type,kind,old?.optString(f.id).orEmpty())
         }
@@ -6297,7 +6347,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(node.has("timerState")) { editTimerState(node,done); return }
         if(node.optString("event")=="input.doubleTap" && scope=="role") { editOtherSignal(JSONObject().put("event","input.clicks").put("filters",JSONArray().put(signalFilter("count",2))),done); return }
         node.optJSONObject("signal")?.let { editSignal(it, done); return }
-        if(node.has("event") && EngineRegistry.Catalog.captureFields(node.optString("event")).isNotEmpty()) {
+        if(node.optString("event") in setOf("role.nearEntered","role.nearLeft")) {
+            editRoleDistance(JSONObject().put("mode",if(node.optString("event")=="role.nearLeft") "leave" else "enter").put("distance",1).put("unit","rw"),done); return
+        }
+        if(node.has("event") && (EngineRegistry.Catalog.captureFields(node.optString("event")).isNotEmpty() || node.optString("event") in RoleAutomation.parameterizedEvents || node.optString("event") in setOf("menu.actionSelected","environment.orientationChanged"))) {
             editSignal(JSONObject().put("event",node.optString("event")),done); return
         }
         node.optJSONObject("proximity")?.let { p ->
@@ -7086,6 +7139,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var animationOptions: LinearLayout? = null
             for (parameter in d.parameters) {
                 val key = parameter.id
+                if(d.id=="food.lure.stop" && key=="resume") continue
                 when(parameter.type) {
                     "animationPool" -> {
                         var selected = jsonStrings(a.optJSONArray(key))
@@ -7184,6 +7238,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         saves.add {
                             val result=module.read()
                             if(factor!=1.0 && result is Number) require(result.toDouble() in 0.0..1.0) { "位置必须在 0～100% 之间" }
+                            if(kind=="food" && result is JSONObject && result.has("objectTarget")) {
+                                result.optJSONObject("objectTarget")?.put(if(d.id=="food.lure.start") "heldOnly" else "reachableOnly",true)
+                            }
                             a.put(key,result)
                             if(unitKey.isNotBlank()) a.put(unitKey,unit)
                         }
@@ -7281,7 +7338,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                     })
                                     val body = row.getChildAt(0) as LinearLayout
                                     body.removeViewAt(0)
-                                    val title = v2TitleWithHelp(v2ReferenceLabel(d.id), EngineRegistry.Catalog.help(d.id), 13f)
+                                    val title = v2TitleWithHelp(v2ReferenceValueLabel(d.id), EngineRegistry.Catalog.help(d.id), 13f)
                                     // Wrap the title and help as a unit, leaving the arrow at the far right.
                                     val titleText = title.getChildAt(0)
                                     titleText.layoutParams = (titleText.layoutParams as LinearLayout.LayoutParams).apply { weight = 1f }
