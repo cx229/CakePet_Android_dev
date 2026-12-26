@@ -490,7 +490,7 @@ internal class EngineRegistry {
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
             Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "失去食物吸引", listOf("role"), "food", "", listOf()),
-            Capability("food.forageRequested", "尝试寻找食物", listOf("role"), "food", "", listOf()),
+            Capability("food.forageRequested", "尝试寻找食物", listOf("role"), "food", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.dragEnd", "结束拖动", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
             Capability("physics.throwEnded", "抛掷落地", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),

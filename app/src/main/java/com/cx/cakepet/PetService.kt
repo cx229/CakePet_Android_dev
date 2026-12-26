@@ -250,6 +250,7 @@ class PetService : Service() {
         when (e.action) {
             MotionEvent.ACTION_DOWN -> {
                 heldFish.add(v) // DOWN counts even if the finger never moves.
+                pets.filter { it.view.tracksFood(v) }.forEach { it.view.requestForageLure() }
                 st.lastX = e.rawX; st.lastY = e.rawY
                 st.moved = false; st.longPressFired = false; st.feedOverPet = false
                 st.entered = false; st.enterX = 0f; st.enterY = 0f
@@ -303,8 +304,9 @@ class PetService : Service() {
                     // reselect its normal function. The pet engine decides whether
                     // that selection would be forage; never force a mode here.
                     findPetAt(e.rawX, e.rawY)?.view?.requestForageLure()
-                } else if (!overPet) {
+                } else if (!overPet && st.feedOverPet) {
                     st.feedOverPet = false
+                    pets.filter { it.view.tracksFood(v) }.forEach { it.view.requestForageLure() }
                 }
                 true
             }

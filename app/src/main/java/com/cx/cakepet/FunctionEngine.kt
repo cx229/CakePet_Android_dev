@@ -22,6 +22,7 @@ internal class FunctionEngine(
     private val animationOwners = linkedSetOf<String>()
     private val thinkingOwners = linkedSetOf<String>()
     private val continuingEvents = linkedSetOf<String>()
+    private var freshReaction=false
     private val userValues get() = variableStore.values
     private val variableTypes get() = variableStore.types
     private val registeredVariables = mutableSetOf<String>()
@@ -63,6 +64,7 @@ internal class FunctionEngine(
         definitions.clear(); rules.clear(); activeConditions.clear()
         presentationScene=null
         continuingEvents.clear()
+        freshReaction=false
         variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()
@@ -181,7 +183,8 @@ internal class FunctionEngine(
                 val explicitEvents = mutableSetOf<String>()
                 // Snapshot once: later functions in this dispatch still obey the authored serial merge.
                 val protectedPresentation = registry.isPresentationProtected?.invoke() == true
-                val stateMatches = linkedSetOf<String>()
+                val protectNewReaction=protectedPresentation && freshReaction && policy!="selection"
+                if(stateScan || policy=="selection") freshReaction=false
                 val rising = linkedSetOf<String>()
                 val candidates = linkedSetOf<String>()
                 for (definition in definitions.values) {
@@ -194,7 +197,6 @@ internal class FunctionEngine(
                     val explicit=condition && local.matchedEvent
                     if(explicit) explicitEvents.add(fid)
                     if(state) {
-                        stateMatches.add(fid)
                         if(activeConditions[fid]!=true) rising.add(fid)
                     }
                     if(stateScan || refresh) activeConditions[fid]=state
@@ -211,12 +213,13 @@ internal class FunctionEngine(
                 val sceneChanged=stateUpdate && presentationScene!=scene
                 if(stateUpdate) presentationScene=scene
                 val selectPresentation=refresh || sceneChanged
+                val competeWithStates=selectPresentation || (stateUpdate && (rising.isNotEmpty() || explicitEvents.isNotEmpty()))
                 val eligible=definitions.values.filter { definition ->
                     val fid=definition.id
                     val context=contexts[fid] ?: return@filter false
                     val trigger=fid in explicitEvents ||
                         (stateUpdate && fid in rising) ||
-                        (selectPresentation && fid in candidates)
+                        (competeWithStates && fid in candidates)
                     trigger && random.nextDouble() < (context.number(definition.probability) ?: 0.0).coerceIn(0.0,1.0)
                 }.map { it.id }
                 val selected = RuleEngine.select(eligible, matched, random)
@@ -253,8 +256,11 @@ internal class FunctionEngine(
                     commitCaptures(context)
                     val actions = definitions.getValue(function).actions
                     val explicit=function in explicitEvents
-                    val stateOwned=!explicit && function in candidates
-                    val preservePresentation = !explicit && (explicitAnimation ||
+                    val initialContinuation=explicit && definitions.getValue(function).continuation?.let {
+                        ConditionEvaluator.matches(it,stateContext.fork())
+                    }==true
+                    val stateOwned=(!explicit && function in candidates) || initialContinuation
+                    val preservePresentation = !explicit && (explicitAnimation || protectNewReaction ||
                         (protectedPresentation && actions.none { it.optString("type")=="animation.set" && it.optBoolean("interrupt") }))
                     if(explicit && definitions.getValue(function).continuation!=null) continuingEvents.add(function)
                     for (action in actions) {
@@ -286,6 +292,7 @@ internal class FunctionEngine(
                             if(resource=="animation" && (queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
                                 if(!animationStarted) animationOwners.clear()
                                 if(stateOwned) animationOwners.add(function)
+                                else if(explicit && registry.isPresentationProtected?.invoke()==true) freshReaction=true
                                 animationStarted=true
                             }
                             if(resource=="thinking") {

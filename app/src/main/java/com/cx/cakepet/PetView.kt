@@ -1358,6 +1358,9 @@ class PetView @JvmOverloads constructor(
     // candidates and updateAnimByState refreshes engine-owned function routing.
     private var forageLurePending = false
 
+    internal fun tracksFood(identity:Any):Boolean =
+        configuredForageTarget===identity || configuredLureTarget===identity
+
     fun requestForageLure() {
         forageLurePending = true
     }
@@ -1388,7 +1391,8 @@ class PetView @JvmOverloads constructor(
         // function chooser again. Physical states retain their own priority.
         if (forageLurePending) {
             forageLurePending = false
-            if (usesFunctionEngine) dispatchFunctionEvent("food.forageRequested")
+            if (usesFunctionEngine && configuredVisible && canTriggerInteraction())
+                dispatchFunctionEvent("food.forageRequested")
             else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()
