@@ -9,9 +9,346 @@
   "decodeTarget": 256,
   "anchorRes": 128,
   "note": "白酥：CakePet 通用模板角色。配置包含功能映射、动作帧和碎碎念，不需要修改 Android 引擎即可调整已有行为。 新版功能配置草案；原动画与文本资源保留。",
-  "usage": "新版：functions 以独立 ID 定义条件与有序行为；条件 all/any/not 支持组合，compare 引用方括号变量，query 输出当前目标。rules 仅描述同一条件场景的选择关系；未涉及功能默认独立串行执行。动画 loopMode、duration、finishCycle、nextMode、frames 和 thinking 保持原资源定义。",
+  "usage": "新版：functions 以独立 ID 定义条件与有序行为；条件 all/any/not 支持组合，compare 引用方括号变量，query 输出当前目标。rules 仅描述同一条件场景的选择关系；未涉及功能默认独立串行执行。动画 loopMode、duration、finishCycle、nextMode、frames 和 thinking 保持原资源定义。 compoundConditions 定义素材包内可复用的具名条件，功能及规则使用 compound ID 引用；运行时展开为原条件树。",
   "gestureSchema": 1,
   "variables": {},
+  "compoundConditions": {
+    "c_idle": {
+      "name": "非吸附待机",
+      "description": "角色未被拖动、抛掷、飞跃或吸附，也不在吸引食物或前往觅食的过程中。移动开关不影响这个判断；待机不等于静止。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    },
+    "c_snap_idle": {
+      "name": "吸附待机中",
+      "description": "角色吸附在边缘，没有被拖动、抛掷、飞跃，也未受到食物吸引。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    },
+    "c_ready": {
+      "name": "可以互动",
+      "description": "角色未被拖动、抛掷或飞跃，可用于普通互动的条件判断。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    },
+    "c_drag_slow": {
+      "name": "轻晃拖动",
+      "description": "移动开启，且角色正以对应横向速度被拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
+      "group": "玩家交互",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              ">",
+              -1.5
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              "<",
+              1.5
+            ]
+          }
+        ]
+      }
+    },
+    "c_drag_left_medium": {
+      "name": "中速向左拖动",
+      "description": "移动开启，且角色正以对应横向速度被拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
+      "group": "玩家交互",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              ">",
+              -3.5
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              "<=",
+              -1.5
+            ]
+          }
+        ]
+      }
+    },
+    "c_drag_left_fast": {
+      "name": "快速向左拖动",
+      "description": "移动开启，且角色正以对应横向速度被拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
+      "group": "玩家交互",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              "<=",
+              -3.5
+            ]
+          }
+        ]
+      }
+    },
+    "c_drag_right_medium": {
+      "name": "中速向右拖动",
+      "description": "移动开启，且角色正以对应横向速度被拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
+      "group": "玩家交互",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              ">=",
+              1.5
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              "<",
+              3.5
+            ]
+          }
+        ]
+      }
+    },
+    "c_drag_right_fast": {
+      "name": "快速向右拖动",
+      "description": "移动开启，且角色正以对应横向速度被拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
+      "group": "玩家交互",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.relativeVx]",
+              ">=",
+              3.5
+            ]
+          }
+        ]
+      }
+    },
+    "c_throw": {
+      "name": "正在抛掷",
+      "description": "移动及抛掷开关开启，且角色正处于抛掷状态。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.throwEnabled]",
+              "==",
+              true
+            ]
+          }
+        ]
+      }
+    }
+  },
   "functionGroups": [
     "待机",
     "拖动与抛掷",
@@ -84,11 +421,7 @@
       "conditions": {
         "all": [
           {
-            "compare": [
-              "[self.idle]",
-              "==",
-              true
-            ]
+            "compound": "c_idle"
           },
           {
             "compare": [
@@ -301,11 +634,7 @@
       "conditions": {
         "all": [
           {
-            "compare": [
-              "[self.idle]",
-              "==",
-              true
-            ]
+            "compound": "c_idle"
           },
           {
             "compare": [
@@ -514,36 +843,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">",
-              -1.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<",
-              1.5
-            ]
-          }
-        ]
+        "compound": "c_drag_slow"
       },
       "actions": [
         {
@@ -606,36 +906,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">",
-              -3.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<=",
-              -1.5
-            ]
-          }
-        ]
+        "compound": "c_drag_left_medium"
       },
       "actions": [
         {
@@ -698,29 +969,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<=",
-              -3.5
-            ]
-          }
-        ]
+        "compound": "c_drag_left_fast"
       },
       "actions": [
         {
@@ -783,36 +1032,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">=",
-              1.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<",
-              3.5
-            ]
-          }
-        ]
+        "compound": "c_drag_right_medium"
       },
       "actions": [
         {
@@ -875,29 +1095,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">=",
-              3.5
-            ]
-          }
-        ]
+        "compound": "c_drag_right_fast"
       },
       "actions": [
         {
@@ -960,29 +1158,7 @@
         "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.throwEnabled]",
-              "==",
-              true
-            ]
-          }
-        ]
+        "compound": "c_throw"
       },
       "actions": [
         {
@@ -1316,11 +1492,7 @@
         "吸附"
       ],
       "conditions": {
-        "compare": [
-          "[self.snapIdle]",
-          "==",
-          true
-        ]
+        "compound": "c_snap_idle"
       },
       "actions": [
         {
@@ -1528,11 +1700,7 @@
             ]
           },
           {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "compound": "c_ready"
           }
         ]
       },
@@ -1618,11 +1786,7 @@
             ]
           },
           {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "compound": "c_ready"
           }
         ]
       },
@@ -1832,11 +1996,7 @@
             ]
           },
           {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "compound": "c_ready"
           }
         ]
       },
@@ -2141,11 +2301,7 @@
             ]
           },
           {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "compound": "c_ready"
           }
         ]
       },
@@ -2735,11 +2891,7 @@
             "event": "menu.actionSelected"
           },
           {
-            "compare": [
-              "[self.interactionReady]",
-              "==",
-              true
-            ]
+            "compound": "c_ready"
           }
         ]
       },
@@ -2769,11 +2921,7 @@
   "rules": {
     "r004": {
       "conditions": {
-        "compare": [
-          "[self.interactionReady]",
-          "==",
-          true
-        ]
+        "compound": "c_ready"
       },
       "selection": [
         {
