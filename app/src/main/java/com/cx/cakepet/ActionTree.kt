@@ -101,8 +101,7 @@ internal object ActionTree {
             val old=EngineRegistry.strings(node.optJSONArray("modes"))
             if(mode in old) {
                 val remaining=old.filter { it!=mode }
-                if(remaining.isEmpty()) remove(array,node)
-                else node.put("modes",JSONArray().apply { remaining.forEach { put(it) } })
+                node.put("modes",JSONArray().apply { remaining.forEach { put(it) } })
             }
         }
     }

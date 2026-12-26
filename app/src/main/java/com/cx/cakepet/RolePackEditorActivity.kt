@@ -1663,10 +1663,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 preview.isClickable = allowPat
             }
         }
-        if (!displayReady()) {
-            menuCard("素材包无法显示",
-                "没有可显示的图片帧，点击检查动画资源",
-                android.R.drawable.ic_dialog_alert, danger = true) { modes() }
+        val allIssues=diagnostics().all()
+        if(allIssues.isNotEmpty()) {
+            menuCard("素材包异常","共 ${allIssues.size} 项，点击查看具体问题",
+                android.R.drawable.ic_dialog_alert) { PackDiagnostics.show(this,roleName,allIssues) }
         }
         val report = RolePackNormalizer.report(draft)
         if (report != null) {
@@ -2155,18 +2155,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     frameStart, heading.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 heading.setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.cp_note)),
                     frameStart, heading.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                if (!playableMode(key)) {
-                    val warningStart = heading.length
-                    heading.append(" · 无效动画")
-                    heading.setSpan(android.text.style.AbsoluteSizeSpan(10, true),
-                        warningStart, heading.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    heading.setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.cp_danger)),
-                        warningStart, heading.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                label.addView(text("", 13f).apply {
+                val titleRow=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+                titleRow.addView(text("", 13f).apply {
                     setText(heading, TextView.BufferType.SPANNABLE)
                     setPadding(0, 0, 0, 0)
-                })
+                    maxLines=1; ellipsize=TextUtils.TruncateAt.END
+                },LinearLayout.LayoutParams(-2,-2,1f))
+                issueBadge(titleRow,key,diagnostics().mode(key))
+                label.addView(titleRow)
                 val kind = playbackKind(mode)
                 val duration = mode.optJSONObject("duration")
                 val playback = when (kind) {
@@ -4512,6 +4508,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                              folderCount: String? = null,
                              folderOpened: Boolean = false, disabledClick: (() -> Unit)? = null,
                              conditionFirst: Boolean = false,
+                             issues: List<PackDiagnostics.Issue> = emptyList(),
                              click: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -4569,6 +4566,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun addTitle(row: LinearLayout, size: Float) {
             row.addView(text(title,size).apply { setPadding(0,0,0,0); maxLines=1; ellipsize=TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-2,-2).apply { weight=0f })
+            if(issues.isNotEmpty()) {
+                (row.getChildAt(0) as? TextView)?.layoutParams=LinearLayout.LayoutParams(-2,-2,1f)
+            }
             disabledClick?.let { action ->
                 row.addView(v2Text("禁用",10f).apply {
                     setTextColor(android.graphics.Color.WHITE)
@@ -4577,6 +4577,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     setOnClickListener { action() }
                 },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(5) })
             }
+            issueBadge(row,title,issues,click)
         }
         if (folderCount != null) {
             val headingRow = LinearLayout(this).apply {
@@ -4836,6 +4837,32 @@ open class RolePackEditorActivity : AppCompatActivity() {
         setLineSpacing(px(1).toFloat(), 1f)
     }
     private fun v2Note(value: String): TextView = v2Text(value, 12f).apply { setTextColor(getColor(R.color.cp_note)) }
+    private var diagnosticRoot: JSONObject?=null
+    private var diagnosticCache: PackDiagnostics?=null
+    private fun diagnostics():PackDiagnostics {
+        if(diagnosticRoot !== root || diagnosticCache==null) {
+            diagnosticRoot=root
+            diagnosticCache=PackDiagnostics(root) { res ->
+                if(linkedReadOnly) PackDiagnostics.imageProblem(this,linkedPack.rootPath,RoleSource.ASSETS,res)
+                else PackDiagnostics.imageProblem(this,id,RoleSource.FILES,res)
+            }
+        }
+        return diagnosticCache!!
+    }
+    private fun issueBadge(row:LinearLayout,title:String,issues:List<PackDiagnostics.Issue>,edit:(()->Unit)?=null) {
+        if(issues.isEmpty()) return
+        row.addView(PackDiagnostics.badge(this,issues,title,edit),LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(5) })
+    }
+    private fun issueTitle(body:LinearLayout,title:String,issues:List<PackDiagnostics.Issue>) {
+        if(issues.isEmpty() || body.childCount==0) return
+        val old=body.getChildAt(0)
+        if(old is LinearLayout) { issueBadge(old,title,issues); return }
+        body.removeViewAt(0)
+        val heading=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; orientation=LinearLayout.HORIZONTAL }
+        heading.addView(old,LinearLayout.LayoutParams(-2,-2))
+        issueBadge(heading,title,issues)
+        body.addView(heading,0,LinearLayout.LayoutParams(-1,-2))
+    }
     private fun v2CompactNote(value: String): TextView = v2Text(value,10f).apply {
         setTextColor(getColor(R.color.cp_note))
     }
@@ -4847,6 +4874,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                              help: String? = null, trailing: String = "⋮",
                              trailingDescription: String = "更多操作",
                              trailingClick: (() -> Unit)? = null,
+                             issues: List<PackDiagnostics.Issue> = emptyList(),
                              toggle: () -> Unit): LinearLayout {
         val row=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
@@ -4871,6 +4899,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             addView(v2CompactNote(count).apply { maxLines=1 },LinearLayout.LayoutParams(-2,-2).apply {
                 leftMargin=px(if(help!=null) 2 else 5)
             })
+            issueBadge(this,title,issues)
+            if(issues.isNotEmpty()) (getChildAt(1) as? TextView)?.layoutParams=LinearLayout.LayoutParams(-2,-2,1f)
         }
         body.addView(heading,LinearLayout.LayoutParams(-1,-2))
         if(summary.isNotBlank()) body.addView(v2CompactNote(summary).apply {
@@ -5278,7 +5308,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var count=0
             functions?.keys()?.forEach { id ->
                 val fn=functions.optJSONObject(id)
-                val issues=if(fn==null) listOf("功能结构不受支持") else EngineRegistry.Catalog.inspectFunction(v2ExpandedFunction(fn),variables)
+                val issues=if(fn==null) listOf("功能结构不受支持") else diagnostics().function(fn).all.map { "${it.location}：${it.message}" }
                 if(issues.isNotEmpty()) {
                     count++
                     val card=v2Section()
@@ -5511,7 +5541,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2ConditionTree(node: JSONObject, edit: () -> Unit, menu: (() -> Unit)? = null, depth: Int = 0,
-                                compactTree: Boolean = false, collapsed: MutableSet<JSONObject>? = null): LinearLayout {
+                                compactTree: Boolean = false, collapsed: MutableSet<JSONObject>? = null,
+                                report: PackDiagnostics.Report? = null): LinearLayout {
         val kind = listOf("all", "any", "not").firstOrNull { node.has(it) }
         if (kind == null) {
             val title=v2ConditionLabel(node)
@@ -5519,6 +5550,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val body=row.getChildAt(0) as LinearLayout
             body.removeViewAt(0)
             body.addView(v2TitleWithHelp(title,v2PickerHelp(node),13f),0)
+            issueTitle(body,title,report?.at(node).orEmpty())
             return row
         }
         val children = if (kind == "not") listOfNotNull(node.optJSONObject("not")) else EngineRegistry.objects(node.optJSONArray(kind))
@@ -5533,7 +5565,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     if(open) "" else v2CompactList(children.map(::v2ConditionLabel),2),
                     open,13f,trailing=if(menu!=null) "⋮" else "›",
                     trailingDescription=if(menu!=null) "更多操作" else "编辑逻辑组合",
-                    trailingClick=menu ?: edit) {
+                    trailingClick=menu ?: edit,issues=report?.at(node).orEmpty()) {
                     open=!open
                     if(open) collapsed?.remove(node) else collapsed?.add(node)
                     drawHeader()
@@ -5543,7 +5575,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             // Insert the header before adding the children to keep its index stable.
             drawHeader()
             children.forEach { child ->
-                nested.addView(v2ConditionTree(child,edit,depth=depth+1,compactTree=true,collapsed=collapsed),
+                nested.addView(v2ConditionTree(child,edit,depth=depth+1,compactTree=true,collapsed=collapsed,report=report),
                     LinearLayout.LayoutParams(-1,-2).apply { leftMargin=if(depth<3) px(8) else 0; topMargin=px(5) })
             }
             nested.visibility=if(open) View.VISIBLE else View.GONE
@@ -5585,6 +5617,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 v2SceneMatches(JSONObject().put("all", v2Array(selected)), branch)
             }
         }
+        val reports=diagnostics().functions()
         val groups = (jsonStrings(root.optJSONArray("functionGroups")) +
             entries.flatMap { jsonStrings(it.second.optJSONArray("groups")) } + "未分组").distinct()
         for (group in groups) {
@@ -5595,7 +5628,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             if(v2Filters.isNotEmpty() && members.isEmpty()) continue
             val folderCard=functionItem(panel, group, "", 0, immediate = true, folderCount = "${members.size}项",
                 folderOpened = group in v2Expanded || v2Filters.isNotEmpty(),
-                disabledClick = if(group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null) {
+                disabledClick = if(group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null,
+                issues=members.flatMap { reports[it.first].orEmpty() }.distinct()) {
                 if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
             }
             if(group!="未分组") folderCard.addView(v2Text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
@@ -5604,7 +5638,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
                 val card = functionItem(panel, fn.optString("name", key),
                     "条件：" + summary.ifBlank { "未配置" }, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
-                    disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null) { v2FunctionEditor(key) }
+                    disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null,
+                    issues=reports[key].orEmpty()) { v2FunctionEditor(key) }
                 (card.getChildAt(0) as? LinearLayout)?.let { labels ->
                     for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
                 }
@@ -5648,7 +5683,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(members.isEmpty()) container.addView(v2Text("暂无关联功能，可在素材包中创建。",12f))
         members.forEach { (key,fn) ->
             functionItem(container,fn.optString("name",key),fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),0,
-                description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel)) {
+                description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel),issues=diagnostics().function(fn).all) {
                 if(linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
             }
         }
@@ -5786,6 +5821,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
+                val report=diagnostics().function(fn,scope())
                 val branches = (if (current.has("any")) EngineRegistry.objects(current.optJSONArray("any")) else listOf(current)).ifEmpty { listOf(JSONObject().put("all", JSONArray())) }
                 fun saveBranches(items: List<JSONObject>) {
                     fn.put("conditions", if (items.size == 1) items.first() else JSONObject().put("any", v2Array(items)))
@@ -5800,7 +5836,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     help="设置功能在什么情况下执行。同一组条件需要同时满足，多组条件只需满足其中一组。",
                     trailing=if(conditionsOpen) "＋ 条件" else "›",
                     trailingDescription=if(conditionsOpen) "添加条件组合" else "展开条件",
-                    trailingClick=if(conditionsOpen) ({ addBranch() }) else null) {
+                    trailingClick=if(conditionsOpen) ({ addBranch() }) else null,issues=report.conditions) {
                     conditionsOpen=!conditionsOpen; drawConditions()
                 })
                 if(!conditionsOpen) return
@@ -5821,7 +5857,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val groupOpen=branch !in collapsedConditionBranches
                     val groupHeader=v2TreeHeader(if(branches.size==1) "同时满足" else "条件组合 ${index+1} · 同时满足",
                         "${facts.size} 项",if(groupOpen) "" else v2ConditionSummary(branch),groupOpen,13f,
-                        trailingClick={
+                        issues=report.at(branch),trailingClick={
                             optionsDialog("条件组合",listOf("查看执行关系","编辑逻辑组合","复制组合","封装为复合条件","删除组合")) { option ->
                                 when(option) {
                                     0 -> openRelationship(branch)
@@ -5861,7 +5897,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                     4 -> v2EditCondition(fact,scope()) { updated -> saveFacts(facts.mapIndexed { n,f -> if(n==i) updated else f }) }
                                 }
                             }
-                        }, compactTree=true, collapsed=collapsedConditionGroups)
+                        }, compactTree=true, collapsed=collapsedConditionGroups,report=report)
                         block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5); leftMargin = px(8) })
                     }
                     block.addView(v2TreeAdd("＋ 条件") {
@@ -5875,6 +5911,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun drawActions() {
                 actions.removeAllViews()
                 val count=fn.optJSONArray("actions")?.length() ?: 0
+                val report=diagnostics().function(fn,scope())
                 actions.addView(v2TreeHeader("行为","$count 项",v2FunctionSummary(fn),actionsOpen,15f,
                     help="依次执行满足条件的行为。行为可以嵌套组合，前面修改的变量可供后续行为使用。",
                     trailing=if(actionsOpen) "＋ 行为" else "›",
@@ -5883,7 +5920,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         v2ChooseAction(scope(),fn.optJSONObject("conditions")) { a ->
                             fn.getJSONArray("actions").put(a); drawActions()
                         }
-                    }) else null) {
+                    }) else null,issues=report.actions) {
                     actionsOpen=!actionsOpen; drawActions()
                 })
                 if(!actionsOpen) return
@@ -5947,7 +5984,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             guard?.let { "执行条件：" + v2ConditionSummary(it) },
                             if(weighted) "权重 " + v2FormulaDisplay(ActionTree.weight(a)) else null).joinToString("\n")
                         val row=if(group) v2TreeHeader(v2ActionLabel(a),"${ActionTree.children(a).size} 项行为",
-                            summary,groupOpen,13f,trailingClick={ menu() }) {
+                            summary,groupOpen,13f,trailingClick={ menu() },issues=report.at(a)) {
                             if(!collapsedActions.add(a)) collapsedActions.remove(a)
                             drawActions()
                         } else v2EditRow(v2ActionLabel(a),summary,{ editParameters() },{ menu() }).apply {
@@ -5956,6 +5993,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 textSize=10f
                                 (layoutParams as? LinearLayout.LayoutParams)?.topMargin=px(1)
                             }
+                            issueTitle(body,v2ActionLabel(a),report.at(a))
                             if(a.optString("type")=="animation.set") {
                                 val modes=jsonStrings(a.optJSONArray("modes"))
                                 val cached=actionPreviews[a]
@@ -5989,11 +6027,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val continuationCard = v2Section()
             fun drawContinuation() {
                 continuationCard.removeAllViews()
-                continuationCard.addView(v2Header("持续动画条件", fn.optJSONObject("continuation")?.let(::v2ConditionLabel) ?: "未设置") {
+                val header=v2Header("持续动画条件", fn.optJSONObject("continuation")?.let(::v2ConditionLabel) ?: "未设置") {
                     v2EditCondition(fn.optJSONObject("continuation") ?: JSONObject().put("all", JSONArray()), scope()) {
                         fn.put("continuation", it); drawContinuation(); redrawOther()
                     }
-                })
+                }
+                val issues=diagnostics().function(fn,scope()).other
+                if(issues.isNotEmpty()) issueBadge(header,"持续动画条件",issues)
+                continuationCard.addView(header)
                 if (fn.has("continuation")) continuationCard.addView(button("移除持续条件") { fn.remove("continuation"); drawContinuation(); redrawOther() })
             }
             drawContinuation()
@@ -6049,9 +6090,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
                     .put("groups", v2Array(groups)).put("enabled",enabled)
-                // An open editor may hold a reference removed by another management window.
-                for (field in listOf("conditions","continuation")) fn.optJSONObject(field)?.let { CompoundConditions.expand(root,it,scope()) }
-                ActionTree.nodes(fn.optJSONArray("actions")).forEach { a -> a.optJSONObject("conditions")?.let { CompoundConditions.expand(root,it,scope()) } }
+                // Keep abnormal references editable; the diagnostics show their exact locations.
                 if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))) require(ActionTree.leaves(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
                 if (key == null || currentScope != originalScope) {
                     val issues = EngineRegistry.Catalog.inspectFunction(v2ExpandedFunction(fn), root.optJSONObject("variables")).filterNot { it == "未配置行为" }

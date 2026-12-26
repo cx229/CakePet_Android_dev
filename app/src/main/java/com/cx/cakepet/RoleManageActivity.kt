@@ -461,7 +461,9 @@ class RoleManageActivity : AppCompatActivity() {
         private val players = mutableMapOf<String, PreviewPlayer>()
         private val mgrCache = mutableMapOf<String, ImageModeManager>()
         private val mgrVersions = mutableMapOf<String, Long>()
+        private val issueCache=mutableMapOf<String,Pair<Long,List<PackDiagnostics.Issue>>>()
         fun invalidateChangedPreviews() {
+            issueCache.keys.toList().forEach { id -> if(issueCache[id]?.first!=RolePackEditing.revision(id)) issueCache.remove(id) }
             mgrCache.keys.toList().forEach { id ->
                 if (mgrVersions[id] != RolePackEditing.revision(id)) mgrCache.remove(id)
             }
@@ -531,6 +533,10 @@ class RoleManageActivity : AppCompatActivity() {
             val name = holder.name ?: return
             val thumb = holder.thumb ?: return
             name.text = role.displayName
+            val revision=RolePackEditing.revision(role.id)
+            val issues=issueCache[role.id]?.takeIf { it.first==revision }?.second
+                ?: PackDiagnostics.forRole(ctx,role).also { issueCache[role.id]=revision to it }
+            holder.bindIssues(role,issues)
             // 已加入首页的实例数量：小号灰字紧跟标题后实时显示（如 "(2)"）。
             holder.count?.let { bindCount(it, role.id) }
             holder.updateTitleWidth()
@@ -585,6 +591,18 @@ class RoleManageActivity : AppCompatActivity() {
             val name: TextView? = itemView.findViewById(R.id.role_name)
             val count: TextView? = itemView.findViewById(R.id.role_count)
             private val titleRow: LinearLayout? = itemView.findViewById(R.id.role_title_row)
+            private var issueView:TextView?=null
+            fun bindIssues(role:RoleDescriptor,issues:List<PackDiagnostics.Issue>) {
+                issueView?.let { titleRow?.removeView(it) }
+                issueView=null
+                if(issues.isNotEmpty()) {
+                    val badge=PackDiagnostics.badge(this@RoleManageActivity,issues,role.displayName) { startActivity(Intent(this@RoleManageActivity,RolePackEditorActivity::class.java).putExtra("role_id",role.id)) }
+                    titleRow?.addView(badge,LinearLayout.LayoutParams(-2,-2).apply {
+                        leftMargin=(5*itemView.resources.displayMetrics.density+.5f).toInt()
+                    })
+                    issueView=badge
+                }
+            }
 
             /**
              * Reserve the count label's natural (single-line) width first.
@@ -601,7 +619,8 @@ class RoleManageActivity : AppCompatActivity() {
                 ).toInt() + badge.compoundPaddingLeft + badge.compoundPaddingRight
                 val margin = (badge.layoutParams as? ViewGroup.MarginLayoutParams)
                     ?.let { it.marginStart + it.marginEnd } ?: 0
-                val available = (row.width - naturalCountWidth - margin).coerceAtLeast(1)
+                val issueWidth=issueView?.let { v -> kotlin.math.ceil(v.paint.measureText(v.text.toString()).toDouble()).toInt()+v.compoundPaddingLeft+v.compoundPaddingRight+(v.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin.let { it ?: 0 } } ?: 0
+                val available = (row.width - naturalCountWidth - margin - issueWidth).coerceAtLeast(1)
                 if (title.maxWidth != available) title.maxWidth = available
             }
 
