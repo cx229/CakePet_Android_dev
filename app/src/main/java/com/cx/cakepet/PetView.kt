@@ -409,11 +409,7 @@ class PetView @JvmOverloads constructor(
             registry.event("input.dragStart")
             registry.action("physics.detach") { _, _ -> detachForDrag() }
             registry.action("physics.climbExit") { _, _ -> restoreBaseGravity() }
-            registry.action("physics.leapStop") { _, _ ->
-                flying = false; pendingLeapMode = null
-                physics.inLeapFlight = false; physics.suppressBounce = false
-                imageManager.isFlying = false
-            }
+            registry.action("physics.leapStop") { _, _ -> stopLeapFlightToIdle() }
             registry.action("movement.forageStop") { _, _ -> clearConfiguredForage() }
             registry.action("movement.drag") { a, _ ->
                 if (a.optBoolean("enabled")) {
@@ -465,8 +461,10 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.visible") { configuredVisible }
             registry.bindFoodQuery { foodQueryObjects }
             registry.action("food.lure.start") { a, c ->
-                val target = c.value(a.opt("target")) as? Map<*, *>
-                if (target?.get("object") != null && target["source"] != "role") {
+                val raw = c.value(a.opt("target")) as? Map<*, *> ?: return@action
+                val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] }
+                if (target?.get("object") != null && canTriggerInteraction() && configuredVisible) {
+                    val changed=configuredLureTarget !== target["object"] || configuredLureSnap==null
                     stopTargetMovement()
                     configuredLureTarget = target["object"]
                     configuredLureSnap = physics.isSnapped
@@ -475,18 +473,22 @@ class PetView @JvmOverloads constructor(
                     val x = (target["relativeX"] as? Number)?.toFloat()
                     val y = (target["relativeY"] as? Number)?.toFloat()
                     if (x != null && y != null) faceFoodLure(x, y)
+                    if(changed) dispatchFunctionEvent("food.lureStarted")
                 }
             }
             registry.action("movement.forage") { a, c ->
-                val target = c.value(a.opt("target")) as? Map<*, *>
+                val raw = c.value(a.opt("target")) as? Map<*, *> ?: return@action
+                val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] && it["inActivityRange"]==true }
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
-                if (x != null && y != null && target?.get("object") != null && target["source"] != "role" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool) {
+                if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb) {
+                    val changed=configuredForageTarget !== target["object"] || !forageActive
                     stopTargetMovement()
                     configuredForageTarget = target["object"]
                     forageActive = true
                     forageTargetX = x; forageTargetY = y
                     imageManager.forageSelected = configuredForageTarget != null
+                    if(changed) dispatchFunctionEvent("food.forageStarted")
                 }
             }
             registry.variable("self.relativeVx") { if (width > 0) physics.vx.toDouble() / width else 0.0 }
@@ -535,19 +537,18 @@ class PetView @JvmOverloads constructor(
             registry.action("physics.throw") { a, c ->
                 val vx = c.number(a.opt("vx"))
                 val vy = c.number(a.opt("vy"))
-                val coefficient = c.number(a.opt("coefficient"))
-                if (vx != null && vy != null && coefficient != null) {
+                val coefficient = if(a.has("coefficient")) c.number(a.opt("coefficient")) else 1.0
+                if (vx != null && vy != null && coefficient != null && physics.throwEnabled && !useStaticPool && !physics.isDragging && !physics.isSnapped && !flying) {
                     startPhysicalThrow(vx.toFloat(), vy.toFloat(), coefficient.toFloat())
                 }
             }
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
-            registry.action("animation.reselect") { _, _ -> dispatchFunctionEvent("state.resume") }
+            registry.action("animation.reselect") { _, c -> if(c.event!="animation.selection") dispatchFunctionEvent("animation.selection") }
             registry.action("velocity.set") { a, c ->
                 stopTargetMovement()
                 val x = c.number(a.opt("x"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
                 val y = c.number(a.opt("y"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
                 physics.vx = x; physics.vy = y
-                physics.isThrowing = false
             }
             registry.action("physics.climb") { a, c ->
                 c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(::setClimb)

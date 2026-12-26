@@ -29,7 +29,7 @@ internal class EngineRegistry {
 
         fun ownPropertyGroup(scope: String) = when (scope) { "role" -> "角色属性"; "food" -> "食物属性"; "preview" -> "预览属性"; else -> "自身属性" }
         fun ownSettingGroup(scope: String) = when (scope) { "role" -> "角色设置"; "food" -> "食物设置"; "preview" -> "预览设置"; else -> "自身设置" }
-        fun conditionGroupOrder(scope: String) = listOf("逻辑组合", "自定义变量", "玩家交互", "角色状态", "移动与位置", "角色交互", "食物交互", ownPropertyGroup(scope), ownSettingGroup(scope), "时间与计时", "系统环境", "角色生命周期")
+        fun conditionGroupOrder(scope: String) = listOf("逻辑组合", "自定义变量", "玩家交互", "角色状态", "移动与位置", "角色交互", "食物交互", ownPropertyGroup(scope), ownSettingGroup(scope), "时间与计时", "系统环境", "动画与碎碎念", "角色生命周期")
         fun actionGroupOrder(scope: String) = listOf("动画与碎碎念", "自定义变量", ownPropertyGroup(scope), "移动与物理", "食物交互", "角色操作", "时间与计时", ownSettingGroup(scope), "反馈")
         fun eventGroup(d: Capability): String = when (d.category) {
             "input", "menu" -> "玩家交互"
@@ -38,11 +38,16 @@ internal class EngineRegistry {
             "config" -> "角色设置"
             "time" -> "时间与计时"
             "environment" -> "系统环境"
-            "food", "object" -> "食物交互"
+            "food" -> "食物交互"
+            "animation" -> "动画与碎碎念"
+            "object" -> "食物生命周期"
+            "preview" -> "预览生命周期"
             else -> "角色生命周期"
         }
         fun variableGroup(d: Capability, scope: String): String = when {
-            d.category == "input" -> "玩家交互"
+            d.category == "input" || d.id=="self.dragging" -> "玩家交互"
+            d.id=="self.config.alpha" || d.id=="self.facing" -> ownPropertyGroup(scope)
+            d.id=="self.animation" -> "动画与碎碎念"
             d.category == "time" -> "时间与计时"
             d.category == "environment" -> "系统环境"
             d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> ownSettingGroup(scope)
@@ -69,16 +74,19 @@ internal class EngineRegistry {
         }
         // Legacy IDs remain executable, but duplicate and internal entries are not
         // repeated in the ordinary authoring catalog.
-        val hiddenVariables = setOf("self.relativeVx","self.relativeVy","self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom","self.config.scale","self.targetDistance","self.config.forageEnabled","self.timers","self.appPackage")
+        val hiddenVariables = setOf("self.relativeVx","self.relativeVy","self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom","self.config.scale","self.targetDistance","self.config.forageEnabled","self.timers","self.appPackage","self.appName","self.timeMinute","self")
         fun variableName(d: Capability): String = d.name.substringBefore("（")
         fun variableUnit(id: String): String = when {
-            id in setOf("self.vx","self.vy") -> "px/s"
+            id in setOf("self.vx","self.vy") || id.endsWith(".vx") || id.endsWith(".vy") -> "px/s"
+            id.endsWith(".viewWidth") || id.endsWith(".viewHeight") || id.endsWith(".x") || id.endsWith(".y") -> "px"
+            id.endsWith(".alpha") -> "%"
+            id in setOf("self.xRatio","self.yRatio","self.config.leapProbability") -> "%"
             id == "self.relativeVx" -> "rw/s"
             id == "self.relativeVy" -> "rh/s"
             id in setOf("self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom") -> "rw"
             id.startsWith("self.edge") || id in setOf("self.x","self.y","self.viewWidth","self.viewHeight") || id.endsWith(".distancePx") -> "px"
             id in setOf("self.holdSeconds","self.sinceInteraction","self.sinceAppeared","self.appSeconds") -> "s"
-            id in setOf("self.battery","self.config.alpha","self.config.feedingFishAlpha","self.config.thinkingAlpha") -> "%"
+            id in setOf("self.battery","self.config.alpha", "self.config.thinkingAlpha") -> "%"
             id == "self.config.maxSpeed" -> "px/s"
             id == "self.config.snapThreshold" -> "px"
             id == "self.config.gravity" -> "px/s²"
@@ -185,8 +193,8 @@ internal class EngineRegistry {
             "food.name.set" -> "为当前食物设置名称，角色可以按名称区分不同食物。"
             "self.packName" -> "当前角色使用的素材包名称。"
             "self.targetMoving" -> "角色是否正在向目标靠近或远离。"
-            "facing.target" -> "朝向查询或事件提供的对象。"
-            "movement.approach" -> "沿可活动方向靠近目标，达到指定间距后结束。距离和速度以自身角色宽度为单位。"
+            "facing.target" -> "朝向指定对象或对象变量。"
+            "movement.approach" -> "沿可活动方向靠近目标，达到指定间距后结束。px 为像素，rw 为角色当前显示窗口宽度。"
             "movement.retreat" -> "沿可活动方向远离目标，达到指定间距后结束。"
             "movement.targetStop" -> "结束当前目标移动。"
             "physics.leapTo" -> "使用现有飞跃能力飞向目标附近的可落地边缘。"
@@ -202,7 +210,7 @@ internal class EngineRegistry {
             "role.reset" -> "角色执行复位时触发。"
             "state.resume" -> "引擎恢复常规活动时触发。"
             "config.movementChanged" -> "角色移动相关设置发生变化时触发。"
-            "food.consumed" -> "角色吃到食物时触发，可读取食物及其相对位置。"
+            "food.consumed" -> "角色吃到食物时触发，可按名称筛选，并按需保存本次食物。食物被消耗后，本次执行仍可读取事件中的属性。"
             "food.lureLost" -> "原本吸引角色的食物目标失效时触发。"
             "food.forageRequested" -> "引擎请求寻找觅食目标时触发，不表示已经开始移动。"
             "physics.throwEnded" -> "角色结束抛掷状态时触发，不一定是落地。"
@@ -321,12 +329,12 @@ internal class EngineRegistry {
             "vx" -> "横向速度"; "vy" -> "纵向速度"; "coefficient" -> "系数"; "x" -> "横向位置或速度"; "y" -> "纵向位置或速度"
             "value" -> "值"; "limit" -> "上限"; "enabled" -> "启用"; "speed" -> "速度"
             "canSnap" -> "可以吸附"; "snapSide" -> "吸附边缘"; "landingSide" -> "落地边缘"; "relativeX" -> "相对横向位置"; "relativeY" -> "相对纵向位置"; "food" -> "食物"; "foodOwner.config.feedGrowEnabled" -> "食物所属角色的投食放大开关"; "foodOwner.config.feedGrowFactor" -> "食物所属角色的投食放大倍率"
-            "edge" -> "活动边缘"; "threshold" -> "距离（角色宽度）"
+            "edge" -> "活动边缘"; "threshold" -> "距离"
             "target.name" -> "目标名称"; "target.packName" -> "目标素材包名称"; "target.distance" -> "目标距离"
-            "xRatio" -> "横向位置（0～1）"; "yRatio" -> "纵向位置（0～1）"
-            "count" -> "点击次数"; "seconds" -> "时长（秒）"; "timer" -> "倒计时名称"; "minute" -> "一天中的分钟"; "weekday" -> "星期"; "package" -> "应用包名"; "oldPackage" -> "原应用包名"; "battery" -> "电量（%）"; "orientation" -> "屏幕方向"
+            "xRatio" -> "横向位置"; "yRatio" -> "纵向位置"
+            "count" -> "点击次数"; "seconds" -> "时长"; "timer" -> "倒计时名称"; "minute" -> "一天中的分钟"; "weekday" -> "星期"; "package" -> "应用包名"; "oldPackage" -> "原应用包名"; "battery" -> "电量"; "orientation" -> "屏幕方向"
             "setting" -> "设置项"; "oldValue" -> "修改前的值"; "newValue" -> "修改后的值"; "operation" -> "修改方式"
-            "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长（ms）"
+            "variable" -> "变量"; "objectType" -> "对象类型"; "resume" -> "恢复动画选择"; "duration" -> "时长"
             else -> id
         }
     
@@ -373,7 +381,7 @@ internal class EngineRegistry {
             Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "失去食物吸引", listOf("role"), "food", "", listOf()),
             Capability("food.forageRequested", "尝试寻找食物", listOf("role"), "food", "", listOf()),
-            Capability("input.dragEnd", "松开角色", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
+            Capability("input.dragEnd", "结束拖动", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
             Capability("physics.throwEnded", "抛掷落地", listOf("role"), "physics", "", listOf(Parameter("landingSide", "edge", false, listOf(), null))),
             Capability("physics.bounce", "边界反弹", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null), Parameter("speed", "number", true, listOf(), null))),
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
@@ -416,13 +424,13 @@ internal class EngineRegistry {
             Capability("self.edgeTop", "距上边缘", listOf("role"), "self", "number"),
             Capability("self.edgeBottom", "距下边缘", listOf("role"), "self", "number"),
             Capability("self.animation", "当前动画", listOf("role"), "self", "string"),
-            Capability("self.target", "当前目标", listOf("role"), "self", "object"),
+            Capability("self.target", "当前移动目标", listOf("role"), "self", "object"),
             Capability("self.targetDistance", "当前目标距离", listOf("role"), "self", "number"),
-            Capability("self.roleCount", "附近可见角色数量", listOf("role"), "self", "number"),
+            Capability("self.roleCount", "其他可见角色数量", listOf("role"), "self", "number"),
             Capability("self.foodCount", "可见食物数量", listOf("role"), "self", "number"),
             Capability("self.name", "角色名称", listOf("role"), "self", "string"),
             Capability("self.packName", "素材包名称", listOf("role"), "self", "string"),
-            Capability("self.targetMoving", "目标移动状态", listOf("role"), "self", "boolean"),
+            Capability("self.targetMoving", "正在向目标移动", listOf("role"), "self", "boolean"),
             Capability("self.scale", "大小", listOf("role"), "self", "number"),
             Capability("self.climbing", "攀岩状态", listOf("role"), "self", "boolean"),
             Capability("self.vy", "纵向速度", listOf("role"), "self", "number"),
@@ -459,11 +467,11 @@ internal class EngineRegistry {
             Capability("timer.pause", "暂停倒计时", listOf("role"), "time", parameters = listOf(Parameter("timer", "string"))),
             Capability("timer.resume", "恢复倒计时", listOf("role"), "time", parameters = listOf(Parameter("timer", "string"))),
             Capability("menu.open", "打开角色菜单", listOf("role"), "menu"),
-            Capability("role.freeze", "定格当前画面", listOf("role"), "property"),
+            Capability("role.freeze", "生成定格画面", listOf("role"), "property"),
             Capability("role.returnHome", "角色归位", listOf("role"), "property"),
             Capability("movement.position", "移动到指定位置", listOf("role"), "movement", parameters = listOf(Parameter("xRatio","number"),Parameter("yRatio","number"),Parameter("speed","number",false,defaultValue="1"))),
             Capability("movement.stop", "停止移动", listOf("role"), "movement"),
-            Capability("food.create", "创建食物", listOf("role"), "food"),
+            Capability("food.create", "投放食物", listOf("role"), "food"),
             Capability("config.set", "修改角色设置", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("operation", "string"), Parameter("value", "value", false))),
             Capability("food.name.set", "设置食物名称", listOf("food"), "property", parameters = listOf(Parameter("name", "string"))),
             Capability("facing.target", "朝向对象", listOf("role"), "facing", parameters = listOf(Parameter("target", "object"))),
@@ -472,7 +480,7 @@ internal class EngineRegistry {
             Capability("movement.targetStop", "停止目标移动", listOf("role"), "movement"),
             Capability("physics.leapTo", "向对象飞跃", listOf("role"), "physics", parameters = listOf(Parameter("target", "object"))),
             Capability("physics.detach", "退出吸附", listOf("role"), "physics", "", listOf()),
-            Capability("physics.climbExit", "退出攀爬", listOf("role"), "physics", "", listOf()),
+            Capability("physics.climbExit", "退出攀岩", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
@@ -491,11 +499,11 @@ internal class EngineRegistry {
             Capability("animation.set", "设置动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
             Capability("thinking.set", "设置碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("cycle", "hold", "off"), "cycle"), Parameter("pool", "thinkingPool", false, listOf(), null))),
             Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
-            Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", true, listOf(), null))),
+            Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", false, listOf(), "1"))),
             Capability("physics.roll", "翻滚", listOf("role"), "physics", "", listOf()),
             Capability("animation.reselect", "重新选择动画", listOf("role"), "animation", "", listOf()),
             Capability("velocity.set", "设置速度", listOf("role"), "velocity", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
-            Capability("physics.climb", "攀爬", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
+            Capability("physics.climb", "攀岩", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
             Capability("facing.randomize", "随机朝向", listOf("role"), "facing", "", listOf()),
             Capability("vibration.play", "振动", listOf("role"), "vibration", "", listOf(Parameter("duration", "number", false, listOf(), "30"))),
             Capability("vibration.bounce", "反弹振动", listOf("role"), "vibration", "", listOf(Parameter("speed", "number", true, listOf(), null))),
@@ -510,18 +518,20 @@ internal class EngineRegistry {
         val roleProperties = listOf(Parameter("object", "object"), Parameter("name", "string"), Parameter("packName", "string"), Parameter("scale", "number"), Parameter("viewWidth", "number"), Parameter("x", "number"), Parameter("y", "number"), Parameter("relativeX", "number"), Parameter("relativeY", "number"), Parameter("distance", "number"), Parameter("snapped", "boolean"), Parameter("dragging", "boolean"), Parameter("throwing", "boolean"), Parameter("flying", "boolean"), Parameter("climbing", "boolean"), Parameter("inActivityRange", "boolean"))
         val objectProperties = (foodProperties + roleProperties).distinctBy { it.id }
         fun publicProperties(kind: String): List<Parameter> {
-            val base = when (kind) {
-                "role" -> roleProperties
-                "food" -> foodProperties
-                else -> objectProperties
+            val common = listOf(Parameter("distancePx","number"),Parameter("viewHeight","number"),Parameter("viewWidth","number"),Parameter("alpha","number"))
+            val role = roleProperties + common + listOf(Parameter("vx","number"),Parameter("vy","number"),Parameter("facing","string"))
+            val food = foodProperties + common
+            val base = when(kind) {
+                "role" -> role
+                "food" -> food
+                "target" -> role.filter { it.id in setOf("name","x","y","distancePx") }
+                else -> role.filter { r -> food.any { it.id==r.id && it.type==r.type } }
             }
-            val common = listOf(Parameter("distancePx","number"),Parameter("viewHeight","number"),Parameter("viewWidth","number"),Parameter("scale","number"),Parameter("alpha","number"))
-            val role = if (kind != "food") listOf(Parameter("vx","number"),Parameter("vy","number"),Parameter("facing","string")) else emptyList()
-            return (base.filter { it.id !in setOf("object","distance","routeDistance","relativeX","relativeY","inActivityRange") } + common + role).distinctBy { it.id }
+            return base.filter { it.id !in setOf("object","distance","routeDistance","relativeX","relativeY","inActivityRange") }.distinctBy { it.id }
         }
         val roleSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>("nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } })
         val foodSelectors = mapOf<String, (List<Map<String, Any?>>) -> Map<String, Any?>?>(
-            "nearest" to { list -> list.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
+            "nearest" to { list -> list.minByOrNull { (it["distancePx"] as? Number)?.toDouble() ?: Double.MAX_VALUE } },
             "shortestWallRoute" to { list -> list.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.MAX_VALUE } }
         )
     }
@@ -625,7 +635,11 @@ internal class FunctionContext(
         val parts = key.split('.')
         if (!bindings.containsKey(parts.first())) return false to null
         var result = bindings[parts.first()]
-        for (part in parts.drop(1)) result = (result as? Map<*, *>)?.get(part)
+        for (part in parts.drop(1)) {
+            val obj=result as? Map<*, *> ?: return false to null
+            if(!obj.containsKey(part)) return false to null
+            result=obj[part]
+        }
         return true to result
     }
     private fun registered(key: String): Pair<Boolean, Any?> {

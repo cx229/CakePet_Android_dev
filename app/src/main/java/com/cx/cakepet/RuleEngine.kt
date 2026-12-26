@@ -39,7 +39,9 @@ internal object RuleEngine {
         if (node.has("timeRange") || node.has("timerState")) return RoleAutomation.expand(node)?.let { branches(it,limit) }
         if (node.optString("event") == "input.doubleTap") return listOf(listOf(JSONObject().put("event","input.clicks"),RoleAutomation.compare("event.count","==",2)))
         node.optJSONObject("signal")?.let { signal ->
-            return listOf(listOf(JSONObject().put("event", signal.optString("event"))) + EngineRegistry.objects(signal.optJSONArray("filters")))
+            val event=signal.optString("event")
+            val unit=if(event in setOf("physics.edgeEntered","physics.edgeLeft")) listOf(RoleAutomation.compare("event.unit","==",signal.optString("unit","rw"))) else emptyList()
+            return listOf(listOf(JSONObject().put("event", event)) + unit + EngineRegistry.objects(signal.optJSONArray("filters")))
         }
         node.optJSONArray("any")?.let { array ->
             val result = mutableListOf<List<JSONObject>>()

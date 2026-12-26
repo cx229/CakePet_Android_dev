@@ -190,15 +190,18 @@ internal class FunctionEngine(
                 for (function in selected) {
                     val context = contexts.getValue(function)
                     sharedWrites.forEach { (key, value) -> context.updateSharedValue(key, value) }
+                    // Captured objects remain readable for this execution even if consumed.
+                    val capturedObjects = mutableMapOf<String,Any?>()
                     fun commitCaptures(local: FunctionContext) {
                         local.applyWrites { name, value ->
                             assign(name, value)
                             if (name in variableTypes) {
                                 val key = "self.vars.$name"
                                 val resolved = resolve(userValues[name])
+                                if(value is Map<*, *> && variableTypes[name]=="object" && (objectKinds[name]==null || objectKinds[name]=="any" || objectKinds[name]==value["source"])) capturedObjects[key]=value
+                                else capturedObjects.remove(key)
                                 sharedWrites[key] = resolved
-                                // A consumed or disappearing object is still readable within its own event.
-                                local.updateValue(key, resolved ?: value)
+                                local.updateValue(key, resolved ?: capturedObjects[key])
                             }
                         }
                     }
@@ -230,11 +233,14 @@ internal class FunctionEngine(
                             if (resource == "animation") animationStarted = true
                             if (resource == "thinking") thinkingStarted = true
                             if (resource != null && resource in exclusiveResources) resourceOwners[resource] = function
+                            if(action.optString("type") in setOf("variable.set","variable.clear")) {
+                                capturedObjects.remove("self.vars."+action.optString("variable").removePrefix("self.vars."))
+                            }
                             variableTypes.keys.forEach { name ->
                                 val key = "self.vars.$name"
                                 val value = resolve(userValues[name])
                                 sharedWrites[key] = value
-                                context.updateValue(key, value)
+                                context.updateValue(key, value ?: capturedObjects[key])
                             }
                         }
                     }
