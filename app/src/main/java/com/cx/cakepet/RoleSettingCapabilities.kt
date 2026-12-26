@@ -62,6 +62,65 @@ internal object RoleSettingCapabilities {
         Setting("thinkingEmptyMin", "碎碎念最短空白时间", "number", "thinkingEmpty", side = "A", read = { it.thinkingEmptyMin }, write = { c,v -> c.copy(thinkingEmptyMin = (v as Number).toInt().coerceAtMost(c.thinkingEmptyMax)) }),
         Setting("thinkingEmptyMax", "碎碎念最长空白时间", "number", "thinkingEmpty", side = "B", read = { it.thinkingEmptyMax }, write = { c,v -> c.copy(thinkingEmptyMax = (v as Number).toInt().coerceAtLeast(c.thinkingEmptyMin)) })
     ).associateBy { it.key }
+    private val settingPaths = mapOf(
+        "moveEnabled" to "移动 › 动动动 › 移动",
+        "maxSpeed" to "移动 › 动动动 › 最大速度",
+        "gravityEnabled" to "移动 › 重重重 › 重力",
+        "tiltGravity" to "移动 › 重重重 › 体感重力",
+        "gravity" to "移动 › 重重重 › 重力强度",
+        "gravityTop" to "移动 › 重重重 › 四边重力 › 上",
+        "gravityBottom" to "移动 › 重重重 › 四边重力 › 下",
+        "gravityLeft" to "移动 › 重重重 › 四边重力 › 左",
+        "gravityRight" to "移动 › 重重重 › 四边重力 › 右",
+        "reboundEnabled" to "移动 › 弹弹弹 › 边缘反弹",
+        "bounceVibrate" to "移动 › 弹弹弹 › 反弹振动",
+        "reboundRatio" to "移动 › 弹弹弹 › 反弹系数",
+        "reboundTop" to "移动 › 弹弹弹 › 四边弹力 › 上",
+        "reboundBottom" to "移动 › 弹弹弹 › 四边弹力 › 下",
+        "reboundLeft" to "移动 › 弹弹弹 › 四边弹力 › 左",
+        "reboundRight" to "移动 › 弹弹弹 › 四边弹力 › 右",
+        "throwEnabled" to "移动 › 抛抛抛 › 抛掷",
+        "throwCoeff" to "移动 › 抛抛抛 › 抛掷系数",
+        "wallClimb" to "移动 › 攀攀攀 › 攀岩走壁",
+        "autoForage" to "移动 › 攀攀攀 › 自动觅食",
+        "forageMultiplier" to "移动 › 攀攀攀 › 觅食速度加成",
+        "leapEnabled" to "移动 › 攀攀攀 › 飞跃",
+        "leapProbability" to "移动 › 攀攀攀 › 飞跃概率",
+        "snapEnabled" to "吸附边缘 › 吸附边缘",
+        "snapTop" to "吸附边缘 › 四边吸附 › 上",
+        "snapBottom" to "吸附边缘 › 四边吸附 › 下",
+        "snapLeft" to "吸附边缘 › 四边吸附 › 左",
+        "snapRight" to "吸附边缘 › 四边吸附 › 右",
+        "snapThreshold" to "吸附边缘 › 吸附距离",
+        "scale" to "显示 › 大小",
+        "alpha" to "显示-交互 › 交互 › 透明度",
+        "feedingEnabled" to "投食 › 投食",
+        "feedingFishScale" to "投食 › 投食 › 大小",
+        "feedingFishAlpha" to "投食 › 投食 › 透明度",
+        "feedingFullScreen" to "投食 › 刷新范围 › 全屏范围",
+        "feedingEdgeRefresh" to "投食 › 刷新范围 › 边缘刷新",
+        "feedGrowEnabled" to "投食 › 投食变大 › 投喂变大",
+        "feedGrowFactor" to "投食 › 投食变大 › 变大系数",
+        "feedingMaxCount" to "投食 › 随机掉落 › 最大数量",
+        "feedingPeriodMin" to "投食 › 随机掉落 › 频率（最短）",
+        "feedingPeriodMax" to "投食 › 随机掉落 › 频率（最长）",
+        "feedingAutoExpire" to "投食 › 自动过期",
+        "feedingExpireTime" to "投食 › 自动过期 › 过期时间",
+        "thinkingEnabled" to "底部消息 › 碎碎念 › 底部消息",
+        "thinkingTextSize" to "底部消息 › 显示 › 字号",
+        "thinkingAlpha" to "底部消息 › 显示 › 透明度",
+        "thinkingOffset" to "底部消息 › 显示 › 位置偏移",
+        "thinkingEmptyMin" to "底部消息 › 显示 › 频率（最短）",
+        "thinkingEmptyMax" to "底部消息 › 显示 › 频率（最长）",
+        "thinkingFlashIn" to "底部消息 › 闪回 › 文字闪现",
+        "thinkingFlashOut" to "底部消息 › 闪回 › 文字闪回"
+    )
+    fun help(key: String, modify: Boolean = false): String? {
+        val setting = entries[key] ?: return null
+        val action = if (modify) "修改" else "读取"
+        val path = settingPaths[key] ?: return null
+        return "$action"+"当前角色设置中的「"+setting.label+"」。\n\n设置路径：主设置 › "+path
+    }
     fun group(setting:Setting):String = when {
         setting.key=="scale" || setting.key=="alpha" -> "角色外观"
         setting.key.startsWith("snap") -> "吸附"

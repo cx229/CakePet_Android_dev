@@ -5181,7 +5181,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 "变量管理" -> v2Variables()
                 "复合条件管理" -> v2CompoundManager()
                 "检查功能配置" -> v2InspectFunctions()
-                "功能说明" -> v2Help("功能", "例如制作摸头反应：添加双击条件，再添加设置动画行为。若希望开心和生气两种反应随机出现，可创建两个功能，并在条件组合规则中设置随机选择。")
+                "功能说明" -> v2Help("功能", "条件决定功能何时执行，行为决定执行时做什么。多个功能同时满足条件时，可通过条件组合规则设置执行关系。")
             }
         }
     }
@@ -5898,20 +5898,21 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2PickerHelp(node: JSONObject): String {
         val catalog = EngineRegistry.Catalog
         if(node.has("compound")) return v2CompoundHelp(node.optString("compound"))
-        if (node.has("pickerChildren")) return "展开后选择需要读取的属性或设置项。"
+        if (node.has("pickerChildren")) return "选择其中需要判断的属性或角色设置。"
         if (node.has("edgeDistance")) return "判断角色与活动边缘的距离，可选择进入、离开或处于范围内。"
         if (node.has("timeRange")) return "判断手机当前时间是否处于指定范围，支持跨午夜。"
         if (node.has("timerState")) return "读取本角色指定倒计时的状态或剩余时间。"
         if (node.optJSONObject("signal")?.optString("event")=="environment.appCurrent") return "判断当前手机前台应用，需要启用无障碍服务。"
         if (node.has("signal")) return catalog.help(node.getJSONObject("signal").optString("event"))
         if (node.has("event")) return catalog.help(node.optString("event"))
+        if (node.optString("type") == "config.set") RoleSettingCapabilities.help(node.optString("setting"), modify = true)?.let { return it }
         if (node.has("type")) return catalog.help(node.optString("type"))
         if (node.has("all")) return "组合中的所有条件都满足时，组合才满足。"
         if (node.has("any")) return "组合中至少有一个条件满足时，组合即满足。"
-        if (node.has("not")) return "对所包含条件的判断结果取反。"
-        if (node.has("proximity")) return "判断角色之间的距离。可选择进入、离开或处于范围内；需要后续使用目标时才保存对象。"
-        if (node.has("query")) return "判断是否存在符合要求的对象。可选择是否将对象保存为变量；不会让角色移动。"
-        if (node.optBoolean("newUserVariable") || node.optBoolean("new")) return "创建素材包中的变量定义。不同角色实例分别保存自己的值，可用于记录心情、次数或目标。"
+        if (node.has("not")) return "所选条件不满足时成立。"
+        if (node.has("proximity")) return "判断其他角色是否进入、离开或处于指定距离范围，可保存对应角色。"
+        if (node.has("query")) return "判断是否存在符合指定条件的对象，可将找到的对象保存至变量。"
+        if (node.optBoolean("newUserVariable") || node.optBoolean("new")) return "创建素材包的自定义变量。同一素材包的不同角色分别保存各自的变量值。"
         val id = node.optJSONArray("compare")?.optString(0)?.removeSurrounding("[", "]") ?: node.optString("id")
         if (id.startsWith("self.vars.")) {
             val parts = id.removePrefix("self.vars.").split(".")
@@ -6250,7 +6251,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun draw() {
                 card.removeAllViews(); read=null
                 val def=RoleSettingCapabilities.entries.getValue(chosen)
-                if(!fixedAlpha) card.addView(v2Header("设置项",def.label) { chooseAuthoredSetting(includeAppearance=false) { chosen=it; op="set"; value=null; draw() } })
+                if(!fixedAlpha) card.addView(v2HelpRow("设置项",def.label,RoleSettingCapabilities.help(chosen, modify = true).orEmpty()) { chooseAuthoredSetting(includeAppearance=false) { chosen=it; op="set"; value=null; draw() } })
+                else card.addView(v2TitleWithHelp(def.label,RoleSettingCapabilities.help(chosen, modify = true).orEmpty(),13f))
                 val ops=if(def.type=="boolean") listOf("set" to "设置为","toggle" to "反转开关","reset" to "恢复默认值") else listOf("set" to "设置为","add" to "增加","subtract" to "减少","multiply" to "乘以倍率","reset" to "恢复默认值")
                 if (ops.none { it.first==op }) op="set"
                 val method=v2FormulaColumn().apply {
