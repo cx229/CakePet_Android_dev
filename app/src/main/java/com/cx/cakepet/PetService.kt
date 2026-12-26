@@ -1925,6 +1925,8 @@ class PetService : Service() {
         }
         cur.borderView?.let { try { windowManager.removeViewImmediate(it) } catch (_: Exception) {} }
         fishLayers.removeAt(idx)
+        // All roles may already hold this frame's shared food snapshot.
+        pets.forEach { it.view.forgetFood(cur.iv) }
         fishFunctionEngines.remove(cur.iv)
         imeFishOffsets.remove(cur.iv)
         heldFish.remove(cur.iv)

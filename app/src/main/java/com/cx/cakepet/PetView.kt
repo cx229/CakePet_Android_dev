@@ -282,6 +282,10 @@ class PetView @JvmOverloads constructor(
     internal var configuredFoodAvailable = false
     internal val usesFunctionEngine: Boolean get() = configuredEngine != null
     internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
+    internal fun forgetFood(identity:Any) {
+        foodQueryObjects=foodQueryObjects.filterNot { it["object"]===identity }
+        configuredFoodAvailable=foodQueryObjects.any { it["inActivityRange"]==true }
+    }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
     internal var configuredGrowth: ((Float, Float) -> Unit)? = null
     internal var configuredSizeChange: ((String, Float) -> Unit)? = null
@@ -291,7 +295,7 @@ class PetView @JvmOverloads constructor(
         val identity = (food as? Map<*, *>)?.get("object") ?: food
         val eaten = (foodQueryObjects.firstOrNull { it["object"] === identity }.orEmpty() + (food as? Map<*, *>).orEmpty())
         consume?.invoke()
-        foodQueryObjects=foodQueryObjects.filterNot { it["object"]===identity }
+        identity?.let(::forgetFood)
         endFoodLure(false)
         clearConfiguredForage()
         configuredFaceFood?.invoke(x, y)
@@ -466,7 +470,7 @@ class PetView @JvmOverloads constructor(
                 val raw = c.value(a.opt("target")) as? Map<*, *> ?: return@action
                 val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] && it["held"]==true }
                 if (target?.get("object") != null && canTriggerInteraction() && configuredVisible) {
-                    val changed=configuredLureTarget !== target["object"] || configuredLureSnap==null
+                    val changed=configuredLureSnap==null || configuredLureSnap!=physics.isSnapped
                     stopTargetMovement()
                     clearConfiguredForage()
                     configuredLureTarget = target["object"]
@@ -485,13 +489,12 @@ class PetView @JvmOverloads constructor(
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
                 if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb && autoForage) {
-                    val changed=configuredForageTarget !== target["object"] || !forageActive
+                    val changed=configuredForageTarget==null || !forageActive
                     stopTargetMovement()
                     endFoodLure(false)
                     configuredForageTarget = target["object"]
-                    forageActive = true
-                    forageTargetX = x; forageTargetY = y
-                    imageManager.forageSelected = configuredForageTarget != null
+                    setForage(true,x,y)
+                    imageManager.forageSelected = true
                     if(changed) dispatchFunctionEvent("food.forageStarted")
                 }
             }

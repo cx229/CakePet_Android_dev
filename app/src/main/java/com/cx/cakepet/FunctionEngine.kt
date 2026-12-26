@@ -187,6 +187,9 @@ internal class FunctionEngine(
                 if(stateScan || policy=="selection") freshReaction=false
                 val rising = linkedSetOf<String>()
                 val candidates = linkedSetOf<String>()
+                val animationCandidates = linkedSetOf<String>()
+                val thinkingCandidates = linkedSetOf<String>()
+                val presentationGuards = mutableListOf<String>()
                 for (definition in definitions.values) {
                     val fid=definition.id
                     if (requestedFunction!=null && fid!=requestedFunction) continue
@@ -205,10 +208,25 @@ internal class FunctionEngine(
                     if(!continuation && guard!=null && !explicit) continuingEvents.remove(fid)
                     if(continuation && !explicit && !state) continuing.add(fid)
                     contexts[fid]=if(explicit) local else if(state) stateLocal else if(continuation) stateContext.fork() else local
-                    if((state || continuation) && definition.actions.any { registry.isPresentation(it.optString("type")) }) candidates.add(fid)
+                    if(state || continuation) {
+                        val presentationContext=if(state) stateLocal else stateContext.fork()
+                        definition.actions.forEachIndexed { index, action ->
+                            val type=action.optString("type")
+                            if(registry.isPresentation(type)) {
+                                val guard=action.optJSONObject("conditions")
+                                val allowed=guard==null || ConditionEvaluator.matches(guard,presentationContext.fork())
+                                presentationGuards.add("$fid:$index:$allowed")
+                                if(allowed) {
+                                    candidates.add(fid)
+                                    if(type=="animation.set") animationCandidates.add(fid)
+                                    if(type=="thinking.set") thinkingCandidates.add(fid)
+                                }
+                            }
+                        }
+                    }
                 }
                 val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
-                val scene=candidates.toSet() to matched.map { it.toString() }
+                val scene=candidates.toSet() to (matched.map { it.toString() } + presentationGuards)
                 val stateUpdate=stateScan || refresh
                 val sceneChanged=stateUpdate && presentationScene!=scene
                 if(stateUpdate) presentationScene=scene
@@ -224,11 +242,18 @@ internal class FunctionEngine(
                 }.map { it.id }
                 val selected = RuleEngine.select(eligible, matched, random)
                 val explicitAnimation=selected.any { fid -> fid in explicitEvents &&
-                    definitions.getValue(fid).actions.any { it.optString("type")=="animation.set" } }
+                    definitions.getValue(fid).actions.any { action ->
+                        action.optString("type")=="animation.set" &&
+                            (action.optJSONObject("conditions")?.let { ConditionEvaluator.matches(it,contexts.getValue(fid).fork()) } ?: true)
+                    } }
                 // Expired state presentation is released even when no replacement exists.
                 // Instantaneous event chains have no state owner and finish normally.
-                val expiredAnimation=stateUpdate && animationOwners.any { it !in candidates }
-                val expiredThinking=stateUpdate && thinkingOwners.any { it !in candidates }
+                val expiredAnimation=stateUpdate && animationOwners.any {
+                    it !in animationCandidates || (selectPresentation && it !in selected)
+                }
+                val expiredThinking=stateUpdate && thinkingOwners.any {
+                    it !in thinkingCandidates || (selectPresentation && it !in selected)
+                }
                 val sharedWrites = linkedMapOf<String, Any?>()
                 val resourceOwners = linkedMapOf<String, String>()
                 var animationStarted = false
@@ -261,7 +286,10 @@ internal class FunctionEngine(
                     }==true
                     val stateOwned=(!explicit && function in candidates) || initialContinuation
                     val preservePresentation = !explicit && (explicitAnimation || protectNewReaction ||
-                        (protectedPresentation && actions.none { it.optString("type")=="animation.set" && it.optBoolean("interrupt") }))
+                        (protectedPresentation && !expiredAnimation && actions.none {
+                            it.optString("type")=="animation.set" && it.optBoolean("interrupt") &&
+                                (it.optJSONObject("conditions")?.let { guard -> ConditionEvaluator.matches(guard,context.fork()) } ?: true)
+                        }))
                     if(explicit && definitions.getValue(function).continuation!=null) continuingEvents.add(function)
                     for (action in actions) {
                         val presentation=registry.isPresentation(action.optString("type"))
