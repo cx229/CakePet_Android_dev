@@ -85,7 +85,11 @@ jobs:
       - name: Build test APK
         run: |
           set -o pipefail
-          bash ./gradlew --no-daemon --stacktrace "test${APK_TASK}UnitTest" "assemble${APK_TASK}" 2>&1 | tee build-debug.log
+          if [[ "$APK_VARIANT" == "dev" ]]; then
+            bash ./gradlew --no-daemon --stacktrace :app:assembleDev 2>&1 | tee build-debug.log
+          else
+            bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build-debug.log
+          fi
 
       - name: Name GitHub test APK
         run: |
@@ -112,7 +116,7 @@ jobs:
           path: |
             build-debug.log
             sdk-install.log
-            app/build/test-results/test${{ env.APK_TASK }}UnitTest/
+            app/build/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
