@@ -4847,11 +4847,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return "未找到的变量"
     }
 
+    private fun v2ReferenceValueLabel(raw:String):String {
+        val id=raw.removeSurrounding("[","]")
+        val unit=EngineRegistry.Catalog.variableUnit(id)
+        return v2ReferenceLabel(id)+if(EngineRegistry.Catalog.unitAlternatives(id).size>1) " ($unit)" else if(v2DisplayFactor(id)!=1.0) " (比例)" else ""
+    }
     private fun v2FoodPropertyLabel(id: String): String = when (id) {
         "object" -> "对象"; "held" -> "手持状态"; "distance" -> "距离"
         "routeDistance" -> "沿墙距离"; "inActivityRange" -> "位于活动范围"
         "distancePx" -> "距离"; "alpha" -> "透明度"; "viewHeight" -> "显示高度"; "viewWidth" -> "显示宽度"
-        "vx" -> "横向速度"; "vy" -> "纵向速度"; "facing" -> "朝向"
+        "vx" -> "横向速度"; "vy" -> "纵向速度"; "facing" -> "朝向"; "x" -> "横向位置"; "y" -> "纵向位置"
         else -> EngineRegistry.Catalog.parameterLabel(id)
     }
 
@@ -4870,7 +4875,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             } ?: "无效随机范围"
             else -> v2DisplayValue(value.optString("expression", value.toString()))
         }
-        is String -> Regex("\\[([^\\]]+)\\]").replace(value) { v2ReferenceLabel(it.groupValues[1]) }
+        is String -> Regex("\\[([^\\]]+)\\]").replace(value) { v2ReferenceValueLabel(it.groupValues[1]) }
         else -> value.toString()
     }
 
@@ -4921,13 +4926,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val raw = a.optString(0).removeSurrounding("[", "]")
             val label = v2ReferenceLabel(raw)
             if(raw=="self.appPackage" && a.optString(1)=="==" && a.opt(2) is String && !a.optString(2).startsWith("[")) return "当前处于 " + appLabel(a.optString(2))
-            val value = when (val rawValue=a.opt(2)) { is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue); else -> if (raw == "self.previewSource") v2PreviewSourceLabel(rawValue.toString()) else v2DisplayValue(rawValue) }
+            val value = when (val rawValue=a.opt(2)) {
+                is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue)
+                else -> v2ComparisonOptions(raw).firstOrNull { (v,_) -> v.toString()==rawValue.toString() || (v is Number && rawValue is Number && v.toDouble()==rawValue.toDouble()) }?.second
+                    ?: if(raw=="self.previewSource") v2PreviewSourceLabel(rawValue.toString()) else if(rawValue is Number) v2FormulaDisplay(rawValue.toDouble()*v2DisplayFactor(raw)) else v2DisplayValue(rawValue)
+            }
             val op=when(a.optString(1)) { "=="->"="; "!="->"≠"; ">="->"≥"; "<="->"≤"; else->a.optString(1) }
             if (a.opt(2) is Boolean && a.optString(1) in listOf("==", "!=")) {
                 val positive = (a.optBoolean(2) == (a.optString(1) == "=="))
                 return "$label = ${EngineRegistry.Catalog.booleanValueLabel(raw, positive)}"
             }
-            val unit = if (a.opt(2) is Number) EngineRegistry.Catalog.variableUnit(raw).let { if(it.isBlank()) "" else " $it" } else ""
+            val unit = if (a.opt(2) is Number && v2ComparisonOptions(raw).isEmpty()) (if(v2DisplayFactor(raw)!=1.0) "%" else EngineRegistry.Catalog.variableUnit(raw)).let { if(it.isBlank()) "" else " $it" } else ""
             return "$label $op $value$unit"
         }
         node.optJSONObject("query")?.let {
@@ -5971,7 +5980,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ChooseAction(scope: String, context: JSONObject?, done: (JSONObject) -> Unit) {
         val catalog = EngineRegistry.Catalog
         val initializing=RoleSettingCapabilities.hasInitialization(context)
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "movement.targetStop", "food.consume", "physics.leapTo", "timer.stop", "timer.pause", "timer.resume") }
+        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "timer.stop", "timer.pause", "timer.resume") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
             val group = catalog.actionGroup(c, scope)
@@ -5988,34 +5997,37 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         val ordered = v2OrderedGroups(groups, catalog.actionGroupOrder(scope))
-        // All current action entries open an editor, including parameterless actions
-        // which still expose the optional behavior execution condition.
-        v2GroupedPicker("添加行为", ordered, setOf("动画与碎碎念"), opensDetails = { true }) { node, finish ->
-            v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
+        fun details(node:JSONObject):Boolean {
+            val type=node.optString("type")
+            return catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true
+        }
+        v2GroupedPicker("添加行为", ordered, setOf("动画与碎碎念"), opensDetails = ::details) { node, finish ->
+            if(details(node)) v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
+            else { done(JSONObject(node.toString())); finish() }
         }
     }
 
     /** A single inline optional assignment selector; the empty value never creates a variable. */
-    private fun v2CaptureSelect(form:LinearLayout,label:String,type:String,kind:String?,initial:String):()->String {
-        val card=v2Section()
+    private fun v2CaptureSelect(form:LinearLayout,label:String,type:String,kind:String?,initial:String,changed:()->Unit={}):()->String {
+        val row=detailListRow()
+        row.addView(v2Text(label,13f),LinearLayout.LayoutParams(0,-2,1f))
+        val value=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        row.addView(value,LinearLayout.LayoutParams(0,-2,1.2f))
         var selected=initial
-        var read:()->String={selected}
         fun draw() {
-            card.removeAllViews()
-            val variables=v2Entries(field="variables").filter { (_,v) ->
+            value.removeAllViews()
+            val choices=v2Entries(field="variables").filter { (_,v) ->
                 (type=="value" || v.optString("type")==type) &&
                     (type!="object" || kind==null || v.optString("objectKind","any") in setOf(kind,"any"))
             }
-            val ids=listOf("")+variables.map { it.first }
-            val labels=listOf("不保存")+variables.map { (id,_) -> v2ReferenceLabel("self.vars.$id") }
-            read=v2Select(card,label,ids,labels,selected)
-            card.addView(v2Header("新建变量","＋") {
-                selected=read()
-                v2CreateVariable(type.takeUnless { it=="value" },kind) { id -> selected=id; draw() }
+            val options=listOf("" to "不保存")+choices.map { (id,_) -> id to v2ReferenceLabel("self.vars.$id") }+listOf("+new" to "＋ 新建变量")
+            value.addView(v2FormulaMenu(if(selected.isBlank()) "不保存" else v2ReferenceLabel("self.vars.$selected"),options,selected) { next ->
+                if(next=="+new") v2CreateVariable(type.takeUnless { it=="value" },kind) { id -> selected=id; draw(); changed() }
+                else { selected=next; draw(); changed() }
             })
         }
-        draw(); v2AddSection(form,card)
-        return { read() }
+        draw(); form.addView(row)
+        return { selected }
     }
 
     private fun editRoleDistance(p:JSONObject,done:(JSONObject)->Unit) {
@@ -6029,7 +6041,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun drawObject() {
                 obj.removeAllViews()
                 obj.addView(v2Header("对象",target?.let(::v2DisplayValue) ?: "选择变量") {
-                    v2ChooseValueSource("role",emptyList(),null,"object") { target=it; drawObject() }
+                    v2ChooseValueSource("role",emptyList(),null,"object",objectKind="role") { target=it; drawObject() }
                 })
             }
             drawObject(); targetCard.addView(obj); v2AddSection(form,targetCard)
@@ -6069,14 +6081,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun old(field:String):Any? = filters.mapNotNull { it.optJSONArray("compare") }.firstOrNull { it.optString(0)=="[candidate.$field]" }?.opt(2)
             val kind=v2Select(form,"目标食物",listOf("any","name"),listOf("任意食物","指定名称"),if(old("name")!=null) "name" else "any")
             val name=entry(form,"食物名称",old("name")?.toString().orEmpty())
-            val distance=entry(form,"最大距离 (px，留空不限)",old("distancePx")?.toString().orEmpty())
+            val nameSpinner=(form.getChildAt(0) as? LinearLayout)?.getChildAt(1) as? Spinner
+            fun refreshName() { formFieldOf(name).visibility=if(kind()=="name") View.VISIBLE else View.GONE }
+            nameSpinner?.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent:AdapterView<*>?) {}
+                override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refreshName() }
+            }
+            refreshName()
+            val distance=entry(form,"最大距离",old("distancePx")?.toString().orEmpty())
+            form.addView(v2Note("px · 留空不限"))
             distance.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             val reachable=Switch(this).apply { text="仅活动范围内"; isChecked=old("inActivityRange")==true }
             form.addView(reachable)
             val held=Switch(this).apply { text="仅被拿起的食物"; isChecked=old("held")==true }
             form.addView(held)
-            val selector=v2Select(form,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select","nearest"))
-            val save=v2CaptureSelect(form,"保存对象至","object","food",q.optString("saveAs"))
+            val strategy=v2Section()
+            var refreshStrategy:()->Unit={}
+            val save=v2CaptureSelect(form,"保存对象至","object","food",q.optString("saveAs")) { refreshStrategy() }
+            val selector=v2Select(strategy,"选择方式",listOf("nearest","shortestWallRoute"),listOf("最近","沿墙最短路线"),q.optString("select","nearest"))
+            v2AddSection(form,strategy)
+            refreshStrategy={ strategy.visibility=if(save().isBlank()) View.GONE else View.VISIBLE }
+            refreshStrategy()
             ({ val list=JSONArray()
                 if(kind()=="name") list.put(RoleAutomation.compare("candidate.name","==",name.text.toString().trim().also { require(it.isNotBlank()) }))
                 if(distance.text.isNotBlank()) list.put(RoleAutomation.compare("candidate.distancePx","<=",distance.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() && it>=0 } ?: error("距离无效")))
@@ -6091,15 +6116,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2EventCaptures(form:LinearLayout,signal:JSONObject):()->JSONObject {
         val fields=EngineRegistry.Catalog.captureFields(signal.optString("event"))
+        if(fields.isEmpty()) return { JSONObject() }
         val old=signal.optJSONObject("capture")
+        val card=v2Section()
+        val enabled=Switch(this).apply { isChecked=(old?.length() ?: 0)>0 }
+        card.addView(v2SwitchRow("保存事件数据","",enabled))
+        val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        card.addView(body)
         val readers=fields.map { f ->
             val type=if(f.type=="edge") "number" else f.type
             val kind=if(f.id=="food") "food" else null
-            f.id to v2CaptureSelect(form,EngineRegistry.Catalog.parameterLabel(f.id)+" 保存至",type,kind,old?.optString(f.id).orEmpty())
+            f.id to v2CaptureSelect(body,EngineRegistry.Catalog.parameterLabel(f.id),type,kind,old?.optString(f.id).orEmpty())
         }
-        return { JSONObject().apply { readers.forEach { (field,read) -> read().takeIf { it.isNotBlank() }?.let { put(field,it) } } } }
+        body.visibility=if(enabled.isChecked) View.VISIBLE else View.GONE
+        enabled.setOnCheckedChangeListener { _,checked -> body.visibility=if(checked) View.VISIBLE else View.GONE }
+        v2AddSection(form,card)
+        return { JSONObject().apply { if(enabled.isChecked) readers.forEach { (field,read) -> read().takeIf { it.isNotBlank() }?.let { put(field,it) } } } }
     }
 
+    private fun v2DisplayFactor(id:String):Double = if(id in setOf("self.xRatio","self.yRatio","self.config.leapProbability","self.config.feedingFishAlpha")) 100.0 else 1.0
+    private fun v2ComparisonOptions(id:String):List<Pair<Any,String>> = when {
+        id in setOf("self.snapSide","self.climbSide","self.gravitySide") -> listOf(0 to "下边",1 to "左边",2 to "右边",3 to "上边")
+        id=="self.weekday" -> (1..7).map { it to listOf("周一","周二","周三","周四","周五","周六","周日")[it-1] }
+        id=="self.orientation" -> listOf("portrait" to "竖屏","landscape" to "横屏")
+        id=="self.facing" || id.endsWith(".facing") -> listOf("left" to "朝左","right" to "朝右")
+        id=="self.animation" -> root.optJSONObject("modes")?.keys()?.asSequence()?.map { it to it }?.toList().orEmpty()
+        else -> emptyList()
+    }
     private fun v2EditCondition(original: JSONObject, scope: String, queryAlias: String? = null, done: (JSONObject) -> Unit) {
         val node = JSONObject(original.toString())
         node.optJSONArray("compare")?.let { a ->
@@ -6177,7 +6220,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             typesById["self.vars.$id"] = variable.optString("type")
                             if (variable.optString("type") == "object") (catalog.objectProperties+catalog.publicProperties(variable.optString("objectKind","any"))).forEach { typesById["self.vars.$id.${it.id}"] = it.type }
                         }
-                        defs.forEach { typesById[it.id] = it.type }
+                        defs.forEach { d ->
+                            typesById[d.id]=d.type
+                            if(d.type=="object") catalog.publicProperties(if(d.id=="self.target") "target" else "any").forEach { typesById[d.id+"."+it.id]=it.type }
+                        }
                         fields.forEach { typesById["event.${it.id}"] = it.type }
                         properties.forEach { typesById["$queryAlias.${it.id}"] = it.type }
                         val old = a?.optString(0).orEmpty().removeSurrounding("[", "]")
@@ -6194,8 +6240,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val card = v2Section()
                         fun drawComparison() {
                             card.removeAllViews()
-                            val type = typesById[lhs] ?: "string"
-                            val ops = if (type == "number") listOf("==","!=",">",">=","<","<=") else listOf("==","!=")
+                            val options=v2ComparisonOptions(lhs)
+                            val type = if(lhs in setOf("self.snapSide","self.climbSide","self.gravitySide")) "edge" else typesById[lhs] ?: "string"
+                            val ops = if (type == "number" && options.isEmpty()) listOf("==","!=",">",">=","<","<=") else listOf("==","!=")
                             if (op !in ops) op = "=="
                             val left = v2FormulaColumn().apply {
                                 addView(v2FormulaLabel("变量"))
@@ -6232,10 +6279,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 V2ValueModule(view, { selected }, { false })
                             } else v2ValueModule(previous ?: when (type) { "number" -> 0.0; "boolean" -> true; "object" -> JSONObject.NULL; else -> "" },
                                 type, scope, listOfNotNull(queryAlias), null, false, type == "number", allowEmpty = type == "object",
-                                booleanLabels = listOf(catalog.booleanValueLabel(lhs, true), catalog.booleanValueLabel(lhs, false)), changed = { refresh() })
+                                booleanLabels = listOf(catalog.booleanValueLabel(lhs, true), catalog.booleanValueLabel(lhs, false)),
+                                fixedOptions=options,displayFactor=v2DisplayFactor(lhs),changed = { refresh() })
                             read = right.read
                             val units = catalog.unitAlternatives(lhs)
-                            val currentUnit = catalog.variableUnit(lhs)
+                            val currentUnit = if(v2DisplayFactor(lhs)!=1.0) "%" else catalog.variableUnit(lhs)
                             if(units.size>1) right.view.addView(v2FormulaMenu(currentUnit,units.map { it to catalog.variableUnit(it) },lhs) { next ->
                                 previous = runCatching { read() }.getOrNull()
                                 lhs=next; drawComparison()
@@ -6288,7 +6336,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             } else collect()) })
         }
     }
-    private fun v2ChooseValueSource(scope: String, locals: List<String>, context: JSONObject?, expected: String, done: (String) -> Unit) {
+    private fun v2ChooseValueSource(scope: String, locals: List<String>, context: JSONObject?, expected: String, objectKind:String?=null, done: (String) -> Unit) {
         val catalog = EngineRegistry.Catalog
         fun compatible(type:String) = expected=="value" || type==expected || (expected=="edge" && type=="number")
         val groups = linkedMapOf<String, MutableList<Pair<String,JSONObject>>>()
@@ -6296,14 +6344,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
         fun ref(id:String) = JSONObject().put("id",id)
         fun objectEntry(group:String,label:String,id:String,kind:String) {
             val children = mutableListOf<Pair<String,JSONObject>>()
-            if(compatible("object")) children.add("对象本身" to ref(id))
+            if(compatible("object") && (objectKind==null || kind==objectKind)) children.add("对象本身" to ref(id))
             catalog.publicProperties(kind).filter { compatible(it.type) }.forEach { p -> children.add(v2FoodPropertyLabel(p.id) to ref("$id.${p.id}")) }
             if(children.size==1 && children.first().first=="对象本身") add(group,label,ref(id))
             else if(children.isNotEmpty()) add(group,label,v2PickerBranch(children))
         }
         v2Entries(field="variables").forEach { (id,v) ->
             val type=v.optString("type"); val key="self.vars.$id"; val label=v2ReferenceLabel(key)
-            if(type=="object") objectEntry("自定义变量",label,key,v.optString("objectKind","any"))
+            if(type=="object") {
+                val kind=v.optString("objectKind","any")
+                if(expected!="object" || objectKind==null || kind==objectKind) objectEntry("自定义变量",label,key,kind)
+            }
             else if(compatible(type)) add("自定义变量",label,ref(key))
         }
         val newType = when(expected) { "number","boolean","string","object" -> expected; "edge" -> "number"; else -> null }
@@ -6314,8 +6365,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val label=v2ReferenceLabel(d.id)
                 if(d.type=="object") {
                     val props=mutableListOf<Pair<String,JSONObject>>()
-                    if(compatible("object")) props.add("对象本身" to ref(d.id))
-                    catalog.publicProperties("any").filter { compatible(it.type) }.forEach { p -> props.add(v2FoodPropertyLabel(p.id) to ref(d.id+"."+p.id)) }
+                    if(compatible("object") && objectKind==null) props.add("对象本身" to ref(d.id))
+                    catalog.publicProperties(if(d.id=="self.target") "target" else "any").filter { compatible(it.type) }.forEach { p -> props.add(v2FoodPropertyLabel(p.id) to ref(d.id+"."+p.id)) }
                     if(props.isNotEmpty()) entries.add(label to v2PickerBranch(props))
                 } else if(compatible(d.type)) {
                     val alternatives=catalog.unitAlternatives(d.id)
@@ -6328,7 +6379,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         // Keep already-authored local aliases usable when editing older query conditions.
         locals.forEach { id -> objectEntry("当前条件对象",if(id.startsWith("role")) "查询角色" else "查询食物",id,if(id.startsWith("role")) "role" else "food") }
         v2GroupedPicker("选择变量",groups,opensDetails={it.optBoolean("new")}) { selected,finish ->
-            if(selected.optBoolean("new")) v2CreateVariable(newType) { done("[self.vars.$it]"); finish() }
+            if(selected.optBoolean("new")) v2CreateVariable(newType,objectKind) { done("[self.vars.$it]"); finish() }
             else { done("[${selected.optString("id")}]"); finish() }
         }
     }
@@ -6376,7 +6427,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun v2IsReference(value: Any?): Boolean = value is String && value.startsWith("[") && value.endsWith("]")
     private fun v2FormulaDisplay(value: Any?): String {
-        if (v2IsReference(value)) return v2ReferenceLabel(value.toString())
+        if (v2IsReference(value)) return v2ReferenceValueLabel(value.toString())
         if (value is Number) {
             val d = value.toDouble()
             return if (d.isFinite() && d >= Long.MIN_VALUE.toDouble() && d < Long.MAX_VALUE.toDouble() && d == d.toLong().toDouble()) d.toLong().toString() else value.toString()
@@ -6494,6 +6545,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ValueModule(previous: Any?, type: String, scope: String, locals: List<String>, context: JSONObject?,
                               allowRandom: Boolean = true, allowCalculation: Boolean = true, depth: Int = 0,
                               allowEmpty: Boolean = false, booleanLabels: List<String> = listOf("是", "否"),
+                              objectKind:String?=null, fixedOptions:List<Pair<Any,String>> = emptyList(), displayFactor:Double=1.0,
                               changed: () -> Unit = {}): V2ValueModule {
         val view = v2FormulaColumn()
         val modes = mutableListOf<Pair<String, String>>()
@@ -6529,7 +6581,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }, LinearLayout.LayoutParams(-1, -2))
             when (mode) {
-                "fixed" -> when (type) {
+                "fixed" -> if(fixedOptions.isNotEmpty()) {
+                    val chosen=fixedOptions.firstOrNull { (v,_) -> v.toString()==current?.toString() || (v is Number && current is Number && v.toDouble()==current.toDouble()) } ?: fixedOptions.first()
+                    read={ chosen.first }
+                    view.addView(v2FormulaMenu(chosen.second,fixedOptions.map { it.first.toString() to it.second },chosen.first.toString()) { next ->
+                        values["fixed"]=fixedOptions.first { it.first.toString()==next }.first; draw(); changed()
+                    })
+                } else when (type) {
                     "boolean" -> {
                         val state = (current as? Boolean ?: false).toString()
                         val options = listOf("true" to booleanLabels[0], "false" to booleanLabels[1])
@@ -6543,16 +6601,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         view.addView(v2FormulaMenu(options.first { it.first == state }.second, options, state) { next -> values["fixed"] = next.toInt(); draw(); changed() })
                     }
                     else -> {
-                        val input = v2FormulaInput(current?.takeUnless { it == JSONObject.NULL }?.let { if (it is Number) v2FormulaDisplay(it) else it.toString() } ?: if (type == "number") "0" else "", type == "number")
+                        val input = v2FormulaInput(current?.takeUnless { it == JSONObject.NULL }?.let { if (it is Number) v2FormulaDisplay(it.toDouble()*displayFactor) else it.toString() } ?: if (type == "number") "0" else "", type == "number")
                         view.addView(input, LinearLayout.LayoutParams(-1, -2))
-                        read = { if (type == "number") input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值") else input.text.toString() }
+                        read = { if (type == "number") (input.text.toString().toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("请输入有效数值"))/displayFactor else input.text.toString() }
                     }
                 }
                 "objectTarget" -> view.addView(v2FormulaChoice(current?.let(::v2DisplayValue) ?: "选择对象") {
-                    v2EditDirectObject(current) { values["objectTarget"]=it; draw(); changed() }
+                    v2EditDirectObject(current,objectKind) { values["objectTarget"]=it; draw(); changed() }
                 })
                 "reference" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "选择变量") {
-                    v2ChooseValueSource(scope, locals, context, type) { values["reference"] = it; draw(); changed() }
+                    v2ChooseValueSource(scope, locals, context, type,objectKind) { values["reference"] = it; draw(); changed() }
                 })
                 "random" -> view.addView(v2FormulaChoice(current?.let(::v2FormulaDisplay) ?: "设置范围", arrow = false) {
                     v2EditRandomValue(current, scope, locals, context) { values["random"] = it; draw(); changed() }
@@ -6762,7 +6820,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     v2FormulaLayout(content, listOf(target to 3f, method to 2.8f, View(this) to 4.2f))
                 } else {
                     var refresh: () -> Unit = {}
-                    val operand = v2ValueModule(value, type, scope, locals, context, changed = { refresh() })
+                    val operand = v2ValueModule(value, type, scope, locals, context, objectKind=variable?.optString("objectKind","any")?.takeIf { it!="any" },changed = { refresh() })
                     capture = operand.read
                     refresh = v2FormulaLayout(content, listOf(target to 3f, method to 2.8f, operand.view to 4.2f), operand.wrap)
                 }
@@ -6831,11 +6889,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2DefaultTarget(locals: List<String>, context: JSONObject?): String? =
         when { "role" in locals -> "[role]"; "food" in locals -> "[food]"; else -> null }
 
-    private fun v2EditDirectObject(previous:Any?,done:(JSONObject)->Unit) {
+    private fun v2EditDirectObject(previous:Any?,objectKind:String?=null,done:(JSONObject)->Unit) {
         val old=(previous as? JSONObject)?.optJSONObject("objectTarget") ?: JSONObject()
         editor("指定对象",compact=true) { form ->
-            val kind=v2Select(form,"对象",listOf("role","food"),listOf("角色","食物"),old.optString("source","role"))
-            val mode=v2Select(form,"选择方式",listOf("nearest","name","pack"),listOf("最近的对象","指定名称","指定素材包"),old.optString("match","nearest"))
+            val kinds=if(objectKind==null) listOf("role","food") else listOf(objectKind)
+            val kind=v2Select(form,"对象",kinds,kinds.map { if(it=="food") "食物" else "角色" },old.optString("source",kinds.first()))
+            val modes=if(objectKind=="food") listOf("nearest","name") else listOf("nearest","name","pack")
+            val mode=v2Select(form,"选择方式",modes,modes.map { when(it) { "name"->"指定名称"; "pack"->"指定素材包"; else->"最近的对象" } },old.optString("match","nearest"))
             val name=entry(form,"名称",old.optString("value"))
             fun refresh() { formFieldOf(name).visibility=if(mode()=="nearest") View.GONE else View.VISIBLE }
             val spinner=(form.getChildAt(1) as LinearLayout).getChildAt(1) as Spinner
@@ -6955,29 +7015,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         var unit=if(unitKey.isNotBlank()) a.optString(unitKey,if(newTravel) { if(key=="distance") "px" else "px/s" } else { if(key=="distance") "rw" else "rw/s" })
                             else when { d.id=="velocity.set" || key in setOf("vx","vy") -> "px/s"; d.id=="vibration.play" && key=="duration" -> "ms"; else -> "" }
                         var value: Any? = previous ?: if(newTravel && key=="speed") 150 else if(newTravel && key=="distance") { if(d.id=="movement.retreat") 200 else 50 } else parameter.defaultValue?.let { v2Value(it) } ?: if (key == "target" && parameter.type == "object" && d.id in setOf("movement.approach", "movement.retreat", "physics.leapTo")) v2DefaultTarget(locals, context) else null
-                        val parameterCard = v2Section()
-                        fun drawParameter() {
-                            parameterCard.removeAllViews()
-                            val display = value?.let {
-                                if (parameter.type == "edge" && it is Number && it.toInt() in 0..3) listOf("下边", "左边", "右边", "上边")[it.toInt()]
-                                else v2DisplayValue(it)
-                            } ?: "未设置"
-                            parameterCard.addView(v2Header(v2ParamLabel(key), display + if(unit.isBlank() || value==null) "" else " $unit") {
-                                editor(v2ParamLabel(key), compact = true) { box ->
-                                    val read = v2ValueSource(box, "值来源", value, parameter.type, scope, locals, context, parameter.type == "number", parameter.type == "number")
-                                    val unitRead = if(unitKey.isNotBlank()) {
-                                        val options=if(key=="distance") listOf("px","rw") else listOf("px/s","rw/s")
-                                        v2Select(box,"单位",options,options,unit)
-                                    } else ({ unit })
-                                    ({ value = read(); unit=unitRead(); drawParameter() })
-                                }
-                            })
-
+                        if(d.id=="physics.throw" && key=="coefficient" && !a.has(key)) continue
+                        val parameterCard=v2Section()
+                        val label=when {
+                            d.id=="velocity.set" && key=="x" -> "横向速度"
+                            d.id=="velocity.set" && key=="y" -> "纵向速度"
+                            else -> v2ParamLabel(key)
                         }
-                        drawParameter(); v2AddSection(form, parameterCard)
+                        val kind=if(parameter.type=="object" && d.id in setOf("food.lure.start","movement.forage")) "food" else null
+                        if(kind=="food" && value==null) value=JSONObject().put("objectTarget",JSONObject().put("source","food").put("match","nearest"))
+                        val factor=if(key in setOf("xRatio","yRatio")) 100.0 else 1.0
+                        if(factor!=1.0) unit="%"
+                        var refresh:()->Unit={}
+                        val module=v2ValueModule(value,parameter.type,scope,locals,context,parameter.type=="number",parameter.type=="number",objectKind=kind,displayFactor=factor,changed={refresh()})
+                        val left=v2FormulaColumn().apply { addView(v2FormulaLabel(label)) }
+                        val controls=mutableListOf<Pair<View,Float>>(left to 2.6f,module.view to 5f)
+                        if(unitKey.isNotBlank()) {
+                            val options=if(key=="distance") listOf("px","rw") else listOf("px/s","rw/s")
+                            val unitCard=v2FormulaColumn()
+                            fun drawUnit() { unitCard.removeAllViews(); unitCard.addView(v2FormulaLabel("单位")); unitCard.addView(v2FormulaMenu(unit,options.map { it to it },unit) { unit=it; drawUnit() }) }
+                            drawUnit(); controls.add(unitCard to 2.4f)
+                        } else if(unit.isNotBlank()) controls.add(v2Note(unit) to 1.5f)
+                        refresh=v2FormulaLayout(parameterCard,controls,module.wrap)
+                        v2AddSection(form,parameterCard)
                         saves.add {
-                            if (value != null && (a.has(key) || parameter.required || value != parameter.defaultValue?.let { v2Value(it) })) a.put(key, value)
-                            else if (value == null) a.remove(key)
+                            val result=module.read()
+                            if(factor!=1.0 && result is Number) require(result.toDouble() in 0.0..1.0) { "位置必须在 0～100% 之间" }
+                            a.put(key,result)
                             if(unitKey.isNotBlank()) a.put(unitKey,unit)
                         }
                     }
@@ -7046,7 +7110,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val refs = v2VariableUses(key)
                     val summary = v2TypeLabel(v.optString("type")) + "（初始值：" + v2DisplayValue(v.opt("default")) + "）" + "\n" + "${refs.size} 处使用"
                     val card = v2Section()
-                    card.addView(v2EditRow(v.optString("name", key), summary, { v2VariableEditor(key) { draw() } }) {
+                    card.addView(v2EditRow(v2ReferenceLabel("self.vars.$key"), summary, { v2VariableEditor(key) { draw() } }) {
                         optionsDialog(v.optString("name", key), listOf("使用关系", "删除")) { option ->
                             if (option == 0) v2ShowVariableUses(v.optString("name", key)) { v2VariableUses(key) }
                             else if (v2VariableUses(key).isNotEmpty()) Toast.makeText(this, "请先移除使用该变量的条件或行为", Toast.LENGTH_LONG).show()
@@ -7138,6 +7202,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 require(label.isNotBlank() && !label.startsWith("_") && label.none { it in "[]" }) { "变量名称不能为空、不能以下划线开头或包含方括号" }
                 require(v2Entries(field="variables").none { (id,v) -> id!=key && v.optString("name").trim()==label }) { "变量名称已存在" }
                 val t=type()
+                if(key!=null && v2VariableUses(key).isNotEmpty()) {
+                    require(t==old.optString("type") && (t!="object" || objectKind()==old.optString("objectKind","any"))) { "变量正在使用，不能修改类型" }
+                }
                 val value:Any = when(t) { "object" -> JSONObject.NULL; "number" -> initial.text.toString().ifBlank { "0" }.toDoubleOrNull() ?: error("请输入数值"); "boolean" -> boolInitial()=="true"; else -> initial.text.toString() }
                 change { j -> val vars=j.optJSONObject("variables") ?: JSONObject().also { j.put("variables",it) }
                     vars.put(key ?: newKey ?: v2Id("v"),JSONObject(old.toString()).put("name",label).put("type",t).put("default",value).apply {
