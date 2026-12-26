@@ -1358,7 +1358,7 @@ internal object RolePackMigration {
         root.put("rules",rules)
         root.put("gestureSchema",1)
         if(unmapped.length()>0) root.put(UNMAPPED,unmapped)
-        root.put("version",RolePackageContract.VERSION)
+        root.put("version","1.20")
         issues.add(0,RolePackNormalizer.Issue("已迁移","functions","1.12 功能映射已转换为 1.20 条件与行为；动画、文本及资源定义保留"))
         return issues
     }

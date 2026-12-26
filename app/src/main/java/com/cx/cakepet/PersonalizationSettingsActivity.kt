@@ -95,41 +95,36 @@ class PersonalizationSettingsActivity : AppCompatActivity() {
 
         val previews = module("角色预览")
         val previewSources = listOf(
-            PersonalizationPrefs.PREVIEW, PersonalizationPrefs.STANDBY,
-            PersonalizationPrefs.STATIC_POOL, PersonalizationPrefs.BLANK
+            PersonalizationPrefs.STANDBY, PersonalizationPrefs.STATIC_POOL, PersonalizationPrefs.BLANK
         )
         var refreshChildren: () -> Unit = {}
-        val previewRow = selector(previews, "动态预览",
-            listOf("动画：预览", "待机池", "静止待机池", "空白"),
+        val previewRow = selector(previews, "首页展示",
+            listOf("普通", "静止", "空白"),
             previewSources.indexOf(PersonalizationPrefs.previewSource(this)).coerceAtLeast(0),
-            note = "选择首页角色卡片的动画来源") { index ->
+            note = "选择首页角色卡片的展示方式") { index ->
             PersonalizationPrefs.setPreviewSource(this, previewSources[index])
             refreshChildren()
         }
         // The editor link follows the selected Functions path; blank has none.
-        SettingsMaterialLink.attachInline(this, previewRow, "动态预览",
+        SettingsMaterialLink.attachInline(this, previewRow, "首页展示",
             previewRow.getChildAt(1), "编辑功能/动画 ›") {
             val source = PersonalizationPrefs.previewSource(this)
             val path = PersonalizationPrefs.previewFunctionPath(source) ?: return@attachInline
-            openPreviewFunction(path, when (source) {
-                PersonalizationPrefs.PREVIEW -> "预览"
-                PersonalizationPrefs.STANDBY -> "待机池"
-                else -> "静止待机池"
-            })
+            openPreviewFunction(path, "首页展示")
         }
         val previewLink = ((previewRow.getChildAt(0) as? LinearLayout)
             ?.getChildAt(0) as? LinearLayout)?.getChildAt(1)
 
-        val patRow = selector(previews, "摸摸头", listOf("开启", "关闭"),
+        val patRow = selector(previews, "预览交互", listOf("开启", "关闭"),
             if (PersonalizationPrefs.previewPat(this)) 0 else 1, true,
             note = "点击预览角色触发摸摸头") {
             PersonalizationPrefs.setPreviewPat(this, it == 0)
         }
-        SettingsMaterialLink.attachInline(this, patRow, "摸摸头",
+        SettingsMaterialLink.attachInline(this, patRow, "预览交互",
             patRow.getChildAt(1), "编辑功能/动画 ›") {
-            openPreviewFunction(listOf("pat_head", "pat_head"), "摸摸头")
+            openPreviewFunction(listOf("preview", "interaction"), "首页点击反应")
         }
-        val modeRow = selector(previews, "召唤后", listOf("预览·常驻", "动画·已召唤"),
+        val modeRow = selector(previews, "召唤后", listOf("保持展示", "切换为已召唤展示"),
             if (PersonalizationPrefs.homePreviewMode(this) == PersonalizationPrefs.DYNAMIC) 1 else 0, true,
             note = "召唤后首页的预览方式") {
             PersonalizationPrefs.setHomePreviewMode(this,
@@ -140,8 +135,8 @@ class PersonalizationSettingsActivity : AppCompatActivity() {
             modeRow.getChildAt(1), "编辑功能/动画 ›") {
             startActivity(android.content.Intent(this, RolePackLinkedActivity::class.java).apply {
                 putExtra("linked_global_preview", true)
-                putExtra("linked_title", "已召唤")
-                putStringArrayListExtra("linked_paths", arrayListOf("menu/summoned"))
+                putExtra("linked_title", "首页展示")
+                putStringArrayListExtra("linked_paths", arrayListOf("preview/display"))
             })
         }
 

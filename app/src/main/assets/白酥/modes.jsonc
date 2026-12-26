@@ -1,5 +1,5 @@
 {
-  "version": "1.20",
+  "version": "1.21",
   "id": "baiasu",
   "name": "白酥",
   "shortName": "酥",
@@ -8,14 +8,14 @@
   ],
   "decodeTarget": 256,
   "anchorRes": 128,
-  "note": "白酥：CakePet 通用模板角色。配置包含功能映射、动作帧和碎碎念，不需要修改 Android 引擎即可调整已有行为。 新版功能配置草案；原动画与文本资源保留。",
-  "usage": "新版：functions 以独立 ID 定义条件与有序行为；条件 all/any/not 支持组合，compare 引用方括号变量，query 输出当前目标。rules 仅描述同一条件场景的选择关系；未涉及功能默认独立串行执行。动画 loopMode、duration、finishCycle、nextMode、frames 和 thinking 保持原资源定义。 compoundConditions 定义素材包内可复用的具名条件，功能及规则使用 compound ID 引用；运行时展开为原条件树。",
+  "note": "白酥：CakePet 通用模板角色。使用 1.21 条件与嵌套行为配置，动画帧和碎碎念资源保持独立。",
+  "usage": "functions 定义独立功能的条件与行为。行为支持顺序执行、按优先顺序选择、随机选择及嵌套执行条件；compoundConditions 定义可复用条件，rules 描述同一条件场景的功能执行关系。",
   "gestureSchema": 1,
   "variables": {},
   "compoundConditions": {
     "c_idle": {
-      "name": "非吸附待机",
-      "description": "角色未被拖动、抛掷、飞跃或吸附，也不在吸引食物或前往觅食的过程中。移动开关不影响这个判断；待机不等于静止。",
+      "name": "待机中",
+      "description": "角色没有被拖动、抛掷、飞跃，也没有正在吸引食物或前往觅食。",
       "group": "角色状态",
       "scope": "role",
       "conditions": {
@@ -37,13 +37,6 @@
           {
             "compare": [
               "[self.flying]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
               "==",
               false
             ]
@@ -58,51 +51,6 @@
           {
             "compare": [
               "[self.forageTravelActive]",
-              "==",
-              false
-            ]
-          }
-        ]
-      }
-    },
-    "c_snap_idle": {
-      "name": "吸附待机中",
-      "description": "角色吸附在边缘，没有被拖动、抛掷、飞跃，也未受到食物吸引。",
-      "group": "角色状态",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.throwing]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              false
-            ]
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.foodLureActive]",
               "==",
               false
             ]
@@ -136,182 +84,6 @@
               "[self.flying]",
               "==",
               false
-            ]
-          }
-        ]
-      }
-    },
-    "c_drag_slow": {
-      "name": "轻晃拖动",
-      "description": "移动开启时，角色正在被拖动，横向速度较低（包括几乎没有横向位移）。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
-      "group": "玩家交互",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">",
-              -1.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<",
-              1.5
-            ]
-          }
-        ]
-      }
-    },
-    "c_drag_left_medium": {
-      "name": "中速向左拖动",
-      "description": "移动开启时，角色正在被玩家以中等横向速度向左拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
-      "group": "玩家交互",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">",
-              -3.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<=",
-              -1.5
-            ]
-          }
-        ]
-      }
-    },
-    "c_drag_left_fast": {
-      "name": "快速向左拖动",
-      "description": "移动开启时，角色正在被玩家快速向左拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
-      "group": "玩家交互",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<=",
-              -3.5
-            ]
-          }
-        ]
-      }
-    },
-    "c_drag_right_medium": {
-      "name": "中速向右拖动",
-      "description": "移动开启时，角色正在被玩家以中等横向速度向右拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
-      "group": "玩家交互",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">=",
-              1.5
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              "<",
-              3.5
-            ]
-          }
-        ]
-      }
-    },
-    "c_drag_right_fast": {
-      "name": "快速向右拖动",
-      "description": "移动开启时，角色正在被玩家快速向右拖动。移动关闭时仍可手动拖动，但引擎不采样拖动速度。rw/s 表示每秒移动的角色显示宽度数。",
-      "group": "玩家交互",
-      "scope": "role",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.dragging]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compare": [
-              "[self.relativeVx]",
-              ">=",
-              3.5
             ]
           }
         ]
@@ -352,7 +124,6 @@
   "functionGroups": [
     "待机",
     "拖动与抛掷",
-    "吸附",
     "摸摸头",
     "投食",
     "攀岩及移动",
@@ -360,302 +131,103 @@
     "其他"
   ],
   "functions": {
-    "f_menu_open": {
-      "name": "打开菜单",
-      "scope": "role",
-      "groups": [
-        "其他"
-      ],
-      "conditions": {
-        "signal": {
-          "event": "input.holdReleased",
-          "filters": [
-            {
-              "compare": [
-                "[event.seconds]",
-                ">=",
-                0.5
-              ]
-            }
-          ]
-        }
-      },
-      "actions": [
-        {
-          "type": "menu.open"
-        }
-      ]
-    },
-    "f_menu_vibrate": {
-      "name": "长按振动",
-      "scope": "role",
-      "groups": [
-        "其他"
-      ],
-      "conditions": {
-        "signal": {
-          "event": "input.holdReached",
-          "filters": [
-            {
-              "compare": [
-                "[event.seconds]",
-                "==",
-                0.5
-              ]
-            }
-          ]
-        }
-      },
-      "actions": [
-        {
-          "type": "vibration.play",
-          "duration": 30
-        }
-      ]
-    },
     "f001": {
-      "name": "普通待机",
+      "name": "待机",
       "groups": [
         "待机"
       ],
       "conditions": {
-        "all": [
-          {
-            "compound": "c_idle"
+        "compound": "c_idle"
+      },
+      "actions": [
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.moveEnabled]",
+                  "==",
+                  true
+                ]
+              }
+            ]
           },
-          {
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "静坐",
+                "蠕动",
+                "摇头",
+                "趴着",
+                "走路",
+                "扒鱼",
+                "宕机"
+              ],
+              "avoidCurrent": true
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.moveEnabled]",
+                  "==",
+                  false
+                ]
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "静坐",
+                "炸毛",
+                "摇头",
+                "趴着",
+                "宕机"
+              ],
+              "avoidCurrent": true
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "conditions": {
             "compare": [
-              "[self.config.moveEnabled]",
+              "[self.snapped]",
               "==",
               true
             ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "静坐",
-            "蠕动",
-            "摇头",
-            "趴着",
-            "走路",
-            "扒鱼",
-            "宕机"
-          ],
-          "avoidCurrent": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "cycle",
-          "pool": {
-            "t001": {
-              "min": 500,
-              "max": 4000
-            },
-            "t002": {
-              "min": 500,
-              "max": 4000
-            },
-            "t003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t005": {
-              "min": 500,
-              "max": 4000
-            },
-            "t006": {
-              "min": 500,
-              "max": 4000
-            },
-            "t007": {
-              "min": 500,
-              "max": 4000
-            },
-            "t008": {
-              "min": 500,
-              "max": 4000
-            },
-            "t009": {
-              "min": 500,
-              "max": 4000
-            },
-            "t010": {
-              "min": 500,
-              "max": 4000
-            },
-            "t011": {
-              "min": 500,
-              "max": 4000
-            },
-            "t012": {
-              "min": 500,
-              "max": 4000
-            },
-            "t013": {
-              "min": 500,
-              "max": 4000
-            },
-            "t014": {
-              "min": 500,
-              "max": 4000
-            },
-            "t016": {
-              "min": 500,
-              "max": 6000
-            },
-            "t017": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t018": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t019": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t020": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t021": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t022": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t023": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t024": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t025": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t026": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t027": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t028": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t029": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t030": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t031": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t032": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t033": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t034": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t035": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t036": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t037": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t038": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t039": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t040": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t041": {
-              "min": 1000,
-              "max": 4500
-            },
-            "t048": {
-              "min": 1500,
-              "max": 5000
-            },
-            "t049": {
-              "min": 1500,
-              "max": 5000
-            },
-            "t050": {
-              "min": 1500,
-              "max": 5000
-            }
-          }
-        }
-      ]
-    },
-    "f002": {
-      "name": "静止待机",
-      "groups": [
-        "待机"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "compound": "c_idle"
           },
-          {
-            "compare": [
-              "[self.config.moveEnabled]",
-              "==",
-              false
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "静坐",
-            "炸毛",
-            "摇头",
-            "趴着",
-            "宕机"
-          ],
-          "avoidCurrent": true
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "探头",
+                "宕机-探头"
+              ]
+            }
+          ]
         },
         {
           "type": "thinking.set",
@@ -832,458 +404,6 @@
             "t050": {
               "min": 1500,
               "max": 5000
-            }
-          }
-        }
-      ]
-    },
-    "f003": {
-      "name": "轻晃提起",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_drag_slow"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "轻晃提起"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f004": {
-      "name": "中速向左提起",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_drag_left_medium"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "中速向左提起"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f005": {
-      "name": "快速向左提起",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_drag_left_fast"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "快速向左提起"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "cycle",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f006": {
-      "name": "中速向右提起",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_drag_right_medium"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "中速向右提起"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f007": {
-      "name": "快速向右提起",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_drag_right_fast"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "快速向右提起"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f008": {
-      "name": "滚动",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "compound": "c_throw"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "滚动"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "l001": {
-              "min": 500,
-              "max": 4000
-            },
-            "l002": {
-              "min": 500,
-              "max": 4000
-            },
-            "l003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f009": {
-      "name": "抛掷落地",
-      "groups": [
-        "拖动与抛掷"
-      ],
-      "conditions": {
-        "event": "physics.throwEnded"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "落地"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "d001": {
-              "min": 500,
-              "max": 4000
-            },
-            "d002": {
-              "min": 500,
-              "max": 4000
-            },
-            "d003": {
-              "min": 500,
-              "max": 4000
-            },
-            "d004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t015": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
             }
           }
         }
@@ -1292,7 +412,7 @@
     "f010": {
       "name": "探头中",
       "groups": [
-        "吸附"
+        "待机"
       ],
       "conditions": {
         "event": "physics.snapEntered"
@@ -1492,404 +612,165 @@
         }
       ]
     },
-    "f011": {
-      "name": "吸附待机",
+    "f003": {
+      "name": "拖动角色",
       "groups": [
-        "吸附"
+        "拖动与抛掷"
       ],
       "conditions": {
-        "compound": "c_snap_idle"
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          }
+        ]
       },
       "actions": [
         {
-          "type": "animation.set",
-          "modes": [
-            "探头",
-            "宕机-探头"
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">",
+                  -1.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<",
+                  1.5
+                ]
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "轻晃提起"
+              ],
+              "interrupt": true
+            }
           ]
         },
         {
-          "type": "thinking.set",
-          "policy": "cycle",
-          "pool": {
-            "t001": {
-              "min": 500,
-              "max": 4000
-            },
-            "t002": {
-              "min": 500,
-              "max": 4000
-            },
-            "t003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t004": {
-              "min": 500,
-              "max": 4000
-            },
-            "t005": {
-              "min": 500,
-              "max": 4000
-            },
-            "t006": {
-              "min": 500,
-              "max": 4000
-            },
-            "t007": {
-              "min": 500,
-              "max": 4000
-            },
-            "t008": {
-              "min": 500,
-              "max": 4000
-            },
-            "t009": {
-              "min": 500,
-              "max": 4000
-            },
-            "t010": {
-              "min": 500,
-              "max": 4000
-            },
-            "t011": {
-              "min": 500,
-              "max": 4000
-            },
-            "t012": {
-              "min": 500,
-              "max": 4000
-            },
-            "t013": {
-              "min": 500,
-              "max": 4000
-            },
-            "t014": {
-              "min": 500,
-              "max": 4000
-            },
-            "t016": {
-              "min": 500,
-              "max": 4000
-            },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t018": {
-              "min": 500,
-              "max": 4000
-            },
-            "t020": {
-              "min": 500,
-              "max": 4000
-            },
-            "t019": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t024": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t026": {
-              "min": 500,
-              "max": 4000
-            },
-            "t027": {
-              "min": 500,
-              "max": 4000
-            },
-            "t028": {
-              "min": 500,
-              "max": 4000
-            },
-            "t029": {
-              "min": 500,
-              "max": 4000
-            },
-            "t030": {
-              "min": 500,
-              "max": 4000
-            },
-            "t031": {
-              "min": 500,
-              "max": 4000
-            },
-            "t032": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t034": {
-              "min": 500,
-              "max": 4000
-            },
-            "t036": {
-              "min": 500,
-              "max": 4000
-            },
-            "t035": {
-              "min": 500,
-              "max": 4000
-            },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t038": {
-              "min": 500,
-              "max": 4000
-            },
-            "t039": {
-              "min": 500,
-              "max": 4000
-            },
-            "t040": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            },
-            "t048": {
-              "min": 500,
-              "max": 4000
-            },
-            "t049": {
-              "min": 500,
-              "max": 4000
-            },
-            "t050": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f012": {
-      "name": "吸附摸摸头",
-      "groups": [
-        "摸摸头"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "input.doubleTap"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">",
+                  -3.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<=",
+                  -1.5
+                ]
+              }
             ]
           },
-          {
-            "compound": "c_ready"
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "摸摸头-探头"
-          ],
-          "interrupt": true
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "中速向左提起"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p005": {
-              "min": 500,
-              "max": 4000
-            },
-            "p006": {
-              "min": 500,
-              "max": 4000
-            },
-            "p004": {
-              "min": 500,
-              "max": 4000
-            },
-            "p007": {
-              "min": 500,
-              "max": 4000
-            },
-            "p008": {
-              "min": 500,
-              "max": 4000
-            },
-            "p009": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t040": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f019": {
-      "name": "普通摸摸头",
-      "groups": [
-        "摸摸头"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "event": "input.doubleTap"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<=",
+                  -3.5
+                ]
+              }
             ]
           },
-          {
-            "compound": "c_ready"
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "摸摸头"
-          ],
-          "interrupt": true
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "快速向左提起"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
-          "type": "thinking.set",
-          "policy": "off",
-          "pool": {
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p004": {
-              "min": 500,
-              "max": 4000
-            },
-            "p005": {
-              "min": 500,
-              "max": 4000
-            },
-            "p006": {
-              "min": 500,
-              "max": 4000
-            },
-            "p007": {
-              "min": 500,
-              "max": 4000
-            },
-            "p008": {
-              "min": 500,
-              "max": 4000
-            },
-            "p009": {
-              "min": 500,
-              "max": 4000
-            },
-            "t033": {
-              "min": 500,
-              "max": 4000
-            },
-            "t040": {
-              "min": 500,
-              "max": 4000
-            },
-            "t041": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f013": {
-      "name": "吸附吸引",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">=",
+                  1.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<",
+                  3.5
+                ]
+              }
             ]
           },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          }
-        ]
-      },
-      "actions": [
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "中速向右提起"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
         {
-          "type": "animation.set",
-          "modes": [
-            "吸引-探头"
-          ],
-          "interrupt": true
+          "type": "actions.sequence",
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">=",
+                  3.5
+                ]
+              }
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "快速向右提起"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
           "type": "thinking.set",
@@ -1899,11 +780,74 @@
               "min": 500,
               "max": 4000
             },
-            "d002": {
+            "d003": {
+              "min": 500,
+              "max": 4000
+            },
+            "d004": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
               "min": 500,
               "max": 4000
             },
             "l001": {
+              "min": 500,
+              "max": 4000
+            },
+            "l003": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            }
+          },
+          "conditions": {
+            "not": {
+              "all": [
+                {
+                  "compare": [
+                    "[self.relativeVx]",
+                    "<=",
+                    -3.5
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "cycle",
+          "pool": {
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d003": {
+              "min": 500,
+              "max": 4000
+            },
+            "l001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d004": {
               "min": 500,
               "max": 4000
             },
@@ -1915,89 +859,50 @@
               "min": 500,
               "max": 4000
             },
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "p004": {
-              "min": 500,
-              "max": 4000
-            },
             "t017": {
               "min": 500,
               "max": 4000
             },
-            "t018": {
+            "t033": {
               "min": 500,
               "max": 4000
             },
-            "t019": {
+            "t037": {
               "min": 500,
               "max": 4000
             },
-            "t020": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t025": {
-              "min": 500,
-              "max": 4000
-            },
-            "t026": {
+            "t041": {
               "min": 500,
               "max": 4000
             }
+          },
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<=",
+                  -3.5
+                ]
+              }
+            ]
           }
         }
       ]
     },
-    "f014": {
-      "name": "吸附吸引落空",
+    "f008": {
+      "name": "滚动",
       "groups": [
-        "投食"
+        "拖动与抛掷"
       ],
       "conditions": {
-        "all": [
-          {
-            "event": "food.lureLost"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          },
-          {
-            "compound": "c_ready"
-          }
-        ]
+        "compound": "c_throw"
       },
       "actions": [
         {
           "type": "animation.set",
           "modes": [
-            "吸引落空-探头"
+            "滚动"
           ],
           "interrupt": true
         },
@@ -2029,11 +934,184 @@
               "min": 500,
               "max": 4000
             },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f009": {
+      "name": "抛掷落地",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "event": "physics.throwEnded"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "落地"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d002": {
+              "min": 500,
+              "max": 4000
+            },
+            "d003": {
+              "min": 500,
+              "max": 4000
+            },
+            "d004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t015": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f019": {
+      "name": "摸摸头",
+      "groups": [
+        "摸摸头"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "signal": {
+              "event": "input.clicks",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.count]",
+                    "==",
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "摸摸头"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "摸摸头-探头"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off",
+          "pool": {
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "p002": {
+              "min": 500,
+              "max": 4000
+            },
             "p003": {
               "min": 500,
               "max": 4000
             },
             "p004": {
+              "min": 500,
+              "max": 4000
+            },
+            "p005": {
+              "min": 500,
+              "max": 4000
+            },
+            "p006": {
               "min": 500,
               "max": 4000
             },
@@ -2049,39 +1127,11 @@
               "min": 500,
               "max": 4000
             },
-            "t017": {
-              "min": 500,
-              "max": 4000
-            },
-            "t018": {
-              "min": 500,
-              "max": 4000
-            },
-            "t023": {
-              "min": 500,
-              "max": 4000
-            },
-            "t029": {
-              "min": 500,
-              "max": 4000
-            },
-            "t030": {
-              "min": 500,
-              "max": 4000
-            },
             "t033": {
               "min": 500,
               "max": 4000
             },
-            "t037": {
-              "min": 500,
-              "max": 4000
-            },
-            "t038": {
-              "min": 500,
-              "max": 4000
-            },
-            "t039": {
+            "t040": {
               "min": 500,
               "max": 4000
             },
@@ -2093,95 +1143,56 @@
         }
       ]
     },
-    "f015": {
-      "name": "吸附投食",
+    "f020": {
+      "name": "吸引",
       "groups": [
         "投食"
       ],
       "conditions": {
-        "all": [
-          {
-            "event": "food.consumed"
-          },
-          {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              true
-            ]
-          }
+        "compare": [
+          "[self.foodLureActive]",
+          "==",
+          true
         ]
       },
       "actions": [
         {
-          "type": "animation.set",
-          "modes": [
-            "投食-探头"
-          ],
-          "interrupt": true
-        },
-        {
-          "type": "thinking.set",
-          "policy": "hold",
-          "pool": {
-            "p001": {
-              "min": 500,
-              "max": 4000
-            },
-            "p002": {
-              "min": 500,
-              "max": 4000
-            },
-            "p005": {
-              "min": 500,
-              "max": 4000
-            },
-            "p003": {
-              "min": 500,
-              "max": 4000
-            },
-            "t021": {
-              "min": 500,
-              "max": 4000
-            },
-            "t022": {
-              "min": 500,
-              "max": 4000
-            }
-          }
-        }
-      ]
-    },
-    "f020": {
-      "name": "普通吸引",
-      "groups": [
-        "投食"
-      ],
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.foodLureActive]",
-              "==",
-              true
-            ]
-          },
-          {
+          "type": "actions.sequence",
+          "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               false
             ]
-          }
-        ]
-      },
-      "actions": [
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "吸引"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
         {
-          "type": "animation.set",
-          "modes": [
-            "吸引"
-          ],
-          "interrupt": true
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "吸引-探头"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
           "type": "thinking.set",
@@ -2264,7 +1275,7 @@
       ]
     },
     "f021": {
-      "name": "普通吸引落空",
+      "name": "吸引落空",
       "groups": [
         "投食"
       ],
@@ -2274,24 +1285,48 @@
             "event": "food.lureLost"
           },
           {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
-            ]
-          },
-          {
             "compound": "c_ready"
           }
         ]
       },
       "actions": [
         {
-          "type": "animation.set",
-          "modes": [
-            "吸引落空"
-          ],
-          "interrupt": true
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "吸引落空"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "吸引落空-探头"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
           "type": "thinking.set",
@@ -2386,31 +1421,51 @@
       ]
     },
     "f023": {
-      "name": "普通投食",
+      "name": "吃到食物",
       "groups": [
         "投食"
       ],
       "conditions": {
-        "all": [
-          {
-            "event": "food.consumed"
-          },
-          {
+        "event": "food.consumed"
+      },
+      "actions": [
+        {
+          "type": "actions.sequence",
+          "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               false
             ]
-          }
-        ]
-      },
-      "actions": [
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "投食"
+              ],
+              "interrupt": true
+            }
+          ]
+        },
         {
-          "type": "animation.set",
-          "modes": [
-            "投食"
-          ],
-          "interrupt": true
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "投食-探头"
+              ],
+              "interrupt": true
+            }
+          ]
         },
         {
           "type": "thinking.set",
@@ -2441,6 +1496,24 @@
               "max": 4000
             }
           }
+        }
+      ]
+    },
+    "f022": {
+      "name": "食物展示",
+      "groups": [
+        "投食"
+      ],
+      "scope": "food",
+      "conditions": {
+        "event": "object.created"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "食物"
+          ]
         }
       ]
     },
@@ -2687,134 +1760,78 @@
         }
       ]
     },
-    "f022": {
-      "name": "食物展示",
-      "groups": [
-        "投食"
-      ],
-      "scope": "food",
-      "conditions": {
-        "event": "object.created"
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "食物"
-          ]
-        }
-      ]
-    },
     "f024": {
-      "name": "首页预览",
+      "name": "首页展示",
       "groups": [
         "角色展示"
       ],
       "scope": "preview",
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.previewSource]",
-              "==",
-              "preview"
-            ]
-          }
-        ]
+        "all": []
       },
       "actions": [
         {
-          "type": "animation.set",
-          "modes": [
-            "静坐"
-          ]
-        }
-      ]
-    },
-    "f025": {
-      "name": "已召唤展示",
-      "groups": [
-        "角色展示"
-      ],
-      "scope": "preview",
-      "conditions": {
-        "all": [
-          {
+          "type": "actions.sequence",
+          "conditions": {
             "compare": [
-              "[self.previewSource]",
-              "==",
-              "summoned"
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "外出"
-          ]
-        }
-      ]
-    },
-    "f026": {
-      "name": "首页普通待机",
-      "groups": [
-        "角色展示"
-      ],
-      "scope": "preview",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.previewSource]",
-              "==",
-              "standby"
-            ]
-          }
-        ]
-      },
-      "actions": [
-        {
-          "type": "animation.set",
-          "modes": [
-            "静坐",
-            "蠕动",
-            "摇头",
-            "趴着",
-            "走路",
-            "扒鱼",
-            "宕机"
-          ]
-        }
-      ]
-    },
-    "f027": {
-      "name": "首页静止待机",
-      "groups": [
-        "角色展示"
-      ],
-      "scope": "preview",
-      "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "==",
               "static_pool"
             ]
-          }
-        ]
-      },
-      "actions": [
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "静坐",
+                "炸毛",
+                "摇头",
+                "趴着",
+                "宕机"
+              ]
+            }
+          ]
+        },
         {
-          "type": "animation.set",
-          "modes": [
-            "静坐",
-            "炸毛",
-            "摇头",
-            "趴着",
-            "宕机"
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.previewStyle]",
+              "==",
+              "standby"
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "静坐",
+                "蠕动",
+                "摇头",
+                "趴着",
+                "走路",
+                "扒鱼",
+                "宕机"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "conditions": {
+            "compare": [
+              "[self.previewStyle]",
+              "==",
+              "summoned"
+            ]
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "外出"
+              ]
+            }
           ]
         }
       ]
@@ -2839,7 +1856,7 @@
           },
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "!=",
               "summoned"
             ]
@@ -2853,6 +1870,82 @@
             "摸摸头"
           ],
           "interrupt": true
+        }
+      ]
+    },
+    "f_menu_open": {
+      "name": "打开菜单",
+      "scope": "role",
+      "groups": [
+        "其他"
+      ],
+      "conditions": {
+        "any": [
+          {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 30,
+          "conditions": {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "menu.open",
+          "conditions": {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -2904,12 +1997,9 @@
           "type": "priority",
           "functions": [
             "f020",
-            "f013",
-            "f011",
             "f018",
             "f016",
-            "f001",
-            "f002"
+            "f001"
           ]
         }
       ]

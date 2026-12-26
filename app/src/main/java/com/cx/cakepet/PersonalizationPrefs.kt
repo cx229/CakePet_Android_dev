@@ -32,19 +32,17 @@ object PersonalizationPrefs {
     /** App-wide selection of a *playing* Function pool, never a frozen image. */
     fun previewSource(context: Context): String {
         return prefs(context).getString(PREVIEW_SOURCE, STATIC_POOL)
-            ?.takeIf { it in listOf(PREVIEW, STANDBY, STATIC_POOL, BLANK) }
+            ?.takeIf { it in listOf(STANDBY, STATIC_POOL, BLANK) }
             ?: STATIC_POOL
     }
 
     fun setPreviewSource(context: Context, value: String) {
-        require(value in listOf(PREVIEW, STANDBY, STATIC_POOL, BLANK))
+        require(value in listOf(STANDBY, STATIC_POOL, BLANK))
         prefs(context).edit().putString(PREVIEW_SOURCE, value).apply()
     }
 
     fun previewFunctionPath(source: String): List<String>? = when (source) {
-        PREVIEW -> listOf("menu", "preview")
-        STANDBY -> listOf("standby", "pool")
-        STATIC_POOL -> listOf("standby", "static_pool")
+        STANDBY, STATIC_POOL -> listOf("preview", "display")
         else -> null
     }
 

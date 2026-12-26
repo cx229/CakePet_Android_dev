@@ -1,6 +1,7 @@
 package com.cx.cakepet
 
 import org.json.JSONObject
+import org.json.JSONArray
 
 /** Read-only projection for existing material/settings screens, never a runtime chooser. */
 internal object FunctionAvailability {
@@ -29,10 +30,36 @@ internal object FunctionAvailability {
         visit(condition); visit(fn.opt("actions")); visit(fn.opt("probability")); visit(fn.opt("continuation"))
         return Facts(events,refs,ActionTree.leaves(fn.optJSONArray("actions")).map { it.optString("type") }.toSet(),fn.optString("scope","role"),condition)
     }
+    private data class ActionFacts(val action: JSONObject, val facts: Facts)
+    private fun actionFacts(fn: JSONObject): List<ActionFacts> {
+        val out=mutableListOf<ActionFacts>()
+        fun visit(array: JSONArray?, inherited: JSONObject, depth: Int) {
+            if(depth>48) return
+            EngineRegistry.objects(array).forEach { action ->
+                val condition=action.optJSONObject("conditions")?.let { guard ->
+                    JSONObject().put("all",JSONArray().put(inherited).put(guard))
+                } ?: inherited
+                if(ActionTree.isGroup(action)) visit(action.optJSONArray("actions"),condition,depth+1)
+                else {
+                    val node=JSONObject().put("scope",fn.optString("scope","role")).put("conditions",condition)
+                        .put("actions",JSONArray().put(action))
+                    out.add(ActionFacts(action,facts(node)))
+                }
+            }
+        }
+        visit(fn.optJSONArray("actions"),fn.optJSONObject("conditions") ?: JSONObject().put("all",JSONArray()),0)
+        return out
+    }
+    private fun matchingModes(root: JSONObject, fn: JSONObject, path: String): List<String> =
+        actionFacts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role")))
+            .filter { it.action.optString("type")=="animation.set" && matches(it.facts,path) }
+            .flatMap { EngineRegistry.strings(it.action.optJSONArray("modes")) }.distinct()
+
     private fun comparison(node: JSONObject, key: String, value: Any): Boolean {
         val a=node.optJSONArray("compare")
         if(a!=null && a.optString(0)=="[$key]" && a.optString(1)=="==" && a.opt(2)==value) return true
-        return listOf("all","any").any { field -> EngineRegistry.objects(node.optJSONArray(field)).any { comparison(it,key,value) } }
+        return listOf("all","any").any { field -> EngineRegistry.objects(node.optJSONArray(field)).any { comparison(it,key,value) } } ||
+            EngineRegistry.objects(node.optJSONObject("signal")?.optJSONArray("filters")).any { comparison(it,key,value) }
     }
     private fun containsEvent(node: JSONObject, event: String): Boolean =
         node.optString("event") == event || listOf("all","any").any { key ->
@@ -50,16 +77,27 @@ internal object FunctionAvailability {
             return ids.any { it in f.events || it in f.refs || it in f.actions }
         }
         val animation=action("animation.set")
+        val doubleTap=event("input.doubleTap") || event("input.clicks") && eq("event.count",2)
+        val drag=eq("self.dragging",true)
+        fun speed(op:String, value:Double):Boolean = RuleEngine.branches(f.condition).orEmpty().flatten().any { node ->
+            val a=node.optJSONArray("compare")
+            a!=null && a.optString(0)=="[self.relativeVx]" && a.optString(1)==op && a.optDouble(2)==value
+        }
         return when(path) {
             "standby/pool" -> f.scope=="role" && animation && (eq("self.idle",true) || event("role.initialized")) && !eq("self.config.moveEnabled",false)
             "standby/static_pool" -> f.scope=="role" && animation && (eq("self.idle",true) || event("role.initialized")) && !eq("self.config.moveEnabled",true)
             "touch/roll" -> animation && (event("physics.rollEntered") || eq("self.throwing",true))
             "touch/jump_down" -> event("physics.throwEnded")
-            "touch/lift_up" -> eq("self.dragging",true)
+            "touch/lift_up" -> drag
+            "touch/lift_up/slow" -> drag && animation && speed(">",-1.5) && speed("<",1.5)
+            "touch/lift_up/left_medium" -> drag && animation && speed(">",-3.5) && speed("<=",-1.5)
+            "touch/lift_up/left_fast" -> drag && animation && speed("<=",-3.5)
+            "touch/lift_up/right_medium" -> drag && animation && speed(">=",1.5) && speed("<",3.5)
+            "touch/lift_up/right_fast" -> drag && animation && speed(">=",3.5)
             "snap/snap_head" -> event("physics.snapEntered")
             "snap/pool" -> animation && (eq("self.snapIdle",true) || snapped(true) && event("animation.selection","state.resume"))
-            "snap/pat_head/pat_head" -> event("input.doubleTap") && snapped(true)
-            "pat_head/pat_head" -> event("input.doubleTap") && !snapped(true)
+            "snap/pat_head/pat_head" -> doubleTap && snapped(true)
+            "pat_head/pat_head" -> doubleTap && !snapped(true)
             "snap/feed/lure" -> snapped(true) && (action("food.lure.start") || event("food.lureStarted") || eq("self.foodLureActive",true))
             "feed/lure" -> !snapped(true) && (action("food.lure.start") || event("food.lureStarted") || eq("self.foodLureActive",true))
             "snap/feed/lure_fail" -> snapped(true) && event("food.lureLost")
@@ -70,8 +108,9 @@ internal object FunctionAvailability {
             "climb/leap/leap" -> (action("physics.leap") || event("physics.leapStarted") || eq("self.flying",true))
             "climb/leap/landing" -> event("physics.leapLanded")
             "climb/forage/move" -> action("movement.forage") || event("food.forageStarted") || eq("self.forageTravelActive",true)
-            "menu/preview" -> f.scope=="preview" && eq("self.previewSource","preview")
-            "menu/summoned" -> f.scope=="preview" && eq("self.previewSource","summoned")
+            "preview/display", "menu/preview" -> f.scope=="preview" && animation && ref("self.previewStyle") && !event("input.tap")
+            "preview/interaction" -> f.scope=="preview" && event("input.tap")
+            "menu/summoned" -> f.scope=="preview" && eq("self.previewStyle","summoned")
             "menu/pool" -> f.scope=="role" && animation && containsEvent(f.condition,"menu.actionSelected")
             else -> if(path.startsWith("touch/lift_up/")) eq("self.dragging",true) && animation else when(path.substringBefore('/')) {
                 "standby" -> eq("self.idle",true) || event("role.initialized","role.reset","state.resume")
@@ -90,7 +129,10 @@ internal object FunctionAvailability {
         return functions.keys().asSequence().filter { id ->
             val fn=functions.optJSONObject(id) ?: return@filter false
             val f=facts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role")))
-            paths.isEmpty() || paths.any { matches(f,it) }
+            paths.isEmpty() || paths.any { path ->
+                if(path.startsWith("module:") || path !in legacyPaths && !path.startsWith("preview/")) matches(f,path) || actionFacts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role"))).any { matches(it.facts,path) }
+                else actionFacts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role"))).any { matches(it.facts,path) }
+            }
         }.toList()
     }
     private val legacyPaths=listOf("standby/pool","standby/static_pool","touch/roll","touch/jump_down","touch/lift_up/slow","touch/lift_up/left_medium","touch/lift_up/left_fast","touch/lift_up/right_medium","touch/lift_up/right_fast","snap/snap_head","snap/pool","snap/pat_head/pat_head","pat_head/pat_head","snap/feed/lure","feed/lure","snap/feed/lure_fail","feed/lure_fail","snap/feed/eat","feed/eat","feed/food","climb/leap/leap","climb/leap/landing","climb/forage/move","menu/preview","menu/summoned","menu/pool")
@@ -98,9 +140,7 @@ internal object FunctionAvailability {
         val functions=root.optJSONObject("functions") ?: return emptyMap()
         return legacyPaths.associate { path ->
             path.split("/") to related(root,listOf(path)).flatMap { id ->
-                ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
-                    .filter { it.optString("type")=="animation.set" }
-                    .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
+                functions.optJSONObject(id)?.let { matchingModes(root,it,path) }.orEmpty()
             }.distinct()
         }.filterValues { it.isNotEmpty() }
     }
@@ -132,9 +172,7 @@ internal object FunctionAvailability {
     fun initialModes(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         val normal = related(root,listOf("standby/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
-            ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
-                .filter { it.optString("type") == "animation.set" }
-                .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
+            functions.optJSONObject(id)?.let { matchingModes(root,it,"standby/pool") }.orEmpty()
         }.distinct()
         if (normal.isNotEmpty()) return normal
         fun containsStart(node: JSONObject): Boolean =

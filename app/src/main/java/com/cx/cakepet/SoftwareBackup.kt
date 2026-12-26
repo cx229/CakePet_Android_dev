@@ -142,7 +142,7 @@ object SoftwareBackup {
                 applied++
             }
             val source = p.opt("previewSource") as? String
-            if (source in listOf(PersonalizationPrefs.PREVIEW, PersonalizationPrefs.STANDBY,
+            if (source in listOf(PersonalizationPrefs.STANDBY,
                     PersonalizationPrefs.STATIC_POOL, PersonalizationPrefs.BLANK)) {
                 PersonalizationPrefs.setPreviewSource(ctx, source!!)
                 applied++

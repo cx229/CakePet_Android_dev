@@ -252,7 +252,7 @@ internal class EngineRegistry {
             "self.config.wallClimb" -> "角色设置中是否开启了攀岩。"
             "self.config.bounceVibrate" -> "角色设置中是否开启了边界反弹振动。"
             "self" -> "当前食物对象，可用于引用自身。"
-            "self.previewSource" -> "当前预览的来源，例如首页预览或待机预览。"
+            "self.previewStyle" -> "当前首页角色卡片的展示方式：普通、静止或已召唤。"
             "self.previewPatEnabled" -> "当前预览是否允许点击互动。"
             "physics.detach" -> "让角色退出吸附状态。"
             "physics.climbExit" -> "结束当前攀爬状态。"
@@ -570,7 +570,7 @@ internal class EngineRegistry {
             Capability("self.flying", "飞跃状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.foodName", "食物名称", listOf("food"), "self", "string"),
             Capability("self", "自身", listOf("food"), "self", "object", listOf()),
-            Capability("self.previewSource", "预览来源", listOf("preview"), "self", "string", listOf()),
+            Capability("self.previewStyle", "首页展示方式", listOf("preview"), "self", "string", listOf()),
             Capability("self.previewPatEnabled", "预览交互", listOf("preview"), "self", "boolean", listOf(), switchValue = true)
         ).plus(RoleSettingCapabilities.variables()).associateBy { it.id }
         val actionDefinitions = listOf(

@@ -37,7 +37,7 @@ class PreviewPlayer(
         registry.event("preview.started")
         registry.event("animation.selection")
         registry.event("input.tap")
-        registry.variable("self.previewSource") { previewScene }
+        registry.variable("self.previewStyle") { previewScene }
         registry.variable("self.previewPatEnabled") { PersonalizationPrefs.previewPat(imageView.context) }
         registry.isPresentationProtected = mgr::isPlayingForced
         registry.animationSerial = { mgr.configuredPlaybackSerial }
@@ -71,7 +71,7 @@ class PreviewPlayer(
     private val FRAME_MS = 33L   // 约 30fps 推进状态机，足够平滑且省电
 
     /** Each source is a normal Functions pool with full frame/chain playback. */
-    fun start(source: String = PersonalizationPrefs.PREVIEW) {
+    fun start(source: String = PersonalizationPrefs.STATIC_POOL) {
         if (source == PersonalizationPrefs.BLANK) {
             showBlank()
             return
