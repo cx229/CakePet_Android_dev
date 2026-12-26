@@ -4597,10 +4597,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             addTitle(titleRow,if(examplePath!=null) 13f else 15f)
             content.addView(titleRow)
         }
-        if (conditionFirst && subtitle.isNotBlank()) content.addView(v2Note(subtitle).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END })
-        if (description.isNotBlank()) content.addView(text(description, if(conditionFirst) 12f else folderSubtitleSp).apply {
-            if(conditionFirst) { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
-            setPadding(0, px(if (folderCount != null) 2 else 3), 0, 0)
+        if (conditionFirst && subtitle.isNotBlank()) content.addView(v2CompactNote(subtitle).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END })
+        if (description.isNotBlank()) content.addView(text(description, if(conditionFirst) 10f else folderSubtitleSp).apply {
+            if(conditionFirst) { maxLines=1; ellipsize=TextUtils.TruncateAt.END; includeFontPadding=false }
+            setPadding(0, px(if (conditionFirst) 1 else if (folderCount != null) 2 else 3), 0, 0)
             setTextColor(getColor(R.color.cp_note))
         })
         if (examplePath != null) {
@@ -4836,6 +4836,77 @@ open class RolePackEditorActivity : AppCompatActivity() {
         setLineSpacing(px(1).toFloat(), 1f)
     }
     private fun v2Note(value: String): TextView = v2Text(value, 12f).apply { setTextColor(getColor(R.color.cp_note)) }
+    private fun v2CompactNote(value: String): TextView = v2Text(value,10f).apply {
+        setTextColor(getColor(R.color.cp_note))
+    }
+
+    // Function editor only: compact, independently clickable help/add/menu and
+    // one body click target for both title and summary.
+    private fun v2TreeHeader(title: String, count: String, summary: String,
+                             expanded: Boolean, titleSize: Float,
+                             help: String? = null, trailing: String = "⋮",
+                             trailingDescription: String = "更多操作",
+                             trailingClick: (() -> Unit)? = null,
+                             toggle: () -> Unit): LinearLayout {
+        val row=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            setPadding(px(2),0,px(2),0)
+            setOnClickListener { toggle() }
+        }
+        val body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(0,px(3),0,px(3))
+            setOnClickListener { toggle() }
+        }
+        val heading=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            addView(v2Text(if(expanded) "▾" else "▸",13f).apply {
+                gravity=Gravity.CENTER_VERTICAL
+                setTextColor(getColor(R.color.cp_note))
+            },LinearLayout.LayoutParams(px(14),-2))
+            addView(v2Text(title,titleSize).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },LinearLayout.LayoutParams(-2,-2))
+            if(help!=null) addView(v2HelpIcon(title,help),LinearLayout.LayoutParams(px(26),px(28)))
+            addView(v2CompactNote(count).apply { maxLines=1 },LinearLayout.LayoutParams(-2,-2).apply {
+                leftMargin=px(if(help!=null) 2 else 5)
+            })
+        }
+        body.addView(heading,LinearLayout.LayoutParams(-1,-2))
+        if(summary.isNotBlank()) body.addView(v2CompactNote(summary).apply {
+            maxLines=2; ellipsize=TextUtils.TruncateAt.END
+        },LinearLayout.LayoutParams(-1,-2).apply { leftMargin=px(14); topMargin=px(1) })
+        row.addView(body,LinearLayout.LayoutParams(0,-2,1f))
+        row.addView(v2Text(trailing,if(trailing=="⋮" || trailing=="›") 21f else 13f).apply {
+            gravity=Gravity.CENTER
+            setTextColor(getColor(R.color.cp_note))
+            contentDescription=trailingDescription
+            setOnClickListener { (trailingClick ?: toggle)() }
+        },LinearLayout.LayoutParams(px(if(trailing.startsWith("＋")) 64 else 36),px(44)))
+        return row
+    }
+
+    private fun v2TreeAdd(label: String, click: () -> Unit): TextView = v2Text(label,13f).apply {
+        gravity=Gravity.CENTER_VERTICAL
+        setTextColor(getColor(R.color.cp_note))
+        minimumHeight=px(36)
+        setPadding(px(4),0,px(4),0)
+        setOnClickListener { click() }
+    }
+
+    // Keep the existing random animation / chain / frame sampler; the pool
+    // is the current draft action's pool, not the entire function.
+    private fun v2FunctionActionPreview(modes: List<String>, bitmap: android.graphics.Bitmap?, click: () -> Unit): ImageView =
+        ImageView(this).apply {
+            if(bitmap!=null) setImageBitmap(bitmap) else {
+                setImageResource(android.R.drawable.ic_menu_gallery)
+                imageTintList=android.content.res.ColorStateList.valueOf(getColor(R.color.cp_note))
+                setPadding(px(8),px(8),px(8),px(8))
+            }
+            scaleType=ImageView.ScaleType.FIT_CENTER
+            contentDescription=if(modes.isEmpty()) "设置动画" else "动画预览，编辑动画行为"
+            setOnClickListener { click() }
+        }
     private fun v2Section(): LinearLayout = dialogSection().apply { setPadding(px(8), px(6), px(8), px(6)) }
     private fun v2AddSection(parent: LinearLayout, child: View) {
         parent.addView(child, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
@@ -5439,7 +5510,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             })
         }
     }
-    private fun v2ConditionTree(node: JSONObject, edit: () -> Unit, menu: (() -> Unit)? = null, depth: Int = 0): LinearLayout {
+    private fun v2ConditionTree(node: JSONObject, edit: () -> Unit, menu: (() -> Unit)? = null, depth: Int = 0,
+                                compactTree: Boolean = false, collapsed: MutableSet<JSONObject>? = null): LinearLayout {
         val kind = listOf("all", "any", "not").firstOrNull { node.has(it) }
         if (kind == null) {
             val title=v2ConditionLabel(node)
@@ -5452,14 +5524,40 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val children = if (kind == "not") listOfNotNull(node.optJSONObject("not")) else EngineRegistry.objects(node.optJSONArray(kind))
         val box = v2Section()
         val title = when (kind) { "all" -> "同时满足"; "any" -> "任一满足"; else -> "不满足" }
-        val header = v2EditRow(title, edit = edit, menu = menu)
-        header.background = null
-        box.addView(header)
-        children.forEach { child ->
-            box.addView(v2ConditionTree(child, edit, depth = depth + 1), LinearLayout.LayoutParams(-1, -2).apply {
-                leftMargin = if (depth < 3) px(8) else 0
-                topMargin = px(5)
-            })
+        if(compactTree) {
+            var open=collapsed?.contains(node)!=true
+            val nested=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            fun drawHeader() {
+                if(box.childCount>0) box.removeViewAt(0)
+                box.addView(v2TreeHeader(title,"${children.size} 项",
+                    if(open) "" else v2CompactList(children.map(::v2ConditionLabel),2),
+                    open,13f,trailing=if(menu!=null) "⋮" else "›",
+                    trailingDescription=if(menu!=null) "更多操作" else "编辑逻辑组合",
+                    trailingClick=menu ?: edit) {
+                    open=!open
+                    if(open) collapsed?.remove(node) else collapsed?.add(node)
+                    drawHeader()
+                    nested.visibility=if(open) View.VISIBLE else View.GONE
+                },0)
+            }
+            // Insert the header before adding the children to keep its index stable.
+            drawHeader()
+            children.forEach { child ->
+                nested.addView(v2ConditionTree(child,edit,depth=depth+1,compactTree=true,collapsed=collapsed),
+                    LinearLayout.LayoutParams(-1,-2).apply { leftMargin=if(depth<3) px(8) else 0; topMargin=px(5) })
+            }
+            nested.visibility=if(open) View.VISIBLE else View.GONE
+            box.addView(nested)
+        } else {
+            val header = v2EditRow(title, edit = edit, menu = menu)
+            header.background = null
+            box.addView(header)
+            children.forEach { child ->
+                box.addView(v2ConditionTree(child, edit, depth = depth + 1), LinearLayout.LayoutParams(-1, -2).apply {
+                    leftMargin = if (depth < 3) px(8) else 0
+                    topMargin = px(5)
+                })
+            }
         }
         return box
     }
@@ -5679,23 +5777,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val conditions = v2Section()
             val actions = v2Section()
             val openByScope = mutableMapOf<String, Boolean>()
+            val actionOpenByScope=mutableMapOf<String,Boolean>()
+            val collapsedConditionBranches=mutableSetOf<JSONObject>()
+            val collapsedConditionGroups=mutableSetOf<JSONObject>()
             var conditionsOpen = key == null
+            var actionsOpen=true
             fun drawConditions() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
-                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "设置功能在什么情况下执行。同一组条件需要同时满足，多组条件只需满足其中一组。") {
-                    conditionsOpen = !conditionsOpen; drawConditions()
-                })
-                if (!conditionsOpen) {
-                    conditions.addView(v2Text(v2ConditionSummary(current), 12f).apply { setTextColor(getColor(R.color.cp_note)) })
-                    return
-                }
                 val branches = (if (current.has("any")) EngineRegistry.objects(current.optJSONArray("any")) else listOf(current)).ifEmpty { listOf(JSONObject().put("all", JSONArray())) }
                 fun saveBranches(items: List<JSONObject>) {
                     fn.put("conditions", if (items.size == 1) items.first() else JSONObject().put("any", v2Array(items)))
                     drawConditions()
                 }
+                fun addBranch() {
+                    v2ChooseCondition(scope()) { added ->
+                        saveBranches(if(branches.size==1 && branches.first().optJSONArray("all")?.length()==0) listOf(added) else branches+added)
+                    }
+                }
+                conditions.addView(v2TreeHeader("条件","$count 项",v2ConditionSummary(current),conditionsOpen,15f,
+                    help="设置功能在什么情况下执行。同一组条件需要同时满足，多组条件只需满足其中一组。",
+                    trailing=if(conditionsOpen) "＋ 条件" else "›",
+                    trailingDescription=if(conditionsOpen) "添加条件组合" else "展开条件",
+                    trailingClick=if(conditionsOpen) ({ addBranch() }) else null) {
+                    conditionsOpen=!conditionsOpen; drawConditions()
+                })
+                if(!conditionsOpen) return
                 fun openRelationship(branch: JSONObject) {
                     val snapshot = JSONObject(fn.toString()).put("name",name.ifBlank { "当前功能" })
                         .put("scope",scope()).put("probability",probability)
@@ -5704,28 +5812,43 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 branches.forEachIndexed { index, branch ->
                     if (index > 0) conditions.addView(v2Text("或", 12f).apply { gravity = Gravity.CENTER; setTextColor(getColor(R.color.cp_note)) })
                     val block = v2Section()
-                    fun saveBranch(updated: JSONObject) = saveBranches(branches.mapIndexed { i, b -> if (i == index) updated else b })
+                    fun saveBranch(updated: JSONObject) {
+                        if(collapsedConditionBranches.remove(branch)) collapsedConditionBranches.add(updated)
+                        saveBranches(branches.mapIndexed { i,b -> if(i==index) updated else b })
+                    }
                     val facts = if (branch.has("all")) EngineRegistry.objects(branch.optJSONArray("all")) else listOf(branch)
                     fun saveFacts(items: List<JSONObject>) = saveBranch(if (items.size == 1) items.first() else JSONObject().put("all", v2Array(items)))
-                    val groupHeader = v2EditRow(if (branches.size == 1) "同时满足" else "条件组合 ${index + 1} · 同时满足",
-                        "查看执行关系", { openRelationship(branch) }) {
-                        optionsDialog("条件组合", listOf("编辑逻辑组合", "复制组合", "封装为复合条件", "删除组合")) { option ->
-                            when (option) {
-                                0 -> v2EditCondition(branch, scope()) { saveBranch(it) }
-                                1 -> saveBranches(branches + JSONObject(branch.toString()))
-                                2 -> v2CompoundEditor(null,scope(),branch) { saveBranch(CompoundConditions.reference(it)) }
-                                3 -> if (branches.size > 1) saveBranches(branches.filterIndexed { i, _ -> i != index })
-                                    else saveBranch(JSONObject().put("all", JSONArray()))
+                    val groupOpen=branch !in collapsedConditionBranches
+                    val groupHeader=v2TreeHeader(if(branches.size==1) "同时满足" else "条件组合 ${index+1} · 同时满足",
+                        "${facts.size} 项",if(groupOpen) "" else v2ConditionSummary(branch),groupOpen,13f,
+                        trailingClick={
+                            optionsDialog("条件组合",listOf("查看执行关系","编辑逻辑组合","复制组合","封装为复合条件","删除组合")) { option ->
+                                when(option) {
+                                    0 -> openRelationship(branch)
+                                    1 -> v2EditCondition(branch,scope()) { saveBranch(it) }
+                                    2 -> saveBranches(branches+JSONObject(branch.toString()))
+                                    3 -> v2CompoundEditor(null,scope(),branch) { saveBranch(CompoundConditions.reference(it)) }
+                                    4 -> if(branches.size>1) {
+                                        collapsedConditionBranches.remove(branch)
+                                        saveBranches(branches.filterIndexed { i,_ -> i!=index })
+                                    } else saveBranch(JSONObject().put("all",JSONArray()))
+                                }
                             }
-                        }
+                        }) {
+                        if(!collapsedConditionBranches.add(branch)) collapsedConditionBranches.remove(branch)
+                        drawConditions()
                     }
-                    groupHeader.background = null
                     block.addView(groupHeader)
+                    if(!groupOpen) {
+                        v2AddSection(conditions,block)
+                        return@forEachIndexed
+                    }
                     facts.forEachIndexed { i, fact ->
                         val row = v2ConditionTree(fact, edit = {
                             v2EditCondition(fact, scope()) { updated -> saveFacts(facts.mapIndexed { n, f -> if (n == i) updated else f }) }
                         }, menu = {
-                            val ops=listOf("替换条件","复制","删除")+if(fact.has("compound")) listOf("解除封装") else if(fact.has("all") || fact.has("any") || fact.has("not")) listOf("封装为复合条件") else emptyList()
+                            val logical=fact.has("all") || fact.has("any") || fact.has("not")
+                            val ops=listOf("替换条件","复制","删除")+if(fact.has("compound")) listOf("解除封装") else if(logical) listOf("封装为复合条件","编辑逻辑组合") else emptyList()
                             optionsDialog("条件", ops) { option ->
                                 when (option) {
                                     0 -> v2ChooseCondition(scope(), context = branch) { updated -> saveFacts(facts.mapIndexed { n, f -> if (n == i) updated else f }) }
@@ -5735,35 +5858,35 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                         val def=CompoundConditions.definition(root,fact.optString("compound"))?.optJSONObject("conditions")
                                         if(def!=null) saveFacts(facts.flatMapIndexed { n,f -> if(n!=i) listOf(f) else if(def.has("all")) EngineRegistry.objects(def.optJSONArray("all")).map { JSONObject(it.toString()) } else listOf(JSONObject(def.toString())) })
                                     } else v2CompoundEditor(null,scope(),fact) { id -> saveFacts(facts.mapIndexed { n,f -> if(n==i) CompoundConditions.reference(id) else f }) }
+                                    4 -> v2EditCondition(fact,scope()) { updated -> saveFacts(facts.mapIndexed { n,f -> if(n==i) updated else f }) }
                                 }
                             }
-                        })
-                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6); leftMargin = px(12) })
+                        }, compactTree=true, collapsed=collapsedConditionGroups)
+                        block.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5); leftMargin = px(8) })
                     }
-                    block.addView(v2Header("＋ 添加条件", "") {
+                    block.addView(v2TreeAdd("＋ 条件") {
                         v2ChooseCondition(scope(), context = branch) { added -> saveFacts(facts + added) }
-                    }, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(12) })
+                    }, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(8) })
                     v2AddSection(conditions, block)
                 }
-                conditions.addView(v2Header("＋ 添加其他条件组合", "") {
-                    v2ChooseCondition(scope()) { added -> saveBranches(if (branches.size == 1 && branches.first().optJSONArray("all")?.length() == 0) listOf(added) else branches + added) }
-                })
-                v2ShortDivider(conditions)
-                conditions.addView(v2Header("条件组合规则", "") {
-                    if (branches.size == 1) openRelationship(branches.first())
-                    else optionsDialog("选择条件组合", branches.mapIndexed { i, branch ->
-                        "条件组合 ${i + 1}：${v2ConditionLabel(branch)}"
-                    }) { index -> branches.getOrNull(index)?.let(::openRelationship) }
-                })
             }
             val collapsedActions=mutableSetOf<JSONObject>()
+            val actionPreviews=java.util.IdentityHashMap<JSONObject,Pair<List<String>,android.graphics.Bitmap?>>()
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "依次执行满足条件的行为。行为可以嵌套组合，前面修改的变量可供后续行为使用。") {
-                    v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
-                        fn.getJSONArray("actions").put(a); drawActions()
-                    }
+                val count=fn.optJSONArray("actions")?.length() ?: 0
+                actions.addView(v2TreeHeader("行为","$count 项",v2FunctionSummary(fn),actionsOpen,15f,
+                    help="依次执行满足条件的行为。行为可以嵌套组合，前面修改的变量可供后续行为使用。",
+                    trailing=if(actionsOpen) "＋ 行为" else "›",
+                    trailingDescription=if(actionsOpen) "添加行为" else "展开行为",
+                    trailingClick=if(actionsOpen) ({
+                        v2ChooseAction(scope(),fn.optJSONObject("conditions")) { a ->
+                            fn.getJSONArray("actions").put(a); drawActions()
+                        }
+                    }) else null) {
+                    actionsOpen=!actionsOpen; drawActions()
                 })
+                if(!actionsOpen) return
                 fun drawTree(parent: LinearLayout, owner: JSONObject, depth: Int, inherited: JSONObject?) {
                     val list=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
                     if(depth>48) return
@@ -5782,6 +5905,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             if(group || EngineRegistry.Catalog.actionDefinitions.containsKey(a.optString("type"))) {
                                 v2EditAction(a,scope(),v2QueryOutputs(inherited),inherited) { updated ->
                                     if(weighted && a.has("weight")) updated.put("weight",ActionTree.weight(a))
+                                    if(collapsedActions.remove(a) && ActionTree.isGroup(updated)) collapsedActions.add(updated)
+                                    actionPreviews.remove(a)
                                     list.put(index,updated); drawActions()
                                 }
                             } else Toast.makeText(this,"当前版本不支持该行为，原配置已保留",Toast.LENGTH_LONG).show()
@@ -5814,21 +5939,42 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        val summary=listOfNotNull(v2ActionSummary(a),
+                        val groupOpen=a !in collapsedActions
+                        val summary=listOfNotNull(
+                            if(group) {
+                                if(guard==null && !groupOpen) v2CompactList(ActionTree.children(a).map(::v2ActionLabel),3) else null
+                            } else v2ActionSummary(a).takeIf { it.isNotBlank() },
                             guard?.let { "执行条件：" + v2ConditionSummary(it) },
                             if(weighted) "权重 " + v2FormulaDisplay(ActionTree.weight(a)) else null).joinToString("\n")
-                        val title=if(group) (if(a in collapsedActions) "▸ " else "▾ ")+v2ActionLabel(a) else v2ActionLabel(a)
-                        val row=v2EditRow(title,summary,{ if(group) {
+                        val row=if(group) v2TreeHeader(v2ActionLabel(a),"${ActionTree.children(a).size} 项行为",
+                            summary,groupOpen,13f,trailingClick={ menu() }) {
                             if(!collapsedActions.add(a)) collapsedActions.remove(a)
                             drawActions()
-                        } else editParameters() },{ menu() })
-                        if(group) row.background=null
+                        } else v2EditRow(v2ActionLabel(a),summary,{ editParameters() },{ menu() }).apply {
+                            val body=getChildAt(0) as LinearLayout
+                            if(body.childCount>1) (body.getChildAt(1) as? TextView)?.apply {
+                                textSize=10f
+                                (layoutParams as? LinearLayout.LayoutParams)?.topMargin=px(1)
+                            }
+                            if(a.optString("type")=="animation.set") {
+                                val modes=jsonStrings(a.optJSONArray("modes"))
+                                val cached=actionPreviews[a]
+                                val bitmap=if(cached!=null && cached.first==modes) cached.second else {
+                                    val sampled=randomFunctionFrame(modes.filter(::playableMode),root.getJSONObject("modes"),
+                                        if(linkedReadOnly) linkedPack.rootPath else null)
+                                    actionPreviews[a]=modes to sampled
+                                    sampled
+                                }
+                                addView(v2FunctionActionPreview(modes,bitmap) { editParameters() },0,
+                                    LinearLayout.LayoutParams(px(44),px(44)).apply { rightMargin=px(5) })
+                            }
+                        }
                         card.addView(row)
                         if(group && a !in collapsedActions) {
                             val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
                             drawTree(children,a,depth+1,combined)
-                            children.addView(v2Header("＋ 添加行为","") {
-                                if(depth>=48) return@v2Header
+                            children.addView(v2TreeAdd("＋ 行为") {
+                                if(depth>=48) return@v2TreeAdd
                                 v2ChooseAction(scope(),combined) { child -> a.getJSONArray("actions").put(child); drawActions() }
                             })
                             card.addView(children)
@@ -5881,15 +6027,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             redrawOther = { drawOther() }
             drawOther(); v2AddSection(form, otherCard)
-            v2RefreshVariableReferencesOnReturn(form) { drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther() }
+            v2RefreshVariableReferencesOnReturn(form) { actionPreviews.clear(); drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther() }
             switchScope = { next ->
                 if (next != currentScope && next in labels) {
                     fn.put("probability", probability)
                     openByScope[currentScope] = conditionsOpen
+                    actionOpenByScope[currentScope] = actionsOpen
                     currentScope = next
                     fn = drafts.getOrPut(next) { emptyDraft(next) }
                     probability = fn.opt("probability") ?: 1.0
                     conditionsOpen = openByScope[next] ?: true
+                    actionsOpen = actionOpenByScope[next] ?: true
                     scopeControl.text = labels.getValue(next) + "  ▾"
                     scopeControl.contentDescription = "适用对象：${labels.getValue(next)}"
                     drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther()
