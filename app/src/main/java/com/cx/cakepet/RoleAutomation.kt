@@ -34,10 +34,12 @@ internal class RoleAutomation(private val emit: (String, Map<String,Any?>) -> Un
     private var lastPoll = 0L
     private var environment: Map<String,Any?>? = null
     private var appSince = SystemClock.elapsedRealtime()
+    private var lastConfirmedApp: String? = null
+    private var appSuspendedAt: Long? = null
     var minute = 0; private set
     var weekday = 1; private set
     var date = ""; private set
-    fun reset() { timers.clear(); lastMinute=null; lastDate=null; emittedMinutes.clear(); lastPoll=0; appSince=SystemClock.elapsedRealtime() }
+    fun reset() { timers.clear(); lastMinute=null; lastDate=null; emittedMinutes.clear(); lastPoll=0; appSince=SystemClock.elapsedRealtime(); appSuspendedAt=null; lastConfirmedApp=environment?.get("appPackage") as? String }
     fun bind(registry: EngineRegistry) {
         registry.variable("self.timeMinute") { minute }
         registry.variable("self.weekday") { weekday }
@@ -95,10 +97,21 @@ internal class RoleAutomation(private val emit: (String, Map<String,Any?>) -> Un
         val old=environment
         if(old==next) return
         environment=next
-        val a=old?.get("appPackage") as? String; val b=next["appPackage"] as? String
-        if(a!=b) appSince=SystemClock.elapsedRealtime()
+        val a=lastConfirmedApp
+        val b=next["appPackage"] as? String
+        val now=SystemClock.elapsedRealtime()
+        if(next["appTracking"]==false) {
+            lastConfirmedApp=null; appSuspendedAt=null; appSince=now
+        } else if(b==null) {
+            if(appSuspendedAt==null) appSuspendedAt=now
+        } else {
+            if(a!=b) appSince=now
+            else appSuspendedAt?.let { appSince+=now-it }
+            appSuspendedAt=null
+            lastConfirmedApp=b
+        }
         if(old==null) return
-        if(a!=null && b!=null && a!=b) {
+        if(a!=null && b!=null && a!=b && next["appTracking"]!=false) {
             emit("environment.appLeft",mapOf("package" to a))
             emit("environment.appEntered",mapOf("package" to b))
             emit("environment.appChanged",mapOf("oldPackage" to a,"package" to b))

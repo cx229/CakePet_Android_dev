@@ -172,11 +172,28 @@ class CakePetAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    internal fun canTrackForeground(): Boolean {
+        val power = getSystemService(POWER_SERVICE) as? android.os.PowerManager
+        val lock = getSystemService(KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        return power?.isInteractive != false && lock?.isKeyguardLocked != true
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            val pkg = event.packageName?.toString()
-            if (!pkg.isNullOrEmpty()) { latestWindowPackage=pkg; PetService.instance?.onForegroundAppChanged(pkg) }
-        }
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !canTrackForeground()) return
+        val pkg = event.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val cls = event.className?.toString()?.takeIf { it.isNotBlank() } ?: return
+        if (pkg in setOf("android","com.android.systemui","com.android.permissioncontroller","com.google.android.permissioncontroller")) return
+        val ims = (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.enabledInputMethodList.orEmpty()
+        if (ims.any { it.packageName == pkg }) return
+        // Window-state events also describe dialogs, overlays, IME and lock-screen
+        // widgets. Only an actual application Activity may change the app identity.
+        val component = android.content.ComponentName(pkg, if(cls.startsWith(".")) pkg+cls else cls)
+        val activity = runCatching { packageManager.getActivityInfo(component, 0) }.getOrNull()
+        if (activity == null || !activity.enabled) return
+        if (latestWindowPackage != pkg) latestWindowPackage = pkg
+        // The service also deduplicates against its committed and pending identity.
+        // A valid same-package event after unlock may resume tracking.
+        PetService.instance?.onForegroundAppChanged(pkg)
     }
 
     override fun onInterrupt() {}

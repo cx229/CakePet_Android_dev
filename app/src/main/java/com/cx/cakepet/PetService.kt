@@ -559,7 +559,7 @@ class PetService : Service() {
     /** Service revoked mid-session: persist the safe fallback, without changing alpha or core sizes. */
     fun onAccessibilityUnavailable() {
         mainHandler.removeCallbacks(settleForeground); foregroundCandidate=null
-        currentForegroundApp=null; foregroundName=null; publishAuthoredEnvironment()
+        currentForegroundApp=null; foregroundName=null; foregroundSuspended=false; publishAuthoredEnvironment()
         engines.values.forEach { rt ->
             if (rt.config.getBlocking().interactionMode == "core-opaque") scope.launch {
                 rt.config.update { it.copy(interactionMode = "core-transparent",
@@ -966,16 +966,30 @@ class PetService : Service() {
     private var screenLit = true
     private var batteryLevel: Int? = null
     private var charging: Boolean? = null
+    private var foregroundSuspended = false
+    private fun foregroundAllowed(): Boolean = screenLit && CakePetAccessibilityService.active?.canTrackForeground() == true
+    private fun suspendForeground() {
+        mainHandler.removeCallbacks(settleForeground)
+        foregroundCandidate=null
+        foregroundSuspended=true
+    }
     private val settleForeground = Runnable {
         val pkg=foregroundCandidate
-        if(pkg!=null && CakePetAccessibilityService.active!=null && pkg!=currentForegroundApp) {
+        foregroundCandidate=null
+        if(pkg!=null && foregroundAllowed()) {
+            val changed = pkg!=currentForegroundApp || foregroundSuspended
             currentForegroundApp=pkg
-            foregroundName=runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
-            publishAuthoredEnvironment()
+            foregroundSuspended=false
+            if(changed) {
+                foregroundName=runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg,0)).toString() }.getOrDefault(pkg)
+                publishAuthoredEnvironment()
+            }
         }
     }
     private fun authoredEnvironment(): Map<String,Any?> = mapOf(
-        "appPackage" to currentForegroundApp,"appName" to foregroundName,
+        "appPackage" to currentForegroundApp.takeIf { foregroundAllowed() && !foregroundSuspended },
+        "appName" to foregroundName.takeIf { foregroundAllowed() && !foregroundSuspended },
+        "appTracking" to (CakePetAccessibilityService.active != null),
         "keyboard" to keyboardUp,"screenOn" to screenLit,"battery" to batteryLevel,"charging" to charging,
         "orientation" to if(resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait",
         "darkMode" to ((resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES))
@@ -987,6 +1001,13 @@ class PetService : Service() {
         if(packageName in setOf("com.android.systemui","android","com.android.permissioncontroller","com.google.android.permissioncontroller")) return
         val inputMethods=(getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.enabledInputMethodList.orEmpty()
         if(inputMethods.any { it.packageName==packageName }) return
+        if(!foregroundAllowed()) { suspendForeground(); return }
+        if(packageName==currentForegroundApp && !foregroundSuspended) {
+            // Returning to the already committed app cancels a transient candidate.
+            mainHandler.removeCallbacks(settleForeground); foregroundCandidate=null
+            return
+        }
+        if(foregroundCandidate==packageName) return
         foregroundCandidate=packageName
         mainHandler.removeCallbacks(settleForeground)
         mainHandler.postDelayed(settleForeground,150)
@@ -995,8 +1016,18 @@ class PetService : Service() {
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> { screenLit=false; publishAuthoredEnvironment(); pause() }
-                Intent.ACTION_SCREEN_ON -> { screenLit=true; publishAuthoredEnvironment(); resume() }
+                Intent.ACTION_SCREEN_OFF -> { screenLit=false; suspendForeground(); publishAuthoredEnvironment(); pause() }
+                Intent.ACTION_SCREEN_ON -> {
+                    screenLit=true
+                    if(foregroundAllowed()) foregroundSuspended=false else suspendForeground()
+                    publishAuthoredEnvironment(); resume()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    // Unlocking is not entering another app. Resume the previous
+                    // identity until an actual foreground Activity reports a change.
+                    if(foregroundAllowed() && foregroundCandidate==null) foregroundSuspended=false
+                    publishAuthoredEnvironment()
+                }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level=intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)
                     val scale=intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,100)
@@ -1045,6 +1076,7 @@ class PetService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction(Intent.ACTION_CONFIGURATION_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
