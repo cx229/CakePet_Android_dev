@@ -284,7 +284,7 @@ internal class FunctionEngine(
                     val initialContinuation=explicit && definitions.getValue(function).continuation?.let {
                         ConditionEvaluator.matches(it,stateContext.fork())
                     }==true
-                    val stateOwned=(!explicit && function in candidates) || initialContinuation
+                    val stateOwned=(!explicit && (activeConditions[function]==true || function in continuing)) || initialContinuation
                     val preservePresentation = !explicit && (explicitAnimation || protectNewReaction ||
                         (protectedPresentation && !expiredAnimation && actions.none {
                             it.optString("type")=="animation.set" && it.optBoolean("interrupt") &&
