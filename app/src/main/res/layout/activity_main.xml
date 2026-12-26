@@ -84,7 +84,7 @@
                 android:paddingBottom="0dp"
                 android:layout_marginTop="0dp"
                 android:layout_marginBottom="0dp"
-                android:text="+＆−"
+                android:text="+/-"
                 android:translationY="2dp"
                 android:textSize="22sp"
                 android:textStyle="normal"
