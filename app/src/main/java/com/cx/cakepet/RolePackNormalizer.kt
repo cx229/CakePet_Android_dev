@@ -156,6 +156,14 @@ internal object RolePackNormalizer {
         normalizePlaybackFields(root)
         if (FunctionAvailability.isConfigured(root)) {
             // 1.20 menu gestures are authored. Do not recreate deleted functions.
+            // A migrated pack can be exported and imported without its local report.
+            // Retain diagnostic visibility for legacy values carried in the manifest.
+            root.optJSONObject(RolePackMigration.UNMAPPED)?.let { legacy ->
+                legacy.keys().forEach { path ->
+                    if(path.substringAfterLast('/') !in setOf("note","usage"))
+                        issues += Issue("格式不支持","functions/$path","旧版未转换的配置已保留",legacy.opt(path)?.toString())
+                }
+            }
             for (field in listOf("variables", "rules", CompoundConditions.FIELD)) {
                 val old = root.opt(field)
                 if (old !is JSONObject) {

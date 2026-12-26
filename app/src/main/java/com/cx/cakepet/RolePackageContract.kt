@@ -65,7 +65,7 @@ object RolePackageContract {
      * Unused modes and inactive settings may contain arbitrary editor data.
      * Only modes selected by present Functions (plus their active nextMode
      * transitions) need to be playable. Package version is informational:
-     * incoming packs are normalized to VERSION by prepareEditable().
+     * 1.12 packs are migrated before validation by the import/load paths.
      */
     fun validate(json: JSONObject): ValidationResult {
         val errors = mutableListOf<String>()

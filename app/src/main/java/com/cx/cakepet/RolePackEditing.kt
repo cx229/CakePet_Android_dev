@@ -146,7 +146,9 @@ object RolePackEditing {
         val migration=RolePackMigration.migrate(json)
         if(originVersion==null) json.put("version",RolePackageContract.VERSION)
         val issues=migration.orEmpty().toMutableList()
-        issues.addAll(RolePackNormalizer.normalize(json))
+        RolePackNormalizer.normalize(json).forEach { issue ->
+            if(issues.none { it.path==issue.path && it.type==issue.type }) issues.add(issue)
+        }
         fun replaceWrong(field: String, expected: String, replacement: Any) {
             val old = json.opt(field)
             issues += RolePackNormalizer.Issue(
@@ -213,7 +215,11 @@ object RolePackEditing {
         val configFile = File(directory, "modes.jsonc")
         val original = if (configFile.isFile) configFile.readText() else ""
         if(runCatching { parseJsonc(original).optString("version")==RolePackMigration.SOURCE_VERSION }.getOrDefault(false) &&
-            json.optString("version")==RolePackageContract.VERSION) backupMigration(directory,original)
+            json.optString("version")==RolePackageContract.VERSION) {
+            backupMigration(directory,original)
+            val migrationIssues=RolePackMigration.migrate(parseJsonc(original)).orEmpty()
+            RolePackNormalizer.writeReport(directory,RolePackMigration.SOURCE_VERSION,migrationIssues)
+        }
         val contents = CompactJsoncWriter.write(json, original).toByteArray(Charsets.UTF_8)
         val atomic = android.util.AtomicFile(configFile)
         val stream = atomic.startWrite()
