@@ -61,6 +61,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             runCatching {
                 draft = RolePackEditing.draft(this, id)
                 root = RolePackEditing.prepareEditable(draft, id, linkedPackName, persist = false)
+                diagnosticImages.clear()
+                modeAvailability.clear()
                 invalidateChainThumbs()
                 linkedTreeContainer?.let { tree ->
                     tree.removeAllViews()
@@ -2103,7 +2105,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             header.addView(folderGlyph, LinearLayout.LayoutParams(px(folderGlyphWidthDp), -2))
             val heading = text(group, folderHeadingSp)
             val folderLabels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            folderLabels.addView(heading)
+            val groupTitle=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+            groupTitle.addView(heading)
+            issueBadge(groupTitle,group,names.flatMap { diagnostics().mode(it) }.distinct())
+            folderLabels.addView(groupTitle)
             folderLabels.addView(text("${names.size}个动画", folderSubtitleSp).apply {
                 setTextColor(getColor(R.color.cp_note))
                 setPadding(0, px(2), 0, 0)
@@ -4436,30 +4441,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (FunctionAvailability.isConfigured(json)) v2Entries(json).forEach { (_,fn) -> ActionTree.removeAnimation(fn.optJSONArray("actions"),key) } else visit(json.getJSONObject("functions"))
     }
 
-    private fun modeRemovalConsequence(path: List<String>): String = when (path.joinToString("/")) {
-        "standby/pool" -> "正常待机将没有可用动画，召唤或归位后可能无法正常待机"
-        "standby/static_pool" -> "「移动」将被强制开启，无法关闭移动让角色静止"
-        "touch/roll" -> "「抛掷」将被强制关闭，无法触发抛掷滚动"
-        "snap/pool" -> "「吸附边缘」将被强制关闭，无法使用吸附功能"
-        "snap/snap_head" -> "触发吸附时将直接进入吸附待机池"
-        "feed/food" -> "「投食」将被强制关闭，无法投喂"
-        "climb/leap/leap" -> "「飞跃」将被强制关闭，无法自动飞跃"
-        "climb/forage/move" -> "「自动觅食」将被强制关闭，不再主动奔向食物"
-        "menu/preview" -> "首页选择「动画：预览」时将没有动画可播放"
-        "menu/summoned" -> "首页已召唤角色的动画预览将不可播放"
-        "menu/pool" -> "长按菜单中将没有可手动选择的动画"
-        "touch/jump_down" -> "抛掷或滚动结束后将缺少落地动画"
-        "feed/eat" -> "接受投喂时将缺少进食动画"
-        "pat_head/pat_head" -> "正常摸头时将缺少互动动画"
-        "snap/pat_head/pat_head" -> "吸附状态摸头时将缺少互动动画"
-        "snap/feed/eat" -> "吸附状态投喂时将缺少进食动画"
-        "climb/leap/landing" -> "飞跃接触墙面时将缺少降落动画"
-        else -> "触发此功能时将没有可播放的动画"
-    }
+    private fun modeRemovalConsequence(path: List<String>): String =
+        "该动画引用将不再有可播放的候选"
 
     private fun deleteMode(key: String) {
-        val after = JSONObject(root.toString())
-        removeModeReferences(after, key)
+        // The configured editor reports affected animation actions directly.
+        val after = if(FunctionAvailability.isConfigured(root)) null else JSONObject(root.toString()).also { removeModeReferences(it,key) }
         val imageReady: (String) -> Boolean = { relative ->
             runCatching {
                 val file = File(draft, relative).canonicalFile
@@ -4473,7 +4460,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }.map { listOf(it.first) } else RolePackNormalizer.supportedPaths.filter { path ->
             MaterialFunctionSupport.available(root, path, imageReady) &&
-                !MaterialFunctionSupport.available(after, path, imageReady)
+                !MaterialFunctionSupport.available(after ?: root, path, imageReady)
         }
         val impact = risks.joinToString("<br>") { path ->
             "<font color='#B3261E'>" +
@@ -4839,12 +4826,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2Note(value: String): TextView = v2Text(value, 12f).apply { setTextColor(getColor(R.color.cp_note)) }
     private var diagnosticRoot: JSONObject?=null
     private var diagnosticCache: PackDiagnostics?=null
+    private val diagnosticImages=mutableMapOf<String,String>()
     private fun diagnostics():PackDiagnostics {
         if(diagnosticRoot !== root || diagnosticCache==null) {
             diagnosticRoot=root
             diagnosticCache=PackDiagnostics(root) { res ->
-                if(linkedReadOnly) PackDiagnostics.imageProblem(this,linkedPack.rootPath,RoleSource.ASSETS,res)
-                else PackDiagnostics.imageProblem(this,id,RoleSource.FILES,res)
+                diagnosticImages.getOrPut(res) {
+                    (if(linkedReadOnly) PackDiagnostics.imageProblem(this,linkedPack.rootPath,RoleSource.ASSETS,res)
+                    else PackDiagnostics.imageProblem(this,id,RoleSource.FILES,res)).orEmpty()
+                }.takeIf { it.isNotEmpty() }
             }
         }
         return diagnosticCache!!
@@ -4856,10 +4846,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun issueTitle(body:LinearLayout,title:String,issues:List<PackDiagnostics.Issue>) {
         if(issues.isEmpty() || body.childCount==0) return
         val old=body.getChildAt(0)
-        if(old is LinearLayout) { issueBadge(old,title,issues); return }
+        if(old is LinearLayout) {
+            issueBadge(old,title,issues)
+            (old.getChildAt(0) as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END; layoutParams=LinearLayout.LayoutParams(-2,-2,1f) }
+            return
+        }
         body.removeViewAt(0)
         val heading=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; orientation=LinearLayout.HORIZONTAL }
-        heading.addView(old,LinearLayout.LayoutParams(-2,-2))
+        (old as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
+        heading.addView(old,LinearLayout.LayoutParams(-2,-2,1f))
         issueBadge(heading,title,issues)
         body.addView(heading,0,LinearLayout.LayoutParams(-1,-2))
     }
@@ -5629,7 +5624,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val folderCard=functionItem(panel, group, "", 0, immediate = true, folderCount = "${members.size}项",
                 folderOpened = group in v2Expanded || v2Filters.isNotEmpty(),
                 disabledClick = if(group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null,
-                issues=members.flatMap { reports[it.first].orEmpty() }.distinct()) {
+                issues=v2Entries().filter { (_,fn) ->
+                    val gs=jsonStrings(fn.optJSONArray("groups"))
+                    if(group=="未分组") gs.isEmpty() else group in gs
+                }.flatMap { reports[it.first].orEmpty() }.distinct()) {
                 if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
             }
             if(group!="未分组") folderCard.addView(v2Text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
@@ -9226,6 +9224,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             operation(draft, candidate, tx)
             RolePackEditing.commit(this, id, draft, candidate, resourcesChanged = true)
             root = candidate
+            diagnosticImages.clear()
             modeAvailability.clear()
             roleExamples.clear()
             invalidateChainThumbs()

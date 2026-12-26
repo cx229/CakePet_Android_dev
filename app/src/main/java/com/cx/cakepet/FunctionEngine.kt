@@ -96,7 +96,7 @@ internal class FunctionEngine(
                 val actions=ActionTree.runtimeActions(arr,{ action,_ ->
                     registry.supportsAction(action) &&
                         (action.optString("type") !in setOf("variable.set","variable.clear") ||
-                            action.optString("variable").removePrefix("self.vars.") in registeredVariables.map { it.removePrefix("self.vars.") })
+                            action.optString("variable").removePrefix("self.vars.") in registeredVariables)
                 },{ guard,locals -> ConditionEvaluator.valid(guard,registry,locals) },
                     ConditionEvaluator.queryOutputs(condition))
                 if(actions.isEmpty()) continue

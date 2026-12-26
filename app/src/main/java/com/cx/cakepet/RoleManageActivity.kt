@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -462,6 +463,23 @@ class RoleManageActivity : AppCompatActivity() {
         private val mgrCache = mutableMapOf<String, ImageModeManager>()
         private val mgrVersions = mutableMapOf<String, Long>()
         private val issueCache=mutableMapOf<String,Pair<Long,List<PackDiagnostics.Issue>>>()
+        private val scanningIssues=mutableSetOf<Pair<String,Long>>()
+        private fun cachedIssues(role:RoleDescriptor):List<PackDiagnostics.Issue> {
+            val revision=RolePackEditing.revision(role.id)
+            issueCache[role.id]?.takeIf { it.first==revision }?.let { return it.second }
+            val key=role.id to revision
+            if(scanningIssues.add(key)) lifecycleScope.launch {
+                try {
+                    val issues=withContext(Dispatchers.IO) { PackDiagnostics.forRole(applicationContext,role) }
+                    if(RolePackEditing.revision(role.id)==revision) {
+                        issueCache[role.id]=revision to issues
+                        val position=items.indexOfFirst { it.id==role.id }
+                        if(position>=0) notifyItemChanged(position,PAYLOAD_COUNT)
+                    }
+                } finally { scanningIssues.remove(key) }
+            }
+            return emptyList()
+        }
         fun invalidateChangedPreviews() {
             issueCache.keys.toList().forEach { id -> if(issueCache[id]?.first!=RolePackEditing.revision(id)) issueCache.remove(id) }
             mgrCache.keys.toList().forEach { id ->
@@ -522,6 +540,7 @@ class RoleManageActivity : AppCompatActivity() {
             val role = items.getOrNull(position) ?: return
             holder.roleId = role.id
             holder.count?.let { bindCount(it, role.id) }
+            holder.bindIssues(role,cachedIssues(role))
             holder.updateTitleWidth()
         }
 
@@ -533,10 +552,7 @@ class RoleManageActivity : AppCompatActivity() {
             val name = holder.name ?: return
             val thumb = holder.thumb ?: return
             name.text = role.displayName
-            val revision=RolePackEditing.revision(role.id)
-            val issues=issueCache[role.id]?.takeIf { it.first==revision }?.second
-                ?: PackDiagnostics.forRole(ctx,role).also { issueCache[role.id]=revision to it }
-            holder.bindIssues(role,issues)
+            holder.bindIssues(role,cachedIssues(role))
             // 已加入首页的实例数量：小号灰字紧跟标题后实时显示（如 "(2)"）。
             holder.count?.let { bindCount(it, role.id) }
             holder.updateTitleWidth()
@@ -596,7 +612,7 @@ class RoleManageActivity : AppCompatActivity() {
                 issueView?.let { titleRow?.removeView(it) }
                 issueView=null
                 if(issues.isNotEmpty()) {
-                    val badge=PackDiagnostics.badge(this@RoleManageActivity,issues,role.displayName) { startActivity(Intent(this@RoleManageActivity,RolePackEditorActivity::class.java).putExtra("role_id",role.id)) }
+                    val badge=PackDiagnostics.badge(this@RoleManageActivity,issues,role.displayName) { editRole(role) }
                     titleRow?.addView(badge,LinearLayout.LayoutParams(-2,-2).apply {
                         leftMargin=(5*itemView.resources.displayMetrics.density+.5f).toInt()
                     })
@@ -619,7 +635,7 @@ class RoleManageActivity : AppCompatActivity() {
                 ).toInt() + badge.compoundPaddingLeft + badge.compoundPaddingRight
                 val margin = (badge.layoutParams as? ViewGroup.MarginLayoutParams)
                     ?.let { it.marginStart + it.marginEnd } ?: 0
-                val issueWidth=issueView?.let { v -> kotlin.math.ceil(v.paint.measureText(v.text.toString()).toDouble()).toInt()+v.compoundPaddingLeft+v.compoundPaddingRight+(v.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin.let { it ?: 0 } } ?: 0
+                val issueWidth=issueView?.let { v -> kotlin.math.ceil(v.paint.measureText(v.text.toString()).toDouble()).toInt()+v.compoundPaddingLeft+v.compoundPaddingRight+((v.layoutParams as? ViewGroup.MarginLayoutParams)?.leftMargin ?: 0) } ?: 0
                 val available = (row.width - naturalCountWidth - margin - issueWidth).coerceAtLeast(1)
                 if (title.maxWidth != available) title.maxWidth = available
             }

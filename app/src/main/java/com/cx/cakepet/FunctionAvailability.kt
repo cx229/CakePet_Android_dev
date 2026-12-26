@@ -6,7 +6,11 @@ import org.json.JSONArray
 /** Read-only projection for existing material/settings screens, never a runtime chooser. */
 internal object FunctionAvailability {
     fun isConfigured(root:JSONObject):Boolean =
-        root.optString("version")==RolePackageContract.VERSION ||
+        root.optString("version").split('.').let { version ->
+            val major=version.getOrNull(0)?.toIntOrNull() ?: 0
+            val minor=version.getOrNull(1)?.toIntOrNull() ?: 0
+            major>1 || (major==1 && minor>=20)
+        } ||
             (root.optString("version")!=RolePackMigration.SOURCE_VERSION && root.optJSONObject("functions")?.let { fs ->
                 fs.keys().asSequence().any { fs.optJSONObject(it)?.optJSONArray("actions") != null }
             }==true)
