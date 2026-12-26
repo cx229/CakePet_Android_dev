@@ -1319,7 +1319,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         dialog.setContentView(frame)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.setCanceledOnTouchOutside(true)
+        dialog.setCanceledOnTouchOutside(readOnly)
         dialog.show()
         dialog.window?.setLayout(-1, -2)
         navigationDialogs.add(dialog)
@@ -1361,7 +1361,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             else { text = subtitle; visibility = View.VISIBLE }
         }
         frame.findViewById<View>(R.id.btn_close_x).setOnClickListener { dialog.dismiss() }
-        dialog.setCanceledOnTouchOutside(true)
+        dialog.setCanceledOnTouchOutside(false)
         frame.findViewById<View>(R.id.dialog_actions).visibility = View.GONE
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         frame.findViewById<FrameLayout>(R.id.dialog_body_slot)
@@ -5515,7 +5515,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2ReadonlyFunction(key: String) {
         val fn=root.optJSONObject("functions")?.optJSONObject(key) ?: return
-        editor("功能 · "+fn.optString("name",key),readOnly=true) { form ->
+        editor(fn.optString("name",key),readOnly=true) { form ->
             val c=v2Section(); c.addView(v2Text("条件",15f))
             c.addView(v2Text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
             v2AddSection(form,c)
@@ -5573,8 +5573,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             inherited.text="所属分组已禁用"
             inherited.visibility=if(groups.any { it in FunctionSwitches.disabledGroups(root) }) View.VISIBLE else View.GONE
         }
-        editor(if (key == null) "新建功能" else "功能 · ${fn.optString("name")}", headingAccessory = scopeControl, footerAccessory=footer) { form ->
-            val name = entry(form, "功能名称", fn.optString("name"))
+        var name = fn.optString("name")
+        val dialog = editor(name.ifBlank { "新建功能" }, headingAccessory = scopeControl, footerAccessory=footer) { form ->
             var groups=jsonStrings(fn.optJSONArray("groups"))
             redrawStatus(groups)
             status.setOnClickListener { anchor ->
@@ -5630,7 +5630,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
-                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "想让角色在吸附时被双击后播放特殊动画，可以在同一组合中添加「双击」和「吸附状态 = 是」。事件发生时，引擎会检查组合中的其他条件。若普通状态也需要不同反应，可以另建一个功能。") {
+                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "设置功能在什么情况下执行。同一条件组合中的条件需要同时满足；添加多个条件组合时，满足任意一组即可。") {
                     conditionsOpen = !conditionsOpen; drawConditions()
                 })
                 if (!conditionsOpen) {
@@ -5643,7 +5643,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     drawConditions()
                 }
                 fun openRelationship(branch: JSONObject) {
-                    val snapshot = JSONObject(fn.toString()).put("name",name.text.toString().ifBlank { "当前功能" })
+                    val snapshot = JSONObject(fn.toString()).put("name",name.ifBlank { "当前功能" })
                         .put("scope",scope()).put("probability",probability)
                     v2Rules(branch, scope(), V2RuleDraft(draftId,snapshot,pendingRules(),ruleBaseline))
                 }
@@ -5704,7 +5704,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "想让角色被双击后既播放开心动画又说一句话，可以在同一个功能中添加设置动画和设置碎碎念。若只希望在特定情况下说话，可为碎碎念行为单独设置执行条件。") {
+                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，可以添加多个行为，也可以为单个行为设置额外的执行条件。") {
                     v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
                         fn.getJSONArray("actions").put(a); drawActions()
                     }
@@ -5799,7 +5799,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             ({
-                val title = name.text.toString().trim(); require(title.isNotBlank()) { "请输入功能名称" }
+                val title = name.trim(); require(title.isNotBlank()) { "请输入功能名称" }
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",probability)
                     .put("groups", v2Array(groups)).put("enabled",enabled)
@@ -5851,6 +5851,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             })
         }
+        val heading = dialog.findViewById<TextView>(R.id.tv_title)
+        fun refreshHeading() {
+            val title = name.ifBlank { "新建功能" }
+            val label = android.text.SpannableString("$title  ✎")
+            label.setSpan(android.text.style.UnderlineSpan(), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            heading.text = label
+        }
+        heading.setOnClickListener {
+            editor("重命名功能", compact = true, renameLayout = true) { form ->
+                val field = entry(form, "功能名称", name, compact = true)
+                ({
+                    val updated = field.text.toString().trim()
+                    require(updated.isNotBlank()) { "请输入功能名称" }
+                    name = updated
+                    refreshHeading()
+                })
+            }
+        }
+        refreshHeading()
     }
     private fun v2EventIds(node: JSONObject?): Set<String> {
         node?.optJSONObject("proximity")?.let { return when(it.optString("mode")) { "leave" -> setOf("role.nearLeft"); "enter" -> setOf("role.nearEntered"); else -> emptySet() } }
@@ -10532,7 +10551,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         body.addView(actions)
         dialog.setContentView(frame)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.setCanceledOnTouchOutside(true)
+        dialog.setCanceledOnTouchOutside(false)
         dialog.show()
         dialog.window?.setLayout(-1, -2)
     }
