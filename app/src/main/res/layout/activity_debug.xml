@@ -90,6 +90,42 @@
                 style="@style/SettingsOptionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:text="自定义变量" />
+
+            <TextView
+                android:id="@+id/tv_custom_variables"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="24dp"
+                android:text="角色未召唤"
+                android:textColor="@color/cp_title"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:padding="8dp" />
+
+            <TextView
+                style="@style/SettingsOptionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="系统变量" />
+
+            <TextView
+                android:id="@+id/tv_system_variables"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="24dp"
+                android:text="角色未召唤"
+                android:textColor="@color/cp_title"
+                android:textSize="12sp"
+                android:lineSpacingExtra="2dp"
+                android:padding="8dp" />
+
+            <TextView
+                style="@style/SettingsOptionTitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:text="调试设置" />
 

@@ -26,6 +26,9 @@ class DebugActivity : AppCompatActivity() {
     private lateinit var rowCtrlBox: View
     private lateinit var debugRoleId: String
     private lateinit var debugBody: TextView
+    private lateinit var customVariablesBody: TextView
+    private lateinit var systemVariablesBody: TextView
+    private var lastVariablesRefresh = 0L
     private lateinit var debugWindowButton: android.widget.Button
     private var lastDebugDocument: PetDebugDocument? = null
     private val debugHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -52,6 +55,22 @@ class DebugActivity : AppCompatActivity() {
             val message = if (active) "等待实时调试信息…" else "角色未召唤"
             if (debugBody.text.toString() != message) debugBody.text = message
         }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!active || now - lastVariablesRefresh >= 240L) {
+            lastVariablesRefresh = now
+            val rows = service?.debugVariableSnapshot(debugRoleId)
+            val custom = rows?.filter { it.custom }.orEmpty()
+            val system = rows?.filterNot { it.custom }.orEmpty()
+            val unavailable = if (active) "当前角色没有可读取的运行时变量" else "角色未召唤"
+            val customText = if (rows == null) unavailable else if (custom.isEmpty()) "暂无自定义变量"
+                else custom.joinToString("\n") { "${it.name}：${it.value}" }
+            val systemText = if (rows == null) unavailable else if (system.isEmpty()) "暂无系统变量"
+                else system.groupBy { it.category }.entries.joinToString("\n\n") { (category, variables) ->
+                    category + "\n" + variables.joinToString("\n") { "${it.name}：${it.value}" }
+                }
+            if (customVariablesBody.text.toString() != customText) customVariablesBody.text = customText
+            if (systemVariablesBody.text.toString() != systemText) systemVariablesBody.text = systemText
+        }
         val opened = service?.isDebugWindowOpen(debugRoleId) == true
         debugWindowButton.isEnabled = active
         debugWindowButton.text = if (opened) "关闭调试窗口" else "打开调试窗口"
@@ -68,6 +87,7 @@ class DebugActivity : AppCompatActivity() {
         debugHandler.removeCallbacks(debugRefresh)
         if (PetService.debugPageRoleId == debugRoleId) PetService.debugPageRoleId = null
         lastDebugDocument = null
+        lastVariablesRefresh = 0L
         super.onPause()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,6 +104,8 @@ class DebugActivity : AppCompatActivity() {
 
         config = PetConfig.forRole(this, intent?.getStringExtra("role_id") ?: RoleRegistry.DEFAULT.id)
         debugBody = findViewById(R.id.tv_live_debug)
+        customVariablesBody = findViewById(R.id.tv_custom_variables)
+        systemVariablesBody = findViewById(R.id.tv_system_variables)
         debugWindowButton = findViewById(R.id.btn_debug_window)
         debugWindowButton.setOnClickListener {
             PetService.instance?.let { service ->

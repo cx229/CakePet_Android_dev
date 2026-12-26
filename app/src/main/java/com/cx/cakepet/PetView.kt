@@ -2051,6 +2051,7 @@ class PetView @JvmOverloads constructor(
     /** 当前动画模式名（供调试显示） */
     fun currentModeName(): String = imageManager.getMode()
     internal fun debugAnimationSnapshot() = imageManager.debugSnapshot()
+    internal fun debugVariableSnapshot(includeSystem: Boolean = true): List<PetDebugVariable>? = configuredEngine?.debugVariables(includeSystem)
     internal fun debugRenderRotation() = stateRotation
     internal fun debugRenderMirror() = stateFlip
 

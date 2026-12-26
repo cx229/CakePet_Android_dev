@@ -897,6 +897,9 @@ class PetService : Service() {
     internal fun debugDocument(roleId: String): PetDebugDocument? =
         if (pets.any { it.roleId == roleId }) debugDocuments[roleId] else null
 
+    internal fun debugVariableSnapshot(roleId: String): List<PetDebugVariable>? =
+        pets.firstOrNull { it.roleId == roleId }?.view?.debugVariableSnapshot()
+
     internal fun isDebugWindowOpen(roleId: String): Boolean = roleId in debugWindows
 
     internal fun setDebugWindowEnabled(roleId: String, enabled: Boolean) {
@@ -922,7 +925,7 @@ class PetService : Service() {
                 RoleStore.resolveDisplayName(this, roleId), inst,
                 pets.count { it.roleId == roleId }, maxOf(viewImeInset, globalImeInset),
                 currentForegroundApp, null).also { debugDocuments[roleId] = it }
-            win.update(document)
+            win.update(document.withVariables(inst.view.debugVariableSnapshot(false)))
         }
     }
 
@@ -946,7 +949,7 @@ class PetService : Service() {
             val document = PetDebugFormatter.capture(RoleStore.resolveDisplayName(this, roleId),
                 inst, instances.size, maxOf(viewImeInset, globalImeInset), currentForegroundApp, fps)
             debugDocuments[roleId] = document
-            debugWindows[roleId]?.update(document)
+            debugWindows[roleId]?.let { it.update(document.withVariables(inst.view.debugVariableSnapshot(false))) }
         }
     }
 

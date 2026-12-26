@@ -80,7 +80,7 @@ internal class FunctionEngine(
                 if (previousTypes[name] == type) userValues[name] = previousValues[name]
                 else assign(name, definition.opt("default").takeUnless { it == JSONObject.NULL })
                 registeredVariables.add(name)
-                registry.userVariable("self.vars.$name", definition.optString("name", name)) { resolve(userValues[name]) }
+                registry.userVariable("self.vars.$name", definition.optString("name").ifBlank { "未定义变量" }) { resolve(userValues[name]) }
             }
         }
         root.optJSONObject("functions")?.let { fs ->
@@ -141,6 +141,19 @@ internal class FunctionEngine(
         }
         reload(root)
     }
+
+    // Read the same registered values that the condition evaluator uses. Never dispatch
+    // an event, commit captures, or initialize a variable just to display debug data.
+    internal fun debugVariables(includeSystem: Boolean = true): List<PetDebugVariable> =
+        registry.variables.mapNotNull { (id, variable) ->
+            val custom = id.startsWith("self.vars.")
+            if (!custom && !includeSystem) return@mapNotNull null
+            val definition = EngineRegistry.Catalog.variableDefinitions[id]
+            val name = if (custom) variable.name else definition?.let(EngineRegistry.Catalog::variableName) ?: variable.name
+            val category = if (custom) "自定义变量" else definition?.let { EngineRegistry.Catalog.variableGroup(it,scope) } ?: "其他"
+            val value = runCatching { PetDebugVariable.format(id,variable.read()) }.getOrDefault("无法读取")
+            PetDebugVariable(id,name,category,value,custom)
+        }
 
     fun dispatch(event: String, payload: Map<String, Any?> = emptyMap(), onlyFunction: String? = null) {
         require(event in registry.events) { "Unregistered event: $event" }
@@ -214,6 +227,7 @@ internal class FunctionEngine(
                             val type=action.optString("type")
                             if(registry.isPresentation(type)) {
                                 val guard=action.optJSONObject("conditions")
+                                // This read is only for steady-state scene invalidation; a rising function\u0027s actual action guard is evaluated in order below.
                                 val allowed=guard==null || ConditionEvaluator.matches(guard,presentationContext.fork())
                                 presentationGuards.add("$fid:$index:$allowed")
                                 if(allowed) {
@@ -241,11 +255,8 @@ internal class FunctionEngine(
                     trigger && random.nextDouble() < (context.number(definition.probability) ?: 0.0).coerceIn(0.0,1.0)
                 }.map { it.id }
                 val selected = RuleEngine.select(eligible, matched, random)
-                val explicitAnimation=selected.any { fid -> fid in explicitEvents &&
-                    definitions.getValue(fid).actions.any { action ->
-                        action.optString("type")=="animation.set" &&
-                            (action.optJSONObject("conditions")?.let { ConditionEvaluator.matches(it,contexts.getValue(fid).fork()) } ?: true)
-                    } }
+                // Explicit animation priority is established by an actual successful
+                // animation action, never by a speculative pre-action guard.
                 // Expired state presentation is released even when no replacement exists.
                 // Instantaneous event chains have no state owner and finish normally.
                 val expiredAnimation=stateUpdate && animationOwners.any {
@@ -257,6 +268,7 @@ internal class FunctionEngine(
                 val sharedWrites = linkedMapOf<String, Any?>()
                 val resourceOwners = linkedMapOf<String, String>()
                 var animationStarted = false
+                var explicitAnimationStarted = false
                 var thinkingStarted = false
                 val exclusiveResources = matched.flatMap { EngineRegistry.strings(it.optJSONArray("exclusiveResources")) }.toSet()
                 for (function in selected) {
@@ -285,31 +297,45 @@ internal class FunctionEngine(
                         ConditionEvaluator.matches(it,stateContext.fork())
                     }==true
                     val stateOwned=(!explicit && (activeConditions[function]==true || function in continuing)) || initialContinuation
-                    val preservePresentation = !explicit && (explicitAnimation || protectNewReaction ||
-                        (protectedPresentation && !expiredAnimation && actions.none {
-                            it.optString("type")=="animation.set" && it.optBoolean("interrupt") &&
-                                (it.optJSONObject("conditions")?.let { guard -> ConditionEvaluator.matches(guard,context.fork()) } ?: true)
-                        }))
+                    // Only actual runtime reads are refreshed; function eligibility and rule
+                    // selection remain fixed to the initial dispatch snapshot.
+                    fun refreshActionValues() {
+                        registry.variables.forEach { (key, variable) ->
+                            if (!key.startsWith("self.vars.")) context.updateValue(key, variable.read())
+                        }
+                        variableTypes.keys.forEach { name ->
+                            val key = "self.vars.$name"
+                            val value = resolve(userValues[name])
+                            sharedWrites[key] = value
+                            context.updateValue(key, value ?: capturedObjects[key])
+                        }
+                    }
+                    var allowedInterrupt = false
                     if(explicit && definitions.getValue(function).continuation!=null) continuingEvents.add(function)
                     for (action in actions) {
                         val presentation=registry.isPresentation(action.optString("type"))
-                        if(presentation && (preservePresentation || (!explicit && !selectPresentation && function !in rising))) continue
+                        if(presentation && !explicit && (explicitAnimationStarted || protectNewReaction || (!selectPresentation && function !in rising))) continue
                         // Re-selecting a state animation must not repeat variable increments,
                         // timers, vibrations or other entry effects.
                         if(!presentation && !explicit && (function !in rising || function in continuing)) continue
                         val resource = EngineRegistry.Catalog.resource(action)
                         if (resource != null && resource in exclusiveResources && resourceOwners[resource]?.let { it != function } == true) continue
+                        refreshActionValues()
                         val guard = action.optJSONObject("conditions")
                         val guarded = context.fork()
                         if (guard == null || ConditionEvaluator.matches(guard, guarded)) {
-                            if (guard != null) { context.commit(guarded); commitCaptures(context) }
                             val type=action.getString("type")
+                            val interrupt = type=="animation.set" && action.optBoolean("interrupt")
+                            if (presentation && !explicit && protectedPresentation && !expiredAnimation && !allowedInterrupt && !interrupt) continue
+                            if (guard != null) { context.commit(guarded); commitCaptures(context) }
                             // "interrupt" permits taking over a reaction; it does not
                             // turn a continuously satisfied state into a protected one-shot.
                             val playback=if(stateOwned && type=="animation.set" && action.optBoolean("interrupt"))
                                 JSONObject(action.toString()).put("interrupt",false) else action
                             val serial=registry.animationSerial?.invoke()
-                            val queued=resource=="animation" && animationStarted && registry.appendAnimation!=null
+                            // An explicit reaction that actually runs replaces an earlier state selection.
+                            val replaceStateAnimation = resource=="animation" && explicit && !explicitAnimationStarted && animationStarted
+                            val queued=resource=="animation" && animationStarted && !replaceStateAnimation && registry.appendAnimation!=null
                             if (queued) {
                                 registry.appendAnimation?.invoke(EngineRegistry.animationModes(playback, context), playback.optBoolean("interrupt"), playback.optBoolean("avoidCurrent"))
                             } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
@@ -318,9 +344,11 @@ internal class FunctionEngine(
                                 registry.actions.getValue(type).execute(playback, context)
                             }
                             if(resource=="animation" && (queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
-                                if(!animationStarted) animationOwners.clear()
+                                if(!animationStarted || replaceStateAnimation) animationOwners.clear()
                                 if(stateOwned) animationOwners.add(function)
                                 else if(explicit && registry.isPresentationProtected?.invoke()==true) freshReaction=true
+                                if (explicit) explicitAnimationStarted=true
+                                if (interrupt) allowedInterrupt=true
                                 animationStarted=true
                             }
                             if(resource=="thinking") {
@@ -332,12 +360,7 @@ internal class FunctionEngine(
                             if(action.optString("type") in setOf("variable.set","variable.clear")) {
                                 capturedObjects.remove("self.vars."+action.optString("variable").removePrefix("self.vars."))
                             }
-                            variableTypes.keys.forEach { name ->
-                                val key = "self.vars.$name"
-                                val value = resolve(userValues[name])
-                                sharedWrites[key] = value
-                                context.updateValue(key, value ?: capturedObjects[key])
-                            }
+                            refreshActionValues()
                         }
                     }
                 }

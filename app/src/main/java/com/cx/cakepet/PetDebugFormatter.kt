@@ -10,6 +10,15 @@ import android.view.WindowManager
 import kotlin.math.roundToInt
 
 internal data class PetDebugDocument(val title: String, val body: Spanned) {
+    fun withVariables(rows: List<PetDebugVariable>?): PetDebugDocument {
+        if (rows.isNullOrEmpty()) return this
+        val out = SpannableStringBuilder(body).append('\n')
+        val start = out.length
+        out.append("· 自定义变量")
+        out.setSpan(StyleSpan(android.graphics.Typeface.BOLD),start,out.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        rows.filter { it.custom }.forEach { out.append('\n').append(it.name).append("：").append(it.value) }
+        return copy(body = android.text.SpannedString(out))
+    }
     fun colored(accent: Int): Spanned {
         val result = SpannableString(body)
         for (span in result.getSpans(0, result.length, StyleSpan::class.java)) {

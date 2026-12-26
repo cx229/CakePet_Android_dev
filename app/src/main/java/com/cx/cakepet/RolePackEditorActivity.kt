@@ -4868,8 +4868,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         form.addView(row)
         return { values.getOrNull(spinner.selectedItemPosition) ?: current }
     }
+    private fun v2VariableName(raw: String): String {
+        val key = raw.removeSurrounding("[", "]").removePrefix("self.vars.").substringBefore('.')
+        return root.optJSONObject("variables")?.optJSONObject(key)?.optString("name")
+            ?.takeIf { it.isNotBlank() } ?: "未定义变量"
+    }
     private fun v2ReferenceLabel(raw: String): String {
-        val id = raw.removeSurrounding("[", "]")
+        val ref = raw.removeSurrounding("[", "]")
+        val id = if (root.optJSONObject("variables")?.has(ref.substringBefore('.')) == true) "self.vars.$ref" else ref
         val catalog = EngineRegistry.Catalog
         catalog.variableDefinitions[id]?.let { return "[_${catalog.variableName(it)}]" }
         catalog.variableDefinitions.values.filter { it.type=="object" && id.startsWith(it.id+".") }.maxByOrNull { it.id.length }?.let {
@@ -4878,7 +4884,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (id.startsWith("event.")) return if (id == "event.role") "本次互动角色" else "事件参数：" + catalog.parameterLabel(id.removePrefix("event."))
         if (id.startsWith("self.vars.")) {
             val key = id.removePrefix("self.vars.").substringBefore('.')
-            val name = root.optJSONObject("variables")?.optJSONObject(key)?.optString("name", key) ?: key
+            val name = v2VariableName(key)
             val property = id.removePrefix("self.vars.$key").removePrefix(".")
             return if (property.isEmpty()) "[$name]" else "[$name]的${v2FoodPropertyLabel(property)}"
         }
@@ -4917,7 +4923,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
             } ?: "无效随机范围"
             else -> v2DisplayValue(value.optString("expression", value.toString()))
         }
-        is String -> Regex("\\[([^\\]]+)\\]").replace(value) { v2ReferenceValueLabel(it.groupValues[1]) }
+        is String -> {
+            // Older material may use an unwrapped reference in a display summary.
+            if (value.startsWith("self.vars.") || root.optJSONObject("variables")?.has(value) == true)
+                v2ReferenceLabel(value)
+            else Regex("\\[([^\\]]+)\\]").replace(value) { match ->
+                val ref = match.groupValues[1]
+                if (ref.startsWith("self.") || ref.startsWith("event.") ||
+                    root.optJSONObject("variables")?.has(ref.substringBefore('.')) == true ||
+                    ref.substringBefore('.') in setOf("role","food","candidate","roleCandidate"))
+                    v2ReferenceValueLabel(ref) else match.value
+            }
+        }
         else -> value.toString()
     }
 
@@ -5606,7 +5623,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         box.addView(reference)
                         box.addView(button("选择概率变量") {
                             val options = EngineRegistry.Catalog.variableDefinitions.values.filter { scope() in it.scopes && it.type == "number" }.map { it.id to it.name } +
-                                v2Entries(field = "variables").filter { it.second.optString("type") == "number" }.map { "self.vars." + it.first to it.second.optString("name", it.first) }
+                                v2Entries(field = "variables").filter { it.second.optString("type") == "number" }.map { "self.vars." + it.first to v2VariableName(it.first) }
                             if (options.isNotEmpty()) optionsDialog("概率变量（值为0至1）", options.map { it.second }) { i ->
                                 selected = "[${options[i].first}]"; value.setText(""); reference.text = options[i].second
                             }
@@ -5703,7 +5720,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，例如播放动画、显示碎碎念、修改变量。一个功能可以包含多个行为，也可以为单个行为设置执行条件。") {
+                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，例如播放动画、显示碎碎念、修改变量。行为按列表顺序执行，每个行为可设置自己的执行条件，后续行为可读取前面修改的变量值。") {
                     v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
                         fn.getJSONArray("actions").put(a); drawActions()
                     }
@@ -5783,6 +5800,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             redrawOther = { drawOther() }
             drawOther(); v2AddSection(form, otherCard)
+            v2RefreshVariableReferencesOnReturn(form) { drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther() }
             switchScope = { next ->
                 if (next != currentScope && next in labels) {
                     fn.put("probability", probability)
@@ -6015,7 +6033,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val parts = id.removePrefix("self.vars.").split(".")
             if (parts.size > 1) return catalog.help("property." + parts.drop(1).joinToString("."))
             val variable = root.optJSONObject("variables")?.optJSONObject(parts.first())
-            return "读取当前角色的「${variable?.optString("name") ?: parts.first()}」变量值。初始值：${v2DisplayValue(variable?.opt("default"))}。"
+            return "读取当前角色的「${v2VariableName(parts.first())}」变量值。初始值：${v2DisplayValue(variable?.opt("default"))}。"
         }
         if (id.startsWith("event.")) return catalog.help(id)
         if (id in catalog.variableDefinitions) return catalog.help(id)
@@ -6529,7 +6547,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         v2Entries(field="variables").forEach { (id,v) ->
             val base = "self.vars.$id"
-            val name = "["+v.optString("name",id)+"]"
+            val name = v2ReferenceLabel("self.vars.$id")
             val type = v.optString("type")
             if(type=="object") add("自定义变量",name,v2PickerBranch(listOf("对象是否存在" to compare(base,type)) +
                 catalog.publicProperties(v.optString("objectKind","any")).map { p -> v2FoodPropertyLabel(p.id) to compare("$base.${p.id}",p.type) }))
@@ -7132,7 +7150,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         if (value is JSONObject && value.has("expression")) {
             val pieces = value.optString("expression").split("*")
-            if (pieces.size == 2) return v2FormulaDisplay(pieces[0].trim()) + " × " + pieces[1].trim()
+            if (pieces.size == 2) return v2FormulaDisplay(pieces[0].trim()) + " × " + v2DisplayValue(pieces[1].trim())
             return "无效表达式"
         }
         if (value is JSONObject && value.has("random")) {
@@ -7773,7 +7791,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         if(variables.isNotEmpty()) {
                             val old=a.optString(key).removePrefix("self.vars.")
                             val ids=(variables.map { it.first }+listOf(old).filter { it.isNotBlank() }).distinct()
-                            val labels=ids.map { id -> variables.firstOrNull { it.first==id }?.second?.optString("name",id) ?: "未定义变量 · $id" }
+                            val labels=ids.map(::v2VariableName)
                             val pick=v2Select(form,"变量",ids,labels,old)
                             saves.add { if(pick()!=old || !a.has(key)) a.put(key,pick()) }
                         } else form.addView(v2Text("请先创建变量",12f))
@@ -7866,7 +7884,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ChooseUserVariable(type: String? = null, allowNone: Boolean = false, done: (String) -> Unit) {
         val choices = v2Entries(field = "variables").filter { (_, v) -> type == null || v.optString("type") == type }
         val names = (if (allowNone) listOf("仅本次使用") else emptyList()) +
-            choices.map { (id, v) -> "["+v.optString("name", id)+"]" } + "＋ 新建变量"
+            choices.map { (id, _) -> v2ReferenceLabel("self.vars.$id") } + "＋ 新建变量"
         optionsDialog("选择自定义变量", names) { i ->
             val index = i - if (allowNone) 1 else 0
             when {
@@ -7888,8 +7906,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val summary = v2TypeLabel(v.optString("type")) + "（初始值：" + v2DisplayValue(v.opt("default")) + "）" + "\n" + "${refs.size} 处使用"
                     val card = v2Section()
                     card.addView(v2EditRow(v2ReferenceLabel("self.vars.$key"), summary, { v2VariableEditor(key) { draw() } }) {
-                        optionsDialog(v.optString("name", key), listOf("使用关系", "删除")) { option ->
-                            if (option == 0) v2ShowVariableUses(v.optString("name", key)) { v2VariableUses(key) }
+                        optionsDialog(v2VariableName(key), listOf("使用关系", "删除")) { option ->
+                            if (option == 0) v2ShowVariableUses(v2VariableName(key)) { v2VariableUses(key) }
                             else if (v2VariableUses(key).isNotEmpty()) Toast.makeText(this, "请先移除使用该变量的条件或行为", Toast.LENGTH_LONG).show()
                             else showConfirmDialog(title="删除变量", bodyHtml="删除该变量定义。", positiveText="删除") {
                                 change { it.getJSONObject("variables").remove(key) }; draw()
