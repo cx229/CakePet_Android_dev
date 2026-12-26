@@ -608,7 +608,7 @@ class RoleManageActivity : AppCompatActivity() {
             val count: TextView? = itemView.findViewById(R.id.role_count)
             private val titleRow: LinearLayout? = itemView.findViewById(R.id.role_title_row)
             private var issueView:TextView?=null
-            fun bindIssues(role:RoleDescriptor,issues:List<PackDiagnostics.Issue>) {
+            internal fun bindIssues(role:RoleDescriptor,issues:List<PackDiagnostics.Issue>) {
                 issueView?.let { titleRow?.removeView(it) }
                 issueView=null
                 if(issues.isNotEmpty()) {
