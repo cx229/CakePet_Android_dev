@@ -987,6 +987,9 @@ internal object ConditionEvaluator {
             if (depth > 16) return false
             if (value is String && value.startsWith("[") && value.endsWith("]")) {
                 val key = value.substring(1, value.length - 1)
+                if(key.startsWith("self.vars.")) return registry.variables.keys.any {
+                    it.startsWith("self.vars.") && (key==it || key.startsWith("$it."))
+                }
                 return key.substringBefore('.') in locals || key in registry.variables || registry.variables.keys.any { key.startsWith("$it.") } || (key.startsWith("event.") &&
                     registry.events.values.any { key.removePrefix("event.") in it.fields })
             }

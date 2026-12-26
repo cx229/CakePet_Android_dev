@@ -77,8 +77,9 @@ object RolePackageContract {
             return ValidationResult(false, json.optString("version"), errors)
 
         if (FunctionAvailability.isConfigured(json)) {
-            if (FunctionAvailability.displayFrames(json).isEmpty()) errors.add("素材包没有可显示的图片帧")
-            return ValidationResult(errors.isEmpty(), json.optString("version"), errors)
+            // Authored functions and animations are optional; presentation readiness
+            // is a separate concern of the summon/display layer.
+            return ValidationResult(true, json.optString("version"), emptyList())
         }
         val functions = runCatching { parseFunctions(json) }
             .getOrElse {
@@ -162,17 +163,7 @@ object RolePackageContract {
     /** Missing, empty and damaged optional functions never block an export. */
     fun verifyAssets(dest: File, json: JSONObject): List<String> {
         val modes = json.optJSONObject("modes") ?: return emptyList()
-        if (FunctionAvailability.isConfigured(json)) {
-            val base = dest.canonicalFile
-            val ready = FunctionAvailability.displayFrames(json).any { frame ->
-                runCatching {
-                    val file = File(base, frame.optString("res")).canonicalFile
-                    if (!file.toPath().startsWith(base.toPath()) || !file.isFile) false
-                    else BitmapFactory.Options().apply { inJustDecodeBounds = true; BitmapFactory.decodeFile(file.absolutePath, this) }.let { it.outWidth > 0 && it.outHeight > 0 }
-                }.getOrDefault(false)
-            }
-            return if (ready) emptyList() else listOf("素材包没有可解码的图片帧，请检查动画资源")
-        }
+        if (FunctionAvailability.isConfigured(json)) return emptyList()
         val candidates = parseFunctions(json)[MaterialFunctionSupport.NORMAL].orEmpty()
         if (candidates.any { modeErrors(modes, it, dest).isEmpty() }) return emptyList()
         return listOf("待机池没有可解码的有效动画，请补齐后再启动角色")

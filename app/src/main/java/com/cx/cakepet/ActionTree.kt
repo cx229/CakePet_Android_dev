@@ -53,6 +53,30 @@ internal object ActionTree {
         }
         return visit(array,locals,0)
     }
+    /** Compile only supported branches. Never modify the authored manifest.
+     * An invalid guard discards its own subtree, not its siblings. */
+    fun runtimeActions(array: JSONArray?, leaf: (JSONObject, Set<String>) -> Boolean,
+                       guard: (JSONObject, Set<String>) -> Boolean,
+                       locals: Set<String> = emptySet()): List<JSONObject> {
+        var budget=8192
+        fun visit(items: JSONArray?, available: Set<String>, depth: Int): List<JSONObject> {
+            if(items==null || depth>48) return emptyList()
+            return EngineRegistry.items(items).mapNotNull { raw ->
+                if(raw !is JSONObject || --budget<0) return@mapNotNull null
+                val condition=raw.optJSONObject("conditions")
+                if(raw.has("conditions") && (condition==null || !guard(condition,available))) return@mapNotNull null
+                val local=available+condition?.let(ConditionEvaluator::queryOutputs).orEmpty()
+                if(isGroup(raw)) {
+                    val children=visit(raw.optJSONArray("actions"),local,depth+1)
+                    if(children.isEmpty()) null else JSONObject().apply {
+                        raw.keys().forEach { key -> if(key!="actions") put(key,raw.opt(key)) }
+                        put("actions",JSONArray().apply { children.forEach { put(it) } })
+                    }
+                } else raw.takeIf { leaf(it,local) }
+            }
+        }
+        return visit(array,locals,0)
+    }
     fun weight(node: JSONObject): Double =
         node.optDouble("weight",1.0).takeIf { it.isFinite() && it>0.0 } ?: 1.0
     fun <T> choose(items: List<T>, random: Random, weight: (T)->Double): T? {

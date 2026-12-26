@@ -174,6 +174,9 @@ fun normalizeThinkingPack(root: JSONObject) {
  * by clicking them. Does not delete resource definitions or instance settings.
  */
 fun cleanPackReferences(root: JSONObject) {
+    // Preserve dangling authored references so the editor can report and repair
+    // the actual problem rather than silently changing user configuration.
+    if (FunctionAvailability.isConfigured(root)) return
     val modeIds = root.optJSONObject("modes")?.keys()?.asSequence()?.toSet().orEmpty()
     val thinkingIds = root.optJSONObject("thinkings")?.keys()?.asSequence()?.toSet().orEmpty()
     fun filterModes(values: JSONArray): JSONArray = JSONArray().also { out ->

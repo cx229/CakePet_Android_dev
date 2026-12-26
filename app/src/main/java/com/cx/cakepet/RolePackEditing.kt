@@ -232,10 +232,9 @@ object RolePackEditing {
         }
         RoleStore.updateUserRole(ctx, id, json.optString("name"), json.optString("shortName"), parseAuthors(json))
         markChanged(id)
-        // Reload resource edits even if the pack no longer has a valid display frame.
-        // The v2 runtime retains its own instance state and handles unavailable animations.
-        if (resourcesChanged || RolePackageContract.validate(json).errors.isEmpty())
-            PetService.instance?.refreshMaterialPack(id)
+        // An editable manifest is committed even when authored presentation is missing.
+        // Refresh the running instance independently of animation availability.
+        PetService.instance?.refreshMaterialPack(id)
     }
     fun export(ctx: Context, role: RoleDescriptor, uri: Uri) {
         ctx.contentResolver.openOutputStream(uri)?.use { stream ->

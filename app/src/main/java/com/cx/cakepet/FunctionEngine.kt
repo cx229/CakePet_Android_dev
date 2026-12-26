@@ -89,16 +89,17 @@ internal class FunctionEngine(
                 if (f.optString("scope", "role") != scope || !FunctionSwitches.effective(root,f)) continue
                 val condition = f.optJSONObject("conditions") ?: continue
                 val arr = f.optJSONArray("actions") ?: continue
-                val actions = EngineRegistry.objects(arr)
-                if (!ConditionEvaluator.valid(condition, registry) ||
-                    f.optJSONObject("continuation")?.has("invalidCompound")==true ||
-                    actions.size != arr.length() || actions.isEmpty() ||
-                    !ActionTree.valid(arr, { action, _ -> registry.supportsAction(action) },
-                        { guard, locals -> ConditionEvaluator.valid(guard, registry, locals) },
-                        ConditionEvaluator.queryOutputs(condition))) {
-                    android.util.Log.w("FunctionEngine", "Unsupported function: $id")
+                if (!ConditionEvaluator.valid(condition,registry)) {
+                    android.util.Log.w("FunctionEngine","Unsupported function condition: $id")
                     continue
                 }
+                val actions=ActionTree.runtimeActions(arr,{ action,_ ->
+                    registry.supportsAction(action) &&
+                        (action.optString("type") !in setOf("variable.set","variable.clear") ||
+                            action.optString("variable").removePrefix("self.vars.") in registeredVariables.map { it.removePrefix("self.vars.") })
+                },{ guard,locals -> ConditionEvaluator.valid(guard,registry,locals) },
+                    ConditionEvaluator.queryOutputs(condition))
+                if(actions.isEmpty()) continue
                 definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("continuation")?.takeIf { ConditionEvaluator.valid(it, registry) })
                 if (previousDefinitions[id]?.conditions?.toString() == condition.toString()) activeConditions[id] = previousActive[id] == true
             }
