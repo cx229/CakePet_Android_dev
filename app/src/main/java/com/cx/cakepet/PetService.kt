@@ -4099,7 +4099,7 @@ class PetService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val chan = NotificationChannel(
-                CHANNEL_ID, "CakePet 浮窗",
+                CHANNEL_ID, "${getString(R.string.app_name)} 浮窗",
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(chan)
@@ -4108,7 +4108,7 @@ class PetService : Service() {
 
     private fun buildNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("CakePet 运行中")
+            .setContentTitle("${getString(R.string.app_name)} 运行中")
             .setContentText("点击打开设置")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setOngoing(true)

@@ -1,4 +1,4 @@
-name: Build CakePet debug APK
+name: Build CakePet test APK
 # Manual rebuild request: verify selective import and factory reset branch (2026-11-11).
 
 on:
@@ -72,19 +72,37 @@ jobs:
           echo "CAKEPET_CI_VERSION_NAME=v1.$(TZ=Asia/Shanghai date +%y.%m.%d.%H.%M)" >> "$GITHUB_ENV"
           echo "CAKEPET_CI_VERSION_CODE=$(($(date +%s) / 60))" >> "$GITHUB_ENV"
 
-      - name: Build debug APK
+      - name: Select test variant
+        run: |
+          if [[ "$GITHUB_REF_NAME" == "dev/2612112042-function-engine-config" || "$GITHUB_HEAD_REF" == "dev/2612112042-function-engine-config" ]]; then
+            echo "APK_VARIANT=dev" >> "$GITHUB_ENV"
+            echo "APK_TASK=Dev" >> "$GITHUB_ENV"
+          else
+            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
+            echo "APK_TASK=Debug" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build test APK
         run: |
           set -o pipefail
-          bash ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug 2>&1 | tee build-debug.log
+          bash ./gradlew --no-daemon --stacktrace "test${APK_TASK}UnitTest" "assemble${APK_TASK}" 2>&1 | tee build-debug.log
 
       - name: Name GitHub test APK
         run: |
           set -euo pipefail
-          # Read the actual debug variant version (including -gt), never a stale hardcoded tag.
-          VERSION=$(python3 -c 'import json; print(json.load(open("app/build/outputs/apk/debug/output-metadata.json"))["elements"][0]["versionName"])')
-          test -n "$VERSION"
+          # Read actual application ID and version from the selected variant.
+          APK_DIR="app/build/outputs/apk/$APK_VARIANT"
+          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$APK_DIR/output-metadata.json")
+          APP_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["applicationId"])' "$APK_DIR/output-metadata.json")
+          APK_FILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["outputFile"])' "$APK_DIR/output-metadata.json")
+          if [[ "$APK_VARIANT" == "dev" ]]; then
+            [[ "$APP_ID" == "com.cx.cakepet.dev" && "$VERSION" == *-dev ]]
+          else
+            [[ "$APP_ID" == "com.cx.cakepet.debug" && "$VERSION" == *-gt ]]
+          fi
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
-          mv app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/CakePet-$VERSION.apk"
+          echo "APK_DIR=$APK_DIR" >> "$GITHUB_ENV"
+          mv "$APK_DIR/$APK_FILE" "$APK_DIR/CakePet-$VERSION.apk"
 
       - name: Upload build diagnostics
         if: always()
@@ -94,7 +112,7 @@ jobs:
           path: |
             build-debug.log
             sdk-install.log
-            app/build/test-results/testDebugUnitTest/
+            app/build/test-results/test${{ env.APK_TASK }}UnitTest/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -115,11 +133,11 @@ jobs:
             gh pr comment "$PR_NUMBER" --body-file failure-comment.md || true
           fi
 
-      - name: Upload debug APK
+      - name: Upload test APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: CakePet-${{ env.APK_VERSION }}-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ env.APK_DIR }}/*.apk
           if-no-files-found: error
           retention-days: 14

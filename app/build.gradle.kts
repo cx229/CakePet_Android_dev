@@ -35,6 +35,13 @@ android {
             versionNameSuffix = "-gt"
             signingConfig = signingConfigs.getByName("debug")
         }
+        create("dev") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
         release {
             optimization {
                 enable = false
