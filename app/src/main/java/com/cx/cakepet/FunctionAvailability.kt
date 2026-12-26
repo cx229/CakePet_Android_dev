@@ -40,7 +40,8 @@ internal object FunctionAvailability {
         fun event(vararg ids: String)=ids.any { it in f.events }
         fun action(vararg ids: String)=ids.any { it in f.actions }
         fun ref(vararg ids: String)=ids.any { it in f.refs }
-        fun eq(key:String,value:Any)=comparison(f.condition,key,value)
+        fun eq(key:String,value:Any)=comparison(f.condition,key,value) ||
+            (value==true && CompoundConditions.legacyPredicate(key)?.let { RuleEngine.sceneMatches(it,f.condition) }==true)
         fun snapped(value:Boolean)=eq("self.snapped",value)
         if (path.startsWith("module:")) {
             val ids = EngineRegistry.Catalog.settingModules[path.removePrefix("module:")] ?: return false
@@ -86,7 +87,7 @@ internal object FunctionAvailability {
         val functions=root.optJSONObject("functions") ?: return emptyList()
         return functions.keys().asSequence().filter { id ->
             val fn=functions.optJSONObject(id) ?: return@filter false
-            val f=facts(fn)
+            val f=facts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role")))
             paths.isEmpty() || paths.any { matches(f,it) }
         }.toList()
     }
@@ -138,7 +139,7 @@ internal object FunctionAvailability {
             node.optString("event") == "role.initialized" ||
                 listOf("all", "any").any { key -> EngineRegistry.objects(node.optJSONArray(key)).any(::containsStart) }
         return functions.keys().asSequence().mapNotNull { functions.optJSONObject(it) }
-            .filter { it.optString("scope","role") == "role" && it.optJSONObject("conditions")?.let(::containsStart) == true }
+            .filter { it.optString("scope","role") == "role" && CompoundConditions.expandedEntry(root,it,"role").optJSONObject("conditions")?.let(::containsStart) == true }
             .flatMap { EngineRegistry.objects(it.optJSONArray("actions")).asSequence() }
             .filter { it.optString("type") == "animation.set" }
             .flatMap { EngineRegistry.strings(it.optJSONArray("modes")).asSequence() }.distinct().toList()

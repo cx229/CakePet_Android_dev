@@ -108,7 +108,8 @@ class PetView @JvmOverloads constructor(
 
     internal fun updateRoleQuery(objects: List<Map<String, Any?>>) { roleQueryObjects = objects }
 
-    private fun configureProximity(root: org.json.JSONObject) {
+    private fun configureProximity(authoredRoot: org.json.JSONObject) {
+        val root=CompoundConditions.expandedRoot(authoredRoot)
         val ranges = mutableSetOf<ProximityRange>()
         fun visit(value: Any?) {
             when (value) {
@@ -660,7 +661,8 @@ class PetView @JvmOverloads constructor(
             if(tapCount>=maxTapCount) flushTaps() else postDelayed(finishTaps,android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
         }
     }
-    private fun configureGestures(root: org.json.JSONObject) {
+    private fun configureGestures(authoredRoot: org.json.JSONObject) {
+        val root=CompoundConditions.expandedRoot(authoredRoot)
         val taps=mutableSetOf<Int>(); holdThresholds.clear()
         var releaseThreshold: Double? = null
         watchedEdges.clear()

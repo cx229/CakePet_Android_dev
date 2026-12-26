@@ -133,7 +133,8 @@ internal object RoleSettingCapabilities {
     val initializationActions = setOf("config.set","size.set","size.add","size.subtract","size.multiply","size.reset")
     /** Creation is not a render event. Use the normal selector with only supported non-visual actions. */
     fun initialize(ctx: Context, instanceId: String) {
-        val root = MaterialFunctionSupport.read(ctx, instanceId) ?: return
+        val authored = MaterialFunctionSupport.read(ctx, instanceId) ?: return
+        val root = CompoundConditions.expandedRoot(authored)
         if (!FunctionAvailability.isConfigured(root)) return
         val functions=root.optJSONObject("functions") ?: return
         val filtered=JSONObject()
