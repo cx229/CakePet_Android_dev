@@ -1353,7 +1353,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     /** Same title / X / outer spacing for pickers; picker logic owns its own footer. */
     private fun pickerShell(dialog: android.app.Dialog, title: String,
-                            subtitle: String? = null): Pair<View, LinearLayout> {
+                            subtitle: String? = null, dismissOnOutside: Boolean = false): Pair<View, LinearLayout> {
         val frame = layoutInflater.inflate(R.layout.dialog_content_shell, null)
         frame.findViewById<TextView>(R.id.tv_title).text = title
         frame.findViewById<TextView>(R.id.tv_subtitle).apply {
@@ -1361,7 +1361,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             else { text = subtitle; visibility = View.VISIBLE }
         }
         frame.findViewById<View>(R.id.btn_close_x).setOnClickListener { dialog.dismiss() }
-        dialog.setCanceledOnTouchOutside(false)
+        dialog.setCanceledOnTouchOutside(dismissOnOutside)
         frame.findViewById<View>(R.id.dialog_actions).visibility = View.GONE
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         frame.findViewById<FrameLayout>(R.id.dialog_body_slot)
@@ -1562,7 +1562,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun optionsDialog(title: String, items: List<String>, choose: (Int) -> Unit) {
         val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
-        val (frame, body) = pickerShell(dialog, title)
+        val (frame, body) = pickerShell(dialog, title, dismissOnOutside = true)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         items.forEachIndexed { index, option ->
             list.addView(text(option, 15f).apply {
@@ -1579,7 +1579,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             LinearLayout.LayoutParams(-1, px(42)).apply { topMargin = px(10) })
         dialog.setContentView(frame)
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dialog.setCanceledOnTouchOutside(true)
         dialog.show()
         dialog.window?.setLayout(-1, -2)
     }
@@ -3552,7 +3551,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                    imported: (List<String>) -> Unit) {
         body.addView(dialogButton("其他素材包 ›", primary = false) {
             val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
-            val (frame, content) = pickerShell(dialog, "选择素材包", "从其他素材包复制资源")
+            val (frame, content) = pickerShell(dialog, "选择素材包", "从其他素材包复制资源", dismissOnOutside = true)
             val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             content.addView(ScrollView(this).apply { addView(rows) },
                 LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * .48f).toInt()))
@@ -5630,7 +5629,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 conditions.removeAllViews()
                 val current = fn.optJSONObject("conditions") ?: JSONObject().put("all", JSONArray())
                 val count = v2Facts(current).size
-                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "设置功能在什么情况下执行。同一条件组合中的条件需要同时满足；添加多个条件组合时，满足任意一组即可。") {
+                conditions.addView(v2HelpRow("条件", if (conditionsOpen) "收起" else "$count 项 · 展开", "设置功能在什么情况下执行。同一组条件需要同时满足，多组条件只需满足其中一组。") {
                     conditionsOpen = !conditionsOpen; drawConditions()
                 })
                 if (!conditionsOpen) {
@@ -5704,7 +5703,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             fun drawActions() {
                 actions.removeAllViews()
-                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，可以添加多个行为，也可以为单个行为设置额外的执行条件。") {
+                actions.addView(v2HelpRow("行为", "添加", "设置功能执行时要做什么，例如播放动画、显示碎碎念、修改变量。一个功能可以包含多个行为，也可以为单个行为设置执行条件。") {
                     v2ChooseAction(scope(), fn.optJSONObject("conditions")) { a ->
                         fn.getJSONArray("actions").put(a); drawActions()
                     }
@@ -6125,7 +6124,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         input.isFocusable=false
         input.setOnClickListener {
             val minute=runCatching { parseMinute(input.text.toString()) }.getOrDefault(0)
-            android.app.TimePickerDialog(this,{ _,h,m -> input.setText(formatMinute(h*60+m)) },minute/60,minute%60,true).show()
+            android.app.TimePickerDialog(this,{ _,h,m -> input.setText(formatMinute(h*60+m)) },minute/60,minute%60,true).apply {
+                setCanceledOnTouchOutside(false)
+            }.show()
         }
         return input
     }
@@ -7110,7 +7111,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         android.app.DatePickerDialog(this,{ _,y,m,d ->
                             values["fixed"]="%04d-%02d-%02d".format(java.util.Locale.ROOT,y,m+1,d)
                             draw(); changed()
-                        },cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH),cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+                        },cal.get(java.util.Calendar.YEAR),cal.get(java.util.Calendar.MONTH),cal.get(java.util.Calendar.DAY_OF_MONTH)).apply {
+                            setCanceledOnTouchOutside(false)
+                        }.show()
                     })
                 } else if(fixedOptions.isNotEmpty()) {
                     val chosen=fixedOptions.firstOrNull { (v,_) -> v.toString()==current?.toString() || (v is Number && current is Number && v.toDouble()==current.toDouble()) } ?: fixedOptions.first()
