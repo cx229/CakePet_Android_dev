@@ -1693,7 +1693,8 @@ class PetService : Service() {
         val sourceFunction = liveFood?.foodFunctionId?.let { sourceRoot?.optJSONObject("functions")?.optJSONObject(it) }
         val effect = if (sourceRoot != null && sourceFunction != null &&
             FunctionSwitches.effective(sourceRoot, sourceFunction)) FoodLifecycle.eaterActions(sourceRoot, sourceFunction) else null
-        val sameMaterial = liveFood != null && descriptorForRole(liveFood.roleId)?.id == descriptorForRole(inst.roleId)?.id
+        val sourceMaterialId = liveFood?.let { descriptorForRole(it.roleId)?.id }
+        val sameMaterial = sourceMaterialId != null && sourceMaterialId == descriptorForRole(inst.roleId)?.id
         fun applyEffect(foodFacts: Map<String, Any?>?) {
             if (effect == null) return
             val eaterName = RoleStore.resolveDisplayName(this, inst.roleId)

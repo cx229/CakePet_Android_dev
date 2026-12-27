@@ -165,7 +165,7 @@ internal class FunctionEngine(
             registry.supportsAction(action) &&
                 (type !in setOf("variable.set", "variable.clear") ||
                     (sameMaterial && action.optString("variable").removePrefix("self.vars.") in registeredVariables)) &&
-                (sameMaterial || (type != "thinking.set" && !containsPrivateReference(action)))
+                (sameMaterial || ((type != "thinking.set" || action.optString("policy") == "off") && !containsPrivateReference(action)))
         }, { guard, locals ->
             (sameMaterial || !containsPrivateReference(guard)) && ConditionEvaluator.valid(guard, registry, locals)
         })

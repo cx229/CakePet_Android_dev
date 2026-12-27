@@ -304,7 +304,7 @@ class FeedingSettingsActivity : AppCompatActivity() {
         val pack = RoleStore.descriptorForInstance(this, roleId)
         val list = findViewById<android.widget.LinearLayout>(R.id.food_function_cards)
         FoodFunctionCards.render(this, list, material, pack, config.getBlocking(),
-            edit = { openFoodEditor("edit", it) }, menu = { id, command -> openFoodEditor(command, id) },
+            edit = { openFoodEditor("edit", it) }, onMenu = { id, command -> openFoodEditor(command, id) },
             add = { openFoodEditor("new") }, setWeight = { id, value ->
                 if (pack != null) lifecycleScope.launch {
                     config.update { c -> c.copy(feedingFoodWeights = c.feedingFoodWeights + (FoodLifecycle.weightKey(pack.id,id) to value)) }

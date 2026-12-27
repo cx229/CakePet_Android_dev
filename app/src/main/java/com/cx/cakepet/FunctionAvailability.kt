@@ -16,7 +16,12 @@ internal object FunctionAvailability {
             }==true)
     /** Settings links are queries over authored capabilities, never built-in function IDs. */
     private data class Facts(val events: Set<String>, val refs: Set<String>, val actions: Set<String>, val scope: String, val condition: JSONObject)
-    private fun facts(fn: JSONObject): Facts {
+    /** Food effects run on the eater, but must not be advertised as the food display or a role capability. */
+    private fun displayFunction(fn: JSONObject): JSONObject = if (!FoodLifecycle.isLifecycle(fn)) fn else
+        JSONObject().put("scope","food").put("conditions",FoodLifecycle.event(FoodLifecycle.CREATED))
+            .put("actions",FoodLifecycle.stageOrNull(fn,FoodLifecycle.CREATED)?.optJSONArray("actions") ?: JSONArray())
+    private fun facts(authored: JSONObject): Facts {
+        val fn=displayFunction(authored)
         val events=linkedSetOf<String>(); val refs=linkedSetOf<String>()
         fun visit(value: Any?) {
             when(value) {
@@ -35,7 +40,8 @@ internal object FunctionAvailability {
         return Facts(events,refs,ActionTree.leaves(fn.optJSONArray("actions")).map { it.optString("type") }.toSet(),fn.optString("scope","role"),condition)
     }
     private data class ActionFacts(val action: JSONObject, val facts: Facts)
-    private fun actionFacts(fn: JSONObject): List<ActionFacts> {
+    private fun actionFacts(authored: JSONObject): List<ActionFacts> {
+        val fn=displayFunction(authored)
         val out=mutableListOf<ActionFacts>()
         fun visit(array: JSONArray?, inherited: JSONObject, depth: Int) {
             if(depth>48) return
@@ -164,9 +170,14 @@ internal object FunctionAvailability {
         val otherModes = linkedSetOf<String>()
         functions?.keys()?.forEach { id ->
             val fn = functions.optJSONObject(id) ?: return@forEach
-            val target = if (fn.optString("scope", "role") == "role") roleModes else otherModes
-            ActionTree.leaves(fn.optJSONArray("actions")).filter { it.optString("type") == "animation.set" }
-                .forEach { target.addAll(EngineRegistry.strings(it.optJSONArray("modes"))) }
+            fun addModes(actions: JSONArray?, target: MutableSet<String>) {
+                ActionTree.leaves(actions).filter { it.optString("type") == "animation.set" }
+                    .forEach { target.addAll(EngineRegistry.strings(it.optJSONArray("modes"))) }
+            }
+            if (FoodLifecycle.isLifecycle(fn)) {
+                addModes(FoodLifecycle.stageOrNull(fn,FoodLifecycle.CREATED)?.optJSONArray("actions"),otherModes)
+                addModes(FoodLifecycle.stageOrNull(fn,FoodLifecycle.EATEN)?.optJSONArray("actions"),roleModes)
+            } else addModes(fn.optJSONArray("actions"),if (fn.optString("scope", "role") == "role") roleModes else otherModes)
         }
         val all = modes.keys().asSequence().toList()
         return (roleModes + all.filter { it !in otherModes } + all).flatMap { id ->
