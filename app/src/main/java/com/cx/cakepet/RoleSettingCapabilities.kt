@@ -32,6 +32,7 @@ internal object RoleSettingCapabilities {
         Setting("wallClimb", "攀岩开关", "boolean", read = { it.wallClimb }, write = { c,v -> c.copy(wallClimb = v as Boolean) }),
         Setting("leapEnabled", "飞跃开关", "boolean", read = { it.leapEnabled }, write = { c,v -> c.copy(leapEnabled = v as Boolean) }),
         Setting("autoForage", "自动觅食开关", "boolean", read = { it.autoForage }, write = { c,v -> c.copy(autoForage = v as Boolean) }),
+        Setting("forageLeap", "飞跃觅食开关", "boolean", read = { it.forageLeap }, write = { c,v -> c.copy(forageLeap = v as Boolean) }),
         Setting("feedingEnabled", "投食开关", "boolean", read = { it.feedingEnabled }, write = { c,v -> c.copy(feedingEnabled = v as Boolean) }),
         Setting("feedingAutoExpire", "食物自动过期", "boolean", read = { it.feedingAutoExpire }, write = { c,v -> c.copy(feedingAutoExpire = v as Boolean) }),
         Setting("feedingFullScreen", "全屏刷新食物", "boolean", read = { it.feedingFullScreen }, write = { c,v -> c.copy(feedingFullScreen = v as Boolean) }),
@@ -82,8 +83,9 @@ internal object RoleSettingCapabilities {
         "throwEnabled" to "移动 › 抛抛抛 › 抛掷",
         "throwCoeff" to "移动 › 抛抛抛 › 抛掷系数",
         "wallClimb" to "移动 › 攀攀攀 › 攀岩走壁",
-        "autoForage" to "移动 › 攀攀攀 › 自动觅食",
-        "forageMultiplier" to "移动 › 攀攀攀 › 觅食速度加成",
+        "autoForage" to "觅食 › 自动觅食",
+        "forageLeap" to "觅食 › 飞跃觅食",
+        "forageMultiplier" to "觅食 › 觅食速度加成",
         "leapEnabled" to "移动 › 攀攀攀 › 飞跃",
         "leapProbability" to "移动 › 攀攀攀 › 飞跃概率",
         "snapEnabled" to "吸附边缘 › 吸附边缘",
@@ -128,7 +130,7 @@ internal object RoleSettingCapabilities {
         setting.key.startsWith("rebound") || setting.key=="bounceVibrate" -> "反弹"
         setting.key.startsWith("throw") -> "抛掷"
         setting.key in setOf("wallClimb","leapEnabled","leapProbability") -> "攀岩与飞跃"
-        setting.key in setOf("autoForage","forageMultiplier") -> "自动觅食"
+        setting.key in setOf("autoForage","forageMultiplier","forageLeap") -> "自动觅食"
         setting.key.startsWith("feed") -> "投食"
         setting.key.startsWith("thinking") -> "碎碎念"
         else -> "移动"
@@ -141,6 +143,7 @@ internal object RoleSettingCapabilities {
     fun limits(bounds: PetBounds, setting: Setting): Limits? {
         if (setting.key=="alpha") return Limits(0f,100f,ConfigDefaults.ALPHA*100f)
         val page = when(setting.bound) {
+            "autoForage","forageLeap","forageMultiplier" -> SettingsPage.FORAGE
             "scale" -> SettingsPage.MAIN
             "snapEnabled","snapTop","snapBottom","snapLeft","snapRight","snapThreshold" -> SettingsPage.SNAP
             "feedScale","feedAlpha","feedMaxCount","feedExpire","feedGrow","feedPeriod","feedingEnabled","feedingAutoExpire","feedingFullScreen","feedingEdgeRefresh","feedGrowEnabled" -> SettingsPage.FEEDING

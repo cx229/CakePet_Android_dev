@@ -106,13 +106,6 @@ object AppBounds {
             baseMin = 0f, baseMax = 0.5f,        // 默认上下界 0-0.5
             from = 0f, to = 0.5f,
             step = 0.01f, default = 0.10f        // 默认 0.10
-        ),
-        SliderBound(
-            key = "forageMultiplier", label = "觅食速度加成", group = "攀攀攀",
-            hardMin = 0f, hardMax = 20f,          // 位移倍率 0-20
-            baseMin = 0f, baseMax = 3f,
-            from = 0f, to = 3f,
-            step = 0.05f, default = 1f           // 1x = 按 Mode 原始 dx/dy 执行
         )
     )
     val MOVEMENT_SWITCHES = listOf(
@@ -131,7 +124,6 @@ object AppBounds {
         SwitchBound("reboundRight", "右边反弹", "弹弹弹", true),
         SwitchBound("throwEnabled", "抛掷", "抛抛抛", true),
         SwitchBound("wallClimb", "攀岩走壁", "攀攀攀", true),
-        SwitchBound("autoForage", "自动觅食", "攀攀攀", ConfigDefaults.AUTO_FORAGE),
         SwitchBound("leapEnabled", "飞跃", "攀攀攀", false)
     )
     val MOVEMENT_ORDER = listOf(
@@ -140,10 +132,26 @@ object AppBounds {
         "reboundEnabled", "bounceVibrate", "rebound", "reboundTop", "reboundBottom", "reboundLeft", "reboundRight",
         "throwEnabled", "throwCoeff",
         "wallClimb",
-        "autoForage", "forageMultiplier",
         "leapEnabled",
         "leapProbability"
     )
+
+    val FORAGE_SLIDERS = listOf(
+        SliderBound(
+            key = "forageMultiplier", label = "觅食速度加成", group = "觅食",
+            hardMin = 0f, hardMax = 20f,          // 位移倍率 0-20
+            baseMin = 0f, baseMax = 3f,
+            from = 0f, to = 3f,
+            step = 0.05f, default = 1f           // 1x = 按 Mode 原始 dx/dy 执行
+        )
+    )
+    val FORAGE_SWITCHES = listOf(
+        SwitchBound("autoForage", "自动觅食", "觅食", ConfigDefaults.AUTO_FORAGE),
+        SwitchBound("forageLeap", "飞跃觅食", "觅食", false)
+    )
+    val FORAGE_CHOICES = listOf(ChoiceBound("foragePath", "觅食路径", "觅食",
+        listOf("边缘" to "edge", "跟踪" to "track"), "edge"))
+    val FORAGE_ORDER = listOf("autoForage", "foragePath", "forageLeap", "forageMultiplier")
 
     // ---------------- SNAP 页 ----------------
     // 吸附边缘：宠物靠近屏幕四边/四角时停住并进入吸附状态并按功能映射选择动画；showSnapLine 控制是否显示吸附辅助线。

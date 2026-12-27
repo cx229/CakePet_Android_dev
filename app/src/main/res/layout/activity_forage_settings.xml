@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/cp_bg">
+
+    <!-- 状态栏占位条：纯黑，高度由 Activity 按真实状态栏高度设置 -->
+    <View android:id="@+id/status_bar_spacer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:background="@color/cp_status_bar" />
+
+    <!-- 标题栏：黑底 -->
+    <LinearLayout android:id="@+id/title_bar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:minHeight="?attr/actionBarSize"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:background="@color/cp_bg">
+
+        <ImageView android:id="@+id/iv_back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:scaleType="fitCenter"
+            app:srcCompat="@drawable/ic_back"
+            app:tint="@color/cp_title"
+            android:padding="14dp"
+            android:layout_gravity="center_vertical"
+            android:contentDescription="返回"/>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+
+            <TextView android:id="@+id/tv_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="觅食"
+                android:textSize="20dp"
+                android:textStyle="bold"
+                android:textColor="@color/cp_title" />
+
+            <TextView android:id="@+id/tv_title_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:textColor="@color/cp_hint_dark" />
+        </LinearLayout>
+
+        <ImageView android:id="@+id/btn_more"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:scaleType="fitCenter"
+            app:srcCompat="@drawable/ic_more"
+            app:tint="@color/cp_title"
+            android:padding="12dp"
+            android:layout_gravity="center_vertical"
+            android:contentDescription="更多"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"/>
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="觅食" android:textSize="14dp" android:textColor="@color/cp_sub" android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/card_bg" android:divider="@drawable/item_divider" android:showDividers="middle" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
+                    <LinearLayout style="@style/SettingsSwitchTexts">
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="自动觅食" style="@style/SettingsOptionTitle"
+                            android:textStyle="bold"/>
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="「{role}」会自己找吃的"
+                            style="@style/SettingsOptionNote"/>
+                    </LinearLayout>
+                    <Switch android:id="@+id/sw_auto_forage" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
+                </com.cx.cakepet.SettingsRippleRow>
+                <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_path" style="@style/SettingsSwitchRow" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+    <LinearLayout style="@style/SettingsSwitchTexts">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="觅食路径" style="@style/SettingsOptionTitle"/>
+    </LinearLayout>
+    <Spinner android:id="@+id/forage_path" android:layout_width="120dp" android:layout_height="wrap_content"/>
+</com.cx.cakepet.SettingsRippleRow>
+                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="30dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
+                    <LinearLayout style="@style/SettingsSwitchTexts">
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="飞跃觅食" style="@style/SettingsOptionTitle"
+                            android:textStyle="bold"/>
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="攀岩开启时，允许飞跃接近不同边缘的食物"
+                            style="@style/SettingsOptionNote"/>
+                    </LinearLayout>
+                    <Switch android:id="@+id/sw_forage_leap" android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
+                </com.cx.cakepet.SettingsRippleRow>
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:orientation="horizontal" android:gravity="center_vertical">
+                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                            android:layout_weight="1" android:orientation="vertical">
+                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                                android:text="觅食速度加成" style="@style/SettingsOptionTitle"/>
+                            <TextView android:id="@+id/tv_forage_bonus_note"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="「{role}」将飞速奔向「{food}」"
+                                style="@style/SettingsOptionNote"/>
+                        </LinearLayout>
+                        <EditText android:id="@+id/foragespeed_value" android:layout_width="72dp"
+                            android:layout_height="wrap_content" android:text="1.00" android:textSize="16dp"
+                            android:background="@drawable/edit_bg" android:inputType="numberDecimal"
+                            android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
+                    </LinearLayout>
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/foragespeed_bar" android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:valueFrom="0.0" android:valueTo="3.0" android:stepSize="0.05" app:trackHeight="2dp" app:thumbRadius="5dp" android:layout_marginTop="0dp"/>
+                </com.cx.cakepet.SettingsRippleRow>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

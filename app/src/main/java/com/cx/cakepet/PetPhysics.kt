@@ -99,6 +99,7 @@ class PetPhysics {
     var climbSide = 0
     // 好动飞跃飞行中：物理跳过重力（替代旧版“四边重力全关”做法，不再污染重力开关状态）。
     var inLeapFlight = false
+    var inForageTracking = false
 
     // 吸附判定阈值（物理坐标，像素）：松手速度低于 snapSpeed 且距离某边 < snapDist 即吸附。
     private val snapSpeed = 800f
@@ -218,6 +219,7 @@ class PetPhysics {
         isClimbing = false
         climbSide = 0
         inLeapFlight = false
+        inForageTracking = false
     }
 
     /** 用户拖拽拉出时解除吸附态（由 setDragging/拖拽入口调用） */

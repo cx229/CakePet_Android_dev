@@ -153,6 +153,10 @@ class SettingsActivity : AppCompatActivity() {
         val rowThinkingMode = findViewById<android.view.View>(R.id.row_thinking_mode)
         val tvFeedingState = findViewById<TextView>(R.id.tv_feeding_state)
         val rowFeedingMode = findViewById<android.view.View>(R.id.row_feeding_mode)
+        val tvForageState = findViewById<TextView>(R.id.tv_forage_state)
+        findViewById<android.view.View>(R.id.row_forage).setOnClickListener {
+            startActivity(android.content.Intent(this, ForageSettingsActivity::class.java).apply { putExtra("role_id", roleId) })
+        }
         val swClickThrough = findViewById<Switch>(R.id.sw_click_through)
 
         // 常驻观察 configFlow：菜单等外部改动任意字段后，设置页自动同步，避免残留旧状态。
@@ -179,6 +183,7 @@ class SettingsActivity : AppCompatActivity() {
             tvSnapState.text = if (c.snapEnabled) "已开启" else "已关闭"
             tvThinkingState.text = if (c.thinkingEnabled) "已开启" else "已关闭"
             tvFeedingState.text = if (c.feedingEnabled) "已开启" else "已关闭"
+            tvForageState.text = if (c.autoForage) "已开启" else "已关闭"
             tvMoveState.text = if (c.moveEnabled) "已开启" else "已关闭"
             // 体感重力与四边定向重力互不干扰：四边开关始终可交互并显示原值，
             // 开启体感时由 PetPhysics.step() 的 tiltGravity 分支优先接管，四边仅被忽略；

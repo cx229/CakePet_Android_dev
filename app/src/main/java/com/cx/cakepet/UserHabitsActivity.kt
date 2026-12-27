@@ -105,6 +105,7 @@ class UserHabitsActivity : AppCompatActivity() {
             Entry("吸附边缘", "四边吸附、吸附距离", SettingsPage.SNAP),
             Entry("底部消息", "文字与气泡", SettingsPage.THINKING),
             Entry("投食", "投食与刷新范围", SettingsPage.FEEDING),
+            Entry("觅食", "自动觅食、路径与速度", SettingsPage.FORAGE),
             Entry("随机模式", "随机项、周期", SettingsPage.RANDOM)
         ))
     }
@@ -146,6 +147,7 @@ class UserHabitsActivity : AppCompatActivity() {
                         SettingsPage.RANDOM -> RandomThresholdActivity::class.java
                         SettingsPage.FEEDING -> FeedingThresholdActivity::class.java
                         SettingsPage.MOVEMENT -> MovementThresholdActivity::class.java
+                        SettingsPage.FORAGE -> ForageThresholdActivity::class.java
                     }
                     startActivity(Intent(this@UserHabitsActivity, target).apply {
                         putExtra("user_habit_mode", true)

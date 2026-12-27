@@ -33,10 +33,8 @@ class MovementSettingsActivity : AppCompatActivity() {
     private var pendingRebound: Int? = null
     private var pendingThrowCoeff: Int? = null
     private var pendingLeapProb: Int? = null
-    private var pendingForageMultiplier: Int? = null
     private lateinit var swWallClimb: Switch
     private lateinit var swLeap: Switch
-    private lateinit var swAutoForage: Switch
     private lateinit var maxSpeedBar: Slider
     private lateinit var maxSpeedVal: EditText
     private lateinit var gravityBar: Slider
@@ -47,8 +45,6 @@ class MovementSettingsActivity : AppCompatActivity() {
     private lateinit var throwCoeffVal: EditText
     private lateinit var leapProbBar: Slider
     private lateinit var leapProbVal: EditText
-    private lateinit var forageSpeedBar: Slider
-    private lateinit var forageSpeedVal: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,7 +85,6 @@ class MovementSettingsActivity : AppCompatActivity() {
             "重力", "touch/roll", "touch/jump_down", "climb/leap/landing")
         SettingsMaterialLink.attach(this, roleId, R.id.sw_throw, "抛掷", "抛掷", "touch")
         SettingsMaterialLink.attach(this, roleId, R.id.sw_wallclimb, "攀岩走壁", "攀爬", "climb")
-        SettingsMaterialLink.attach(this, roleId, R.id.sw_auto_forage, "自动觅食", "自动觅食", "climb/forage")
         SettingsMaterialLink.attach(this, roleId, R.id.sw_leap, "飞跃", "飞跃", "climb/leap")
 
         // 滑块
@@ -121,7 +116,6 @@ class MovementSettingsActivity : AppCompatActivity() {
         val swThrow = findViewById<Switch>(R.id.sw_throw)
         swWallClimb = findViewById(R.id.sw_wallclimb)
         swLeap = findViewById(R.id.sw_leap)
-        swAutoForage = findViewById(R.id.sw_auto_forage)
 
         // The movement master chevron folds the whole page content below its card.
         // This is visual-only: switching movement off never resets child settings.
@@ -137,12 +131,8 @@ class MovementSettingsActivity : AppCompatActivity() {
                 dependency = { it.moveEnabled }, unavailableText = "移动总开关已关闭，此功能暂不生效")
             add(R.id.sw_throw, listOf(R.id.throwcoeff_bar),
                 dependency = { it.moveEnabled }, unavailableText = "移动总开关已关闭，此功能暂不生效")
-            add(R.id.sw_wallclimb, listOf(R.id.sw_auto_forage, R.id.sw_leap),
+            add(R.id.sw_wallclimb, listOf(R.id.sw_leap),
                 dependency = { it.moveEnabled }, unavailableText = "移动总开关已关闭，此功能暂不生效")
-            add(R.id.sw_auto_forage, listOf(R.id.foragespeed_bar),
-                ancestors = listOf(R.id.sw_wallclimb), depth = 1,
-                dependency = { it.moveEnabled && it.wallClimb }, expandedInitially = true,
-                unavailableText = "需开启移动与攀岩走壁")
             add(R.id.sw_leap, listOf(R.id.leap_prob_bar),
                 ancestors = listOf(R.id.sw_wallclimb), depth = 1,
                 dependency = { it.moveEnabled && it.wallClimb }, expandedInitially = true,
@@ -171,10 +161,6 @@ class MovementSettingsActivity : AppCompatActivity() {
                 pendingLeapProb = null
                 EditSync.setText(leapProbVal, "%.2f".format(c.leapProbability))
             }
-            if (forageSpeedBar.setValueFromConfig(bizToSliderValue(c.forageMultiplier, bs["forageMultiplier"]!!.from, bs["forageMultiplier"]!!.to), pendingForageMultiplier)) {
-                pendingForageMultiplier = null
-                EditSync.setText(forageSpeedVal, "%.2f".format(c.forageMultiplier))
-            }
             // 程序化回填所有开关用 suppressSwitch 包住：回流 setChecked 不再触发 listener 写盘
             suppressSwitch = true
 
@@ -194,7 +180,6 @@ class MovementSettingsActivity : AppCompatActivity() {
             swThrow.isChecked = c.throwEnabled
             swWallClimb.isChecked = c.wallClimb
             swLeap.isChecked = c.leapEnabled
-            swAutoForage.isChecked = c.autoForage
             suppressSwitch = false
             folds.refresh(c)
         }
@@ -269,10 +254,6 @@ class MovementSettingsActivity : AppCompatActivity() {
         swLeap.setOnCheckedChangeListener { _, b ->
             if (suppressSwitch) return@setOnCheckedChangeListener
             lifecycleScope.launch { config.update { it.copy(leapEnabled = b) } }
-        }
-        swAutoForage.setOnCheckedChangeListener { _, b ->
-            if (suppressSwitch) return@setOnCheckedChangeListener
-            lifecycleScope.launch { config.update { it.copy(autoForage = b) } }
         }
         // 体感重力：只切换 tiltGravity 标志，不改动四边定向重力的存储值与 UI 状态
         swTiltGravity.setOnCheckedChangeListener { _, on ->
@@ -386,25 +367,6 @@ class MovementSettingsActivity : AppCompatActivity() {
         ) { v ->
             leapProbBar.value = bizToSliderValue(v, bs["leapProbability"]!!.from, bs["leapProbability"]!!.to)
             lifecycleScope.launch { config.update { it.copy(leapProbability = v) } }
-        }
-        // 觅食速度加成仍采用原有帧位移倍率，不更改配置含义
-        forageSpeedBar = findViewById(R.id.foragespeed_bar)!!
-        forageSpeedVal = findViewById(R.id.foragespeed_value)!!
-        forageSpeedBar.applyBlackStyle()
-        forageSpeedBar.applyBizRange(bs["forageMultiplier"]!!.from, bs["forageMultiplier"]!!.to, c.forageMultiplier,
-            formatter = { "%.2f".format(it) }) { s ->
-            pendingForageMultiplier = bizToSliderValue(s, bs["forageMultiplier"]!!.from, bs["forageMultiplier"]!!.to).toInt()
-            EditSync.setText(forageSpeedVal, "%.2f".format(s))
-            lifecycleScope.launch { config.update { it.copy(forageMultiplier = s) } }
-        }
-        EditSync.bind(forageSpeedVal,
-            parse = { it.toFloatOrNull() },
-            format = { "%.2f".format(it) },
-            clamp = { it.coerceIn(bs["forageMultiplier"]!!.from, bs["forageMultiplier"]!!.to) },
-            defaultValue = bs["forageMultiplier"]!!.default
-        ) { v ->
-            forageSpeedBar.value = bizToSliderValue(v, bs["forageMultiplier"]!!.from, bs["forageMultiplier"]!!.to)
-            lifecycleScope.launch { config.update { it.copy(forageMultiplier = v) } }
         }
     }
 

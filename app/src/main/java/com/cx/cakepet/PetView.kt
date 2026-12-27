@@ -46,6 +46,92 @@ class PetView @JvmOverloads constructor(
     private val reachedUnreachableThresholds = mutableSetOf<Double>()
     private var unreachablePosition: FoodPosition? = null
     private var unreachableSeconds = 0.0
+    var foragePathSetting = "edge"
+    var forageLeapEnabled = false
+    private var forageFlight = false
+    private var forageFlightSpeed = 0f
+    private var forageLandingWait = false
+    private val deferredForageFoodReactions = mutableListOf<() -> Unit>()
+    private var forageSweepStart: android.graphics.RectF? = null
+
+    private fun trackingForage() = usesFunctionEngine && foragePathSetting == "track" &&
+        autoForage && forageActive && !useStaticPool && !flying && !physics.isSnapped &&
+        canTriggerInteraction() && configuredVisible && movementTarget == null
+
+    private fun automaticForageAllowed() = autoForage && !useStaticPool && !physics.isSnapped
+    private fun atForageGravityEdge(): Boolean = when(gravityDir) {
+        1 -> physics.x <= physics.minX+4f
+        2 -> physics.x >= physics.maxX-4f
+        3 -> physics.y <= physics.minY+4f
+        else -> physics.y >= physics.maxY-4f
+    }
+    internal fun captureForageFood(identity: Any): Map<String, Any?>? =
+        foodQueryObjects.firstOrNull { it["object"] === identity }
+    internal fun beginForageFrame() {
+        forageSweepStart = if (forageFlight && flying) displayRect() else null
+    }
+    internal fun canConsumeForageFood(x: Float, y: Float): Boolean {
+        if (!configuredVisible || !automaticForageAllowed() || configuredForageTarget == null ||
+            (!canTriggerInteraction() && !(forageFlight && flying))) return false
+        val end = displayRect()
+        if (end.contains(x,y)) return true
+        val start = forageSweepStart ?: return false
+        if (!forageFlight || !flying) return false
+        val sx = start.centerX(); val sy = start.centerY()
+        val dx = end.centerX()-sx; val dy = end.centerY()-sy
+        val halfW = maxOf(start.width(),end.width())/2f
+        val halfH = maxOf(start.height(),end.height())/2f
+        var lo = 0f; var hi = 1f
+        fun intersectsAxis(origin:Float, delta:Float, min:Float, max:Float):Boolean {
+            if (kotlin.math.abs(delta) < 0.0001f) return origin in min..max
+            val a=(min-origin)/delta; val b=(max-origin)/delta
+            lo=maxOf(lo,minOf(a,b)); hi=minOf(hi,maxOf(a,b))
+            return lo<=hi
+        }
+        return intersectsAxis(sx,dx,x-halfW,x+halfW) && intersectsAxis(sy,dy,y-halfH,y+halfH)
+    }
+    internal fun deferForageFoodReaction(reaction: () -> Unit): Boolean {
+        if (!forageFlight || !flying) return false
+        deferredForageFoodReactions.add(reaction)
+        return true
+    }
+    private fun finishForageFlight() {
+        if (!forageFlight) return
+        forageFlight = false
+        forageFlightSpeed = 0f
+        forageLandingWait = true
+        clearConfiguredForage()
+    }
+    private fun deliverForageFoodReactions() {
+        val pending = deferredForageFoodReactions.toList()
+        deferredForageFoodReactions.clear()
+        pending.forEach { it() }
+    }
+    private fun foodNearWall(food: Map<String,Any?>, side:Int):Boolean {
+        val x=(food["x"] as Number).toFloat(); val y=(food["y"] as Number).toFloat()
+        val w=(food["viewWidth"] as? Number)?.toFloat() ?: 0f
+        val h=(food["viewHeight"] as? Number)?.toFloat() ?: 0f
+        val body=displayRect()
+        val depth=if(side==1 || side==2) body.width() else body.height()
+        val gap=when(side) {
+            1 -> x-w/2f-physics.snapMinX
+            2 -> physics.snapMaxX-x-w/2f
+            3 -> y-h/2f-physics.snapMinY
+            else -> physics.snapMaxY-y-h/2f
+        }
+        return gap<=depth.coerceAtLeast(1f)
+    }
+    private fun tryForageLeap(food:Map<String,Any?>):Boolean {
+        if (foragePathSetting!="edge" || !forageLeapEnabled || !wallClimb ||
+            !automaticForageAllowed() || !canTriggerInteraction() || forageMultiplier<=0f) return false
+        val side=if(physics.isClimbing) physics.climbSide else landingWall()
+        if(side<0 || foodNearWall(food,side)) return false
+        val x=(food["x"] as Number).toFloat()
+        val y=(food["y"] as Number).toFloat()
+        if(displayRect().contains(x,y)) return false
+        startLeapFlight("", x to y, forForage = true)
+        return forageFlight && flying
+    }
 
     private fun foodPosition(food: Map<String, Any?>): FoodPosition = FoodPosition(
         ((food["anchorX"] ?: food["x"]) as Number).toFloat(),
@@ -70,7 +156,7 @@ class PetView @JvmOverloads constructor(
     private fun updateUnreachable(dt: Float) {
         val identity = configuredForageTarget
         val target = foodQueryObjects.firstOrNull { it["object"] === identity }
-        if (identity == null || target == null || !isForageNavigationDriving() ||
+        if (identity == null || target == null || target["held"] == true || !isForageNavigationDriving() ||
             forageRemainingDistance > 0.5f ||
             displayRect().contains((target["x"] as Number).toFloat(), (target["y"] as Number).toFloat())) {
             resetUnreachable()
@@ -96,6 +182,10 @@ class PetView @JvmOverloads constructor(
     }
     internal fun clearConfiguredForage() {
         resetUnreachable()
+        if (physics.inForageTracking) {
+            physics.inForageTracking = false
+            physics.vx=0f; physics.vy=0f
+        }
         configuredForageTarget = null
         forageActive = false
         imageManager.forageActive = false
@@ -105,13 +195,14 @@ class PetView @JvmOverloads constructor(
     /** One decision per role and food snapshot. Physics/target state does not
      * depend on whether a pack has an animation or is playing a reaction. */
     private fun updateDefaultFoodInteraction(atAnimationBoundary: Boolean = false) {
+        if (forageFlight && flying) return
         val available=configuredVisible && movementTarget==null && canTriggerInteraction()
         if(!available) {
             clearConfiguredForage()
             endFoodLure(false)
             return
         }
-        val automatic=wallClimb && autoForage && !useStaticPool && !physics.isSnapped
+        val automatic=automaticForageAllowed()
         if(automatic) {
             endFoodLure(false)
             val candidates=forageCandidates()
@@ -121,6 +212,9 @@ class PetView @JvmOverloads constructor(
                 dispatchFunctionEvent("food.lureLost")
                 return
             }
+            val boundary=atAnimationBoundary || imageManager.needsConfiguredSelection()
+            if(boundary) forageLandingWait=false
+            if(forageLandingWait) return
             val current=candidates.firstOrNull { it["object"]===configuredForageTarget }
             val manual=candidates.filter { it["held"]==true }.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
             val target=if (current?.get("held")==true) current else manual ?: current
@@ -134,12 +228,20 @@ class PetView @JvmOverloads constructor(
             setForage(true,(target["x"] as Number).toFloat(),(target["y"] as Number).toFloat())
             imageManager.forageSelected=true
             if(started) {
-                // A held food is a player interaction, not an automatic decision.
                 if(manual != null && target["held"]==true) imageManager.interruptConfiguredPlayback()
                 dispatchFunctionEvent("food.forageStarted")
             }
+            if (foragePathSetting == "track") {
+                if (physics.isClimbing) restoreBaseGravity()
+                physics.inForageTracking = true
+            } else if (physics.inForageTracking) {
+                physics.inForageTracking = false
+                physics.vx=0f; physics.vy=0f
+            }
+            if ((started || atAnimationBoundary) && tryForageLeap(target)) dispatchFunctionEvent("state.scan")
             return
         }
+        forageLandingWait=false
         clearConfiguredForage()
         val held=foodQueryObjects.filter { it["held"]==true }
         val previousTarget=configuredLureTarget
@@ -587,7 +689,7 @@ class PetView @JvmOverloads constructor(
                 val target = forageCandidates().firstOrNull { it["object"] === raw["object"] }
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
-                if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb && autoForage) {
+                if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && automaticForageAllowed()) {
                     val changed=configuredForageTarget!==target["object"] || !forageActive
                     if(changed) resetUnreachable()
                     stopTargetMovement()
@@ -604,11 +706,12 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
-            registry.variable("self.config.forageEnabled") { wallClimb && autoForage && !useStaticPool }
+            registry.variable("self.config.forageEnabled") { autoForage && !useStaticPool }
+            registry.variable("self.foragePath") { foragePathSetting }
             registry.variable("self.vx") { physics.vx }
             registry.variable("self.viewWidth") { getBaseBitmapSize().first }
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
-            registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
+            registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected && !flying }
             registry.variable("self.forageAvailable") { configuredFoodAvailable }
             registry.action("physics.leap") { a, _ ->
                 if(canStartLeap()) {
@@ -689,17 +792,19 @@ class PetView @JvmOverloads constructor(
             val before = imageManager.configuredPlaybackSerial
             updateDefaultFoodInteraction(atAnimationBoundary = true)
             if (imageManager.configuredPlaybackSerial == before) {
-                if (movementTarget == null && canStartLeap() && !(wallClimb && autoForage && !useStaticPool && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
+                if (movementTarget == null && canStartLeap() && !(automaticForageAllowed() && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
                 else dispatchFunctionEvent("animation.selection")
             }
             imageManager.configuredPlaybackSerial != before
         })
         imageManager.onConfiguredLoopBoundary = if (configuredEngine == null) null else ({
-            if (configuredForageTarget == null && wallClimb && autoForage && !useStaticPool &&
-                !physics.isSnapped && movementTarget == null && canTriggerInteraction() && configuredFoodAvailable) {
+            if ((configuredForageTarget == null || (foragePathSetting=="edge" && forageLeapEnabled && wallClimb)) &&
+                automaticForageAllowed() && movementTarget == null && canTriggerInteraction() && configuredFoodAvailable) {
                 val before = imageManager.configuredPlaybackSerial
+                val previousTarget=configuredForageTarget
                 updateDefaultFoodInteraction(atAnimationBoundary = true)
-                if (configuredForageTarget != null && imageManager.configuredPlaybackSerial == before)
+                if (configuredForageTarget != null && imageManager.configuredPlaybackSerial == before &&
+                    (previousTarget==null || flying || imageManager.needsConfiguredSelection()))
                     dispatchFunctionEvent("animation.selection")
                 imageManager.configuredPlaybackSerial != before
             } else false
@@ -1324,6 +1429,46 @@ class PetView @JvmOverloads constructor(
      * 与屏幕刷新率解耦，保证位移平滑连续（不随显示帧率波动）。
      */
     fun stepPhysics(fixedDt: Float) {
+        if (trackingForage()) {
+            if (physics.isClimbing) restoreBaseGravity()
+            physics.inForageTracking = true
+            if (imageManager.isPlayingForced()) { physics.vx=0f; physics.vy=0f; return }
+            val rect=displayRect()
+            // Track the food with the visual body centre, not the contact anchor.
+            val tx=(forageTargetX+physics.x-rect.centerX()).coerceIn(physics.minX,physics.maxX)
+            val ty=(forageTargetY+physics.y-rect.centerY()).coerceIn(physics.minY,physics.maxY)
+            val dx=tx-physics.x; val dy=ty-physics.y
+            val distance=kotlin.math.hypot(dx,dy)
+            val speed=referenceWidth()*2f*forageMultiplier.coerceAtLeast(0f)
+            val step=if(distance>0.01f && !rect.contains(forageTargetX,forageTargetY)) minOf(distance,speed*fixedDt) else 0f
+            if (step>0f) {
+                val mx=dx/distance*step; val my=dy/distance*step
+                physics.x+=mx; physics.y+=my
+                physics.vx=mx/fixedDt; physics.vy=my/fixedDt
+                if(kotlin.math.abs(mx)>0.001f) flipX=mx<0f
+            } else { physics.vx=0f; physics.vy=0f }
+            return
+        }
+        if(physics.inForageTracking) { physics.inForageTracking=false; physics.vx=0f; physics.vy=0f }
+        if (forageFlight && flying) {
+            if(leapTargetInited) {
+                // Stop each step at the intended boundary, not beyond a corner.
+                val dx=leapDirX*forageFlightSpeed*fixedDt
+                val dy=leapDirY*forageFlightSpeed*fixedDt
+                var t=1f
+                if(dx>0f) t=minOf(t,(physics.maxX-physics.x)/dx)
+                if(dx<0f) t=minOf(t,(physics.minX-physics.x)/dx)
+                if(dy>0f) t=minOf(t,(physics.maxY-physics.y)/dy)
+                if(dy<0f) t=minOf(t,(physics.minY-physics.y)/dy)
+                t=t.coerceIn(0f,1f)
+                // The launch wall can still clamp the outward component after
+                // a frame-size change; allow movement along the remaining axis.
+                val fraction=if(t<=0.0001f) 1f else t
+                physics.x=(physics.x+dx*fraction).coerceIn(physics.minX,physics.maxX)
+                physics.y=(physics.y+dy*fraction).coerceIn(physics.minY,physics.maxY)
+            }
+            return
+        }
         physics.catchHardImpactForClimb = wallClimb && !flying
         physics.step(fixedDt)
     }
@@ -1335,13 +1480,15 @@ class PetView @JvmOverloads constructor(
     /** Apply a frame's dx/dy exactly once; physics rebound belongs only to throws. */
     /** Navigation owns the route; each Mode still owns its own dx/dy frame impulses. */
     private fun isForageNavigationDriving(): Boolean =
-        physics.isClimbing && forageActive && imageManager.forageSelected &&
+        (physics.isClimbing || trackingForage() || (!wallClimb && usesFunctionEngine && atForageGravityEdge())) && forageActive && imageManager.forageSelected &&
             (usesFunctionEngine || imageManager.executingForage()) && !physics.isDragging && !physics.isThrowing &&
             !flying && !useStaticPool
 
     /** Perimeter routing preserves target choice and corner geometry, without injecting speed. */
     private var forageRemainingDistance = Float.POSITIVE_INFINITY
     internal fun foodRouteDistance(x: Float, y: Float): Float {
+        if(foragePathSetting=="track") return kotlin.math.hypot(x-physics.x,y-physics.y)
+        if(!wallClimb) return if(gravityDir==1 || gravityDir==2) kotlin.math.abs(y-physics.y) else kotlin.math.abs(x-physics.x)
         val minX = physics.snapMinX; val maxX = physics.snapMaxX
         val minY = physics.snapMinY; val maxY = physics.snapMaxY
         val w = (maxX - minX).coerceAtLeast(1f)
@@ -1359,6 +1506,26 @@ class PetView @JvmOverloads constructor(
     private fun updateForageNavigation() {
         forageRemainingDistance = Float.POSITIVE_INFINITY
         if (!isForageNavigationDriving() || (!usesFunctionEngine && forageCandX.isEmpty())) return
+        if(trackingForage()) {
+            val rect=displayRect()
+            val tx=(forageTargetX+physics.x-rect.centerX()).coerceIn(physics.minX,physics.maxX)
+            val ty=(forageTargetY+physics.y-rect.centerY()).coerceIn(physics.minY,physics.maxY)
+            forageRemainingDistance=kotlin.math.hypot(tx-physics.x,ty-physics.y)
+            return
+        }
+        if(!wallClimb && usesFunctionEngine) {
+            val side=gravityDir
+            val rect=displayRect()
+            val target=if(side==1 || side==2)
+                (forageTargetY+physics.y-rect.centerY()).coerceIn(physics.minY,physics.maxY)-physics.y
+            else (forageTargetX+physics.x-rect.centerX()).coerceIn(physics.minX,physics.maxX)-physics.x
+            val (fx,fy)=mapLocalToScreen(1f,0f,side)
+            val projection=target*(if(side==1 || side==2) fy else fx)
+            navigationDirection=if(projection<0f) -1 else 1
+            flipX=navigationDirection<0
+            forageRemainingDistance=kotlin.math.abs(target)
+            return
+        }
                 val minX = physics.snapMinX; val maxX = physics.snapMaxX
                 val minY = physics.snapMinY; val maxY = physics.snapMaxY
                 // 真实锚点：脚在窗口内的像素偏移，必须是【真实值】。
@@ -1428,8 +1595,8 @@ class PetView @JvmOverloads constructor(
     private fun applyFrameMotion() {
         val (dx, dy) = imageManager.consumeFrameDisplacement() ?: return
         if (dx == 0 && dy == 0) return
-        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick) return
-        val navigating = isForageNavigationDriving()
+        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick || trackingForage() || (forageFlight && flying)) return
+        val navigating = isForageNavigationDriving() && !imageManager.isPlayingForced()
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val multiplier = if (navigating) forageMultiplier.coerceAtLeast(0f) else 1f
         val forward = dx.toFloat() * multiplier
@@ -1478,7 +1645,7 @@ class PetView @JvmOverloads constructor(
 
     fun tick(dt: Float) {
         imageManager.inSnapped = physics.isSnapped
-        if ((usesFunctionEngine || imageManager.executingForage()) && imageManager.forageSelected && forageActive && !physics.isClimbing &&
+        if (wallClimb && foragePathSetting=="edge" && (usesFunctionEngine || imageManager.executingForage()) && imageManager.forageSelected && forageActive && !physics.isClimbing &&
             !physics.isDragging && !physics.isThrowing && !flying) {
             // Reattach only after genuine physical contact, not when merely near a wall
             // (a small outward dy must be allowed to separate from the surface).
@@ -1618,6 +1785,40 @@ class PetView @JvmOverloads constructor(
                         leapFreeX = x.coerceIn(physics.minX, physics.maxX)
                         leapFreeY = y.coerceIn(physics.minY, physics.maxY)
                     }
+                    if (forageFlight) {
+                        // Use the ray through the target only if it reaches a different
+                        // usable wall. Otherwise keep the existing directed safe landing.
+                        directedLeapPoint?.let { (x,y) ->
+                            val rect=displayRect()
+                            val dx=x-rect.centerX(); val dy=y-rect.centerY()
+                            val p=physics
+                            val hits=mutableListOf<Triple<Int,Float,Float>>()
+                            fun hit(side:Int,t:Float,free:Float,min:Float,max:Float) {
+                                if(side !in leapLaunchWalls && t.isFinite() && t>0.001f && free in min..max)
+                                    hits.add(Triple(side,t,free))
+                            }
+                            if(dx < -0.001f) { val t=(p.minX-p.x)/dx; hit(1,t,p.y+dy*t,p.minY,p.maxY) }
+                            if(dx > 0.001f) { val t=(p.maxX-p.x)/dx; hit(2,t,p.y+dy*t,p.minY,p.maxY) }
+                            if(dy < -0.001f) { val t=(p.minY-p.y)/dy; hit(3,t,p.x+dx*t,p.minX,p.maxX) }
+                            if(dy > 0.001f) { val t=(p.maxY-p.y)/dy; hit(0,t,p.x+dx*t,p.minX,p.maxX) }
+                            hits.minByOrNull { it.second }?.let { (side,_,free) ->
+                                leapTargetWall=side
+                                if(side==1 || side==2) leapFreeY=free else leapFreeX=free
+                            }
+                        }
+                    }
+                    if (forageFlight) {
+                        val p=physics
+                        fun distanceToWall(side:Int)=when(side) {
+                            1 -> p.x-p.minX; 2 -> p.maxX-p.x
+                            3 -> p.y-p.minY; else -> p.maxY-p.y
+                        }
+                        if(distanceToWall(leapTargetWall)<1f) {
+                            val next=(0..3).filter { it !in leapLaunchWalls && distanceToWall(it)>=1f }
+                                .maxByOrNull { distanceToWall(it) }
+                            if(next!=null) leapTargetWall=next
+                        }
+                    }
                     val (tx0, ty0) = leapTargetPos(leapTargetWall)
                     leapTargetX = tx0; leapTargetY = ty0
                     // 只算一次固定方向（指向目标墙边界上的落点），飞行中恒定，不再每帧重算 → 杜绝过冲折返。
@@ -1634,8 +1835,9 @@ class PetView @JvmOverloads constructor(
             }
             if (leapTargetInited) {
                 // 恒定方向位移（速度方向只初始化一次，不随当前位置重算），朝目标方向飞。
-                physics.vx = leapDirX * LEAP_FLY_SPEED
-                physics.vy = leapDirY * LEAP_FLY_SPEED
+                val flySpeed=if(forageFlight) forageFlightSpeed else LEAP_FLY_SPEED
+                physics.vx = leapDirX * flySpeed
+                physics.vy = leapDirY * flySpeed
                 // 落地判定：必须“换墙命中”——不可命中起跳墙（否则起飞瞬间贴着起跳墙即时被判落地→秒落地）。
                 // 收集当前所有贴边墙（角落会同时贴两面），优先选目标墙，否则选第一个非起跳墙；
                 // 若只触起跳墙（起飞瞬间/仍贴着起跳墙滑行）则不算落地，继续飞。
@@ -1660,7 +1862,9 @@ class PetView @JvmOverloads constructor(
                     // flight animation chain. The independent landing Mode starts now,
                     // after the physical state has already attached to the hit wall.
                     imageManager.setActiveStateFunction(null)
+                    finishForageFlight()
                     dispatchFunctionEvent("physics.leapLanded")
+                    deliverForageFoodReactions()
                 }
             }
             onPositionChanged?.invoke(physics.x, physics.y)
@@ -2358,7 +2562,7 @@ class PetView @JvmOverloads constructor(
     // 引擎批准飞跃后，从 Functions 获得 Mode 并启动物理飞行。
     // 飞行全程：脚朝向【永远朝手机底部】(gravityDir=0)，不随起跳墙/目标墙变；
     // 镜像只看目标相对原位置的水平方向（目标在右→镜像、在左→不镜像）。落地后进入攀爬态（setClimb）脚朝目标墙。
-    private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null, requestedWall:Int?=null) {
+    private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null, requestedWall:Int?=null, forForage:Boolean=false) {
         // 起飞瞬间所有紧贴墙：角落会同时贴两面墙，整组记录并排除（不能作目标、也不能作命中墙）。
         val launchTouched = mutableSetOf<Int>().apply {
             if (physics.x <= physics.minX + 0.5f) add(1)   // 左墙
@@ -2367,7 +2571,9 @@ class PetView @JvmOverloads constructor(
             if (physics.y >= physics.maxY - 0.5f) add(0)   // 地板
         }
         val choices = listOf(0, 1, 2, 3) - launchTouched
-        if(requestedWall!=null && requestedWall !in choices) return
+        if(choices.isEmpty() || (requestedWall!=null && requestedWall !in choices)) return
+        forageFlight=forForage
+        forageFlightSpeed=if(forForage) LEAP_FLY_SPEED*forageMultiplier else 0f
         directedLeapPoint = target
         if (!usesFunctionEngine) imageManager.setActiveStateFunction(leapPath)
         imageManager.isFlying = true
@@ -2437,6 +2643,9 @@ class PetView @JvmOverloads constructor(
         // previous mode's anchor until its first animation tick, unlike Return Home.
         // This reset is immediately followed by recalcBounds and resetTo by the
         // service; do not emit a transient position from the old bounds here.
+        finishForageFlight()
+        deliverForageFoodReactions()
+        forageLandingWait=false
         dispatchFunctionEvent("role.reset")
         syncCurrentBitmap(notifyPosition = false)
     }
@@ -2459,6 +2668,8 @@ class PetView @JvmOverloads constructor(
         leapTargetInited = false
         leapInitDelay = 0
         imageManager.isFlying = false
+        finishForageFlight()
+        deliverForageFoodReactions()
         if (usesFunctionEngine) dispatchFunctionEvent("state.resume") else imageManager.forceReset()
         onBoundsMaybeDirty?.invoke()   // 重力方向/旋转已复位，触发边界重算
     }
@@ -2571,6 +2782,9 @@ class PetView @JvmOverloads constructor(
         physics.inLeapFlight = false
         physics.suppressBounce = false
         imageManager.isFlying = false
+        finishForageFlight()
+        deliverForageFoodReactions()
+        forageLandingWait=false
         clearConfiguredForage()
         endFoodLure(false)
         physics.isThrowing = false

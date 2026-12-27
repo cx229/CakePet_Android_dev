@@ -41,7 +41,8 @@ enum class SettingsPage(val tag: String) {
     THINKING("thinking"),
     RANDOM("random"),
     FEEDING("feeding"),
-    MOVEMENT("movement");
+    MOVEMENT("movement"),
+    FORAGE("forage");
 
     companion object {
         fun fromTag(tag: String): SettingsPage =
@@ -241,6 +242,10 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
             switches = AppBounds.FEEDING_SWITCHES,
             order = AppBounds.FEEDING_ORDER
         )
+        SettingsPage.FORAGE -> PageBounds(
+            sliders = AppBounds.FORAGE_SLIDERS, switches = AppBounds.FORAGE_SWITCHES,
+            choices = AppBounds.FORAGE_CHOICES, order = AppBounds.FORAGE_ORDER
+        )
         SettingsPage.MOVEMENT -> PageBounds(
             sliders = AppBounds.MOVEMENT_SLIDERS,
             switches = AppBounds.MOVEMENT_SWITCHES,
@@ -252,10 +257,13 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
     fun systemItems(page: SettingsPage): PageBounds = systemPage(page)
 
     // ===== 用户默认值（持久化） =====
+    // Keep the existing preference identities for the two relocated controls.
+    private fun storageTag(page: SettingsPage, key: String) =
+        if (page == SettingsPage.FORAGE && key in setOf("autoForage", "forageMultiplier")) "movement" else page.tag
     private fun fk(page: SettingsPage, key: String, field: String) =
-        floatPreferencesKey("${page.tag}_${key}_$field")
+        floatPreferencesKey("${storageTag(page,key)}_${key}_$field")
     private fun bk(page: SettingsPage, key: String, field: String) =
-        booleanPreferencesKey("${page.tag}_${key}_$field")
+        booleanPreferencesKey("${storageTag(page,key)}_${key}_$field")
     private fun keyboardModeKey(page: SettingsPage) = stringPreferencesKey("${page.tag}_imeMode_default")
     private fun choiceKey(page: SettingsPage, key: String) = stringPreferencesKey("${page.tag}_${key}_default")
     private fun ck(page: SettingsPage, key: String) =
@@ -266,7 +274,7 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
         SettingsPage.entries.forEach { page ->
             val b = systemItems(page)
             b.sliders.forEach { s ->
-                listOf("from", "to", "step", "default").forEach { add("${page.tag}_${s.key}_$it") }
+                listOf("from", "to", "step", "default").forEach { add("${storageTag(page,s.key)}_${s.key}_$it") }
             }
             b.duals.forEach { d ->
                 listOf("fromA", "toA", "stepA", "defaultA",
@@ -274,7 +282,7 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
                     add("${page.tag}_${d.key}_$it")
                 }
             }
-            b.switches.forEach { add("${page.tag}_${it.key}_default") }
+            b.switches.forEach { add("${storageTag(page,it.key)}_${it.key}_default") }
             b.colors.forEach { add("${page.tag}_${it.key}_default") }
             if (b.keyboardModeDefault != null) add("${page.tag}_imeMode_default")
             b.choices.forEach { add("${page.tag}_${it.key}_default") }
@@ -385,8 +393,7 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
         val sys = systemPage(page)
         val keys = mutableListOf<String>()
         sys.sliders.forEach { s ->
-            keys += listOf("${page.tag}_${s.key}_from", "${page.tag}_${s.key}_to",
-                "${page.tag}_${s.key}_step", "${page.tag}_${s.key}_default")
+            keys += listOf("from","to","step","default").map { "${storageTag(page,s.key)}_${s.key}_$it" }
         }
         sys.duals.forEach { d ->
             listOf("fromA","toA","stepA","defaultA","fromB","toB","stepB","defaultB").forEach {
@@ -394,7 +401,7 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
             }
         }
         sys.switches.forEach { sw ->
-            keys += "${page.tag}_${sw.key}_default"
+            keys += "${storageTag(page,sw.key)}_${sw.key}_default"
         }
         sys.colors.forEach { c ->
             keys += "${page.tag}_${c.key}_default"
@@ -410,7 +417,7 @@ class PetBounds private constructor(private val dataStore: DataStore<Preferences
         }
         val applicable = if (onlyKeys == null) keys else keys.filter { key ->
             onlyKeys.any { item ->
-                key.startsWith("${page.tag}_${item}_") ||
+                key.startsWith("${storageTag(page,item)}_${item}_") ||
                     (item == "imeMode" && (key == "${page.tag}_imeAdapt_default" ||
                         key == "${page.tag}_imeHide_default"))
             }

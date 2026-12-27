@@ -51,7 +51,7 @@ internal class EngineRegistry {
             d.category == "time" -> "时间与计时"
             d.category == "environment" -> "系统环境"
             d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> ownSettingGroup(scope)
-            d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable", "self.foodCount") -> "食物交互"
+            d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable", "self.foodCount", "self.foragePath") -> "食物交互"
             d.id == "self.roleCount" -> "角色交互"
             d.id in setOf("self.x","self.y","self.xRatio","self.yRatio","self.vx","self.vy","self.speed","self.relativeVx","self.relativeVy","self.facing","self.snapSide","self.climbSide","self.gravitySide","self.target","self.targetDistance","self.targetMoving") || d.id.startsWith("self.edge") -> "移动与位置"
             d.type == "boolean" && d.scopes == listOf("role") -> "角色状态"
@@ -249,6 +249,7 @@ internal class EngineRegistry {
             "self.idle" -> "角色未吸附，未被拖动、抛掷或飞跃，且没有正在进行的食物吸引或觅食表现。待机时仍可移动。"
             "self.interactionReady" -> "角色未被拖动、抛掷或飞跃，可以接受一般互动。"
             "self.snapIdle" -> "角色吸附在活动边缘，且未被拖动、抛掷、飞跃或食物吸引。"
+            "self.foragePath" -> "当前角色设置中的觅食路径。\n\n设置路径：主设置 › 觅食 › 觅食路径"
             "self.config.forageEnabled" -> "角色当前的设置是否允许自动觅食。"
             "self.vx" -> "横向速度，单位为像素每秒。负值向左，正值向右。"
             "self.viewWidth" -> "角色当前的显示宽度，单位为像素。"
@@ -576,6 +577,7 @@ internal class EngineRegistry {
             Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.interactionReady", "可交互状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.snapIdle", "吸附待机状态", listOf("role"), "self", "boolean", listOf()),
+            Capability("self.foragePath", "觅食路径", listOf("role"), "food", "string"),
             Capability("self.config.forageEnabled", "可自动觅食", listOf("role"), "self", "boolean", listOf()),
             Capability("self.vx", "横向速度", listOf("role"), "self", "number", listOf()),
             Capability("self.viewWidth", "显示宽度", listOf("role"), "self", "number", listOf()),

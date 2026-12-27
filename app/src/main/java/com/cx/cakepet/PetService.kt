@@ -733,6 +733,7 @@ class PetService : Service() {
 
                 // 物理推进：以固定步长（对齐 PC 3ms）累积，与显示帧率解耦，保证位移平滑连续。
                 // 多实例：每个实例独立推进物理（各自位置/速度/吸附/动画）。
+                for (inst in pets) inst.view.beginForageFrame()
                 physAccumulator += dtMs
                 var physGuard = 0
                 while (physAccumulator >= PHYS_STEP_MS && physGuard++ < 200) {
@@ -791,20 +792,20 @@ class PetService : Service() {
                 for (inst in pets) {
                     val v = inst.view
                     val rc = roleConfig(inst.roleId)
-                    // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
-                    v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
-                    v.autoForage = rc.autoForage     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
+                    v.forageMultiplier = rc.forageMultiplier
+                    v.autoForage = rc.autoForage
+                    v.foragePathSetting = rc.foragePath
+                    v.forageLeapEnabled = rc.forageLeap
                     if (v.usesFunctionEngine) {
                         val area = roleActivityRect(inst.roleId)
                         val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
                         // PetView owns the session lifecycle. This service only checks
                         // live collision/consumption; never silently clears its target.
-                        val valid = target != null && rc.autoForage && v.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool && v.configuredVisible
-                        if (!valid || target == null) continue
+                        if (target == null || target.iv in heldFish || !rc.autoForage || !rc.moveEnabled) continue
                         val x = target.lp.x + target.lp.width / 2f
                         val y = target.lp.y + target.lp.height / 2f
                         if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
-                        if (findPetAt(x, y) == inst && target.iv !in heldFish) {
+                        if (v.canConsumeForageFood(x, y)) {
                             val lp = inst.displayLp
                             triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
                                 y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId, food = target)
@@ -1357,6 +1358,10 @@ class PetService : Service() {
             val effLeap  = effClimb && c.leapEnabled             // 飞跃开关依赖攀岩功能，但起飞不要求角色已处于攀岩状态
             v.useStaticPool = !effectiveMove   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
             v.wallClimb = effClimb            // 攀岩走壁开关（已被移动总开关门控）
+            v.autoForage = c.autoForage
+            v.forageMultiplier = c.forageMultiplier
+            v.foragePathSetting = c.foragePath
+            v.forageLeapEnabled = c.forageLeap
             v.setLeapParams(effLeap, c.leapProbability)  // 好动飞跃：在正常待机动作选择边界按概率起飞
             v.syncClimbState(effClimb)   // 攀岩走壁开启即进攀爬态（平地=贴地墙），好动飞跃方可触发
             if (v.useStaticPool && v.climbWall >= 0) v.restoreBaseGravity()  // 移动关：退出攀爬还原
@@ -1674,6 +1679,18 @@ class PetService : Service() {
         val foodFacts = liveFood?.let { layer -> mapOf("object" to layer.iv, "source" to "food",
             "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first
                 ?: RoleStore.resolveDisplayName(this, layer.roleId))) }
+        // The food is removed at contact, but its authored effects and the eater's
+        // reaction are delivered once the current forage flight has landed.
+        if (liveFood != null && view.usesFunctionEngine) {
+            val capturedFood = view.captureForageFood(liveFood.iv).orEmpty() + foodFacts.orEmpty()
+            if (view.deferForageFoodReaction {
+                    if (view.dispatchFoodConsumed(relX, relY, growEnabled, growFactor, capturedFood,
+                            null, applyLegacyGrowth = legacyGrowth)) applyEffect(capturedFood)
+                }) {
+                removeFish(liveFood)
+                return
+            }
+        }
         if (view.dispatchFoodConsumed(relX, relY, growEnabled, growFactor, foodFacts,
                 liveFood?.let { layer -> { removeFish(layer) } }, applyLegacyGrowth = legacyGrowth)) {
             applyEffect(foodFacts)

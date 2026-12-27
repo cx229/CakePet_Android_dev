@@ -69,6 +69,8 @@ data class PetConfigData(
     // 自动觅食：攀岩走壁的子开关（需先开启移动→攀岩走壁）。开启且非吸附态时，攀岩态从动作池选动作前插队优先：
     // 遍历全部食物选直线最近者，沿墙“走”过去吃（吃到=正常投喂变大）；无食物则回落飞跃/选池。默认开。
     val autoForage: Boolean = ConfigDefaults.AUTO_FORAGE,
+    val foragePath: String = "edge",
+    val forageLeap: Boolean = false,
     val forageMultiplier: Float = ConfigDefaults.FORAGE_MULTIPLIER,   // 自动觅食当前帧位移倍率（1=原始位移）
     // 四边边界偏移（像素）：正=向屏内收缩（宠物离屏边有间距），负=允许超出屏边。
     // 上下范围 -300~1600、默认 140；左右范围 -300~500、默认 0。
@@ -355,6 +357,8 @@ class PetConfig private constructor(
         KEY_LEAP_ENABLED.name,
         KEY_LEAP_PROBABILITY.name,
         KEY_AUTO_FORAGE.name,
+        KEY_FORAGE_PATH.name,
+        KEY_FORAGE_LEAP.name,
         KEY_FORAGE_MULTIPLIER.name,
         KEY_PET_COUNT.name,
         KEY_FORCE_NIGHT_ON.name,
@@ -367,6 +371,7 @@ class PetConfig private constructor(
     fun acceptsImportedValue(name: String, value: org.json.JSONObject): Boolean {
         val selected = value.optString("value")
         return when (name) {
+            KEY_FORAGE_PATH.name -> selected in listOf("edge", "track")
             KEY_IME_MODE.name -> AppBounds.KEYBOARD_MODES.any { it.second == selected }
             KEY_INTERACTION_MODE.name -> AppBounds.RANGE_CHOICES
                 .firstOrNull { it.key == "interactionMode" }?.options
@@ -476,6 +481,8 @@ class PetConfig private constructor(
     private val KEY_LEAP_ENABLED = booleanPreferencesKey("leap_enabled")
     private val KEY_LEAP_PROBABILITY = floatPreferencesKey("leap_probability")
     private val KEY_AUTO_FORAGE = booleanPreferencesKey("auto_forage")
+    private val KEY_FORAGE_PATH = androidx.datastore.preferences.core.stringPreferencesKey("forage_path")
+    private val KEY_FORAGE_LEAP = booleanPreferencesKey("forage_leap")
     private val KEY_FORAGE_MULTIPLIER = floatPreferencesKey("forage_speed")
     private val KEY_PET_COUNT = androidx.datastore.preferences.core.intPreferencesKey("pet_count")
     private val KEY_FORCE_NIGHT_ON = booleanPreferencesKey("force_night_on")
@@ -521,6 +528,8 @@ class PetConfig private constructor(
             leapEnabled = prefs[KEY_LEAP_ENABLED] ?: ConfigDefaults.LEAP_ENABLED,
             leapProbability = (prefs[KEY_LEAP_PROBABILITY] ?: ConfigDefaults.LEAP_PROBABILITY).coerceIn(0f, 1f),
             autoForage = prefs[KEY_AUTO_FORAGE] ?: ConfigDefaults.AUTO_FORAGE,
+            foragePath = prefs[KEY_FORAGE_PATH]?.takeIf { it in listOf("edge", "track") } ?: "edge",
+            forageLeap = prefs[KEY_FORAGE_LEAP] ?: false,
             forageMultiplier = prefs[KEY_FORAGE_MULTIPLIER] ?: ConfigDefaults.FORAGE_MULTIPLIER,
             offsetTop = (prefs[KEY_OFF_TOP] ?: ConfigDefaults.OFFSET_TOP).coerceIn(-300f, 2100f),
             offsetBottom = (prefs[KEY_OFF_BOTTOM] ?: ConfigDefaults.OFFSET_BOTTOM).coerceIn(-300f, 2100f),
@@ -692,6 +701,8 @@ class PetConfig private constructor(
         prefs[KEY_LEAP_ENABLED] = updated.leapEnabled
         prefs[KEY_LEAP_PROBABILITY] = updated.leapProbability
         prefs[KEY_AUTO_FORAGE] = updated.autoForage
+        prefs[KEY_FORAGE_PATH] = updated.foragePath
+        prefs[KEY_FORAGE_LEAP] = updated.forageLeap
         prefs[KEY_FORAGE_MULTIPLIER] = updated.forageMultiplier
         prefs[KEY_OFF_TOP] = updated.offsetTop
             prefs[KEY_OFF_BOTTOM] = updated.offsetBottom
@@ -847,6 +858,7 @@ class PetConfig private constructor(
                     "wallClimb" -> nc.copy(wallClimb = sw.default)
                     "leapEnabled" -> nc.copy(leapEnabled = sw.default)
                     "autoForage" -> nc.copy(autoForage = sw.default)
+                    "forageLeap" -> nc.copy(forageLeap = sw.default)
                     "gravityEnabled" -> nc.copy(gravityEnabled = sw.default)
                     "bounceVibrate" -> nc.copy(bounceVibrate = sw.default)
                     "tiltGravity" -> nc.copy(tiltGravity = sw.default)
@@ -875,6 +887,8 @@ class PetConfig private constructor(
                     else -> nc
                 }
             }
+            if (page == SettingsPage.FORAGE && (onlyKey == null || onlyKey == "foragePath"))
+                nc = nc.copy(foragePath = b.choices.firstOrNull { it.key == "foragePath" }?.default ?: "edge")
             // Keep other dropdowns unchanged when applying just one habit card.
             if (page == SettingsPage.RANGE) {
                 if (rangeAdaptOnly != false) {

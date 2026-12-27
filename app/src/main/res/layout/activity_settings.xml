@@ -333,6 +333,30 @@
                         android:layout_marginStart="12dp"
                         android:clickable="false" android:focusable="false"/>
                 </com.cx.cakepet.SettingsRippleRow>
+                <com.cx.cakepet.SettingsRippleRow android:id="@+id/row_forage"
+                    style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
+                    android:layout_marginBottom="0dp"
+                    android:clickable="true" android:focusable="true"
+                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <LinearLayout style="@style/SettingsSwitchTexts">
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            android:text="觅食" style="@style/SettingsOptionTitle"/>
+                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                            style="@style/SettingsOptionNote"
+                            android:text="「{role}」自己找吃的"/>
+                    </LinearLayout>
+                    <TextView android:id="@+id/tv_forage_state"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="已开启" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:layout_marginEnd="10dp"
+                        android:clickable="false" android:focusable="false"/>
+                    <ImageView android:layout_width="22dp" android:layout_height="22dp"
+                        android:src="@drawable/ic_chevron_right"
+        app:tint="@color/icon_chevron"
+                        android:layout_marginStart="12dp"
+                        android:clickable="false" android:focusable="false"/>
+                </com.cx.cakepet.SettingsRippleRow>
             </LinearLayout>
 
             <!-- ===== 模块：变变变（随机模式开关入口） ===== -->

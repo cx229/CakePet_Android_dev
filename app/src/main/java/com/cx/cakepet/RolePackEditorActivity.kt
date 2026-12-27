@@ -7162,6 +7162,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2DisplayFactor(id:String):Double = if(id in setOf("self.xRatio","self.yRatio","self.config.leapProbability","self.config.feedingFishAlpha")) 100.0 else 1.0
     private fun v2ComparisonOptions(id:String):List<Pair<Any,String>> = when {
         id in setOf("self.snapSide","self.climbSide","self.gravitySide") -> listOf(0 to "下边",1 to "左边",2 to "右边",3 to "上边")
+        id=="self.foragePath" -> listOf("edge" to "边缘", "track" to "跟踪")
         id=="self.weekday" -> (1..7).map { it to listOf("周一","周二","周三","周四","周五","周六","周日")[it-1] }
         id=="self.orientation" -> listOf("portrait" to "竖屏","landscape" to "横屏")
         id=="self.facing" || id.endsWith(".facing") -> listOf("left" to "朝左","right" to "朝右")

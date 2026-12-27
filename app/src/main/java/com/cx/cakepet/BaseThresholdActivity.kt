@@ -130,8 +130,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
             "tiltGravity", "gravity", "gravityTop", "gravityBottom", "gravityLeft", "gravityRight" -> "gravityEnabled"
             "bounceVibrate", "rebound", "reboundTop", "reboundBottom", "reboundLeft", "reboundRight" -> "reboundEnabled"
             "throwCoeff" -> "throwEnabled"
-            "autoForage", "leapEnabled" -> "wallClimb"
-            "forageMultiplier" -> "autoForage"
+            "leapEnabled" -> "wallClimb"
             "leapProbability" -> "leapEnabled"
             else -> null
         }
@@ -154,6 +153,11 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
             "feedExpire" -> "feedingAutoExpire"
             else -> "feedingEnabled"
         }
+        SettingsPage.FORAGE -> when (key) {
+            "autoForage" -> null
+            "forageLeap" -> "foragePath"
+            else -> "autoForage"
+        }
         SettingsPage.MAIN -> null
     }
 
@@ -170,7 +174,8 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
 
     private fun isFoldable(key: String) = when (page) {
         SettingsPage.MOVEMENT -> key in setOf("moveEnabled", "gravityEnabled", "reboundEnabled",
-            "throwEnabled", "wallClimb", "autoForage", "leapEnabled")
+            "throwEnabled", "wallClimb", "leapEnabled")
+        SettingsPage.FORAGE -> key == "autoForage"
         SettingsPage.SNAP -> key == "snapEnabled"
         SettingsPage.THINKING -> key in setOf("thinkingEnabled", "thinkingBgEnabled")
         SettingsPage.RANDOM -> key == "randomEnabled"
@@ -179,6 +184,8 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
     }
 
     private fun isFoldVisible(key: String): Boolean {
+        if (page == SettingsPage.FORAGE && key == "forageLeap" &&
+            current.choices.firstOrNull { it.key == "foragePath" }?.default == "track") return false
         var ancestor = parentKey(key)
         val seen = mutableSetOf(key)
         while (ancestor != null && seen.add(ancestor)) {
@@ -300,6 +307,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
                                     it[idx] = it[idx].copy(default = selected)
                                 })
                                 commitOne()
+                                refreshFolds()
                             }
                         })
                     }
@@ -856,6 +864,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
                     // 抛掷系数/飞跃概率：新增字段，必须纳入钳制，否则改阈值后当前值不回写、页面不刷新
                     "throwCoeff" -> nc.copy(throwCoeff = nc.throwCoeff.coerceIn(s.from, s.to))
                     "leapProbability" -> nc.copy(leapProbability = nc.leapProbability.coerceIn(s.from, s.to))
+                    "forageMultiplier" -> nc.copy(forageMultiplier = nc.forageMultiplier.coerceIn(s.from, s.to))
                     "snapThreshold" -> nc.copy(snapThreshold = nc.snapThreshold.coerceIn(s.from, s.to))
                     "offsetTop" -> nc.copy(offsetTop = nc.offsetTop.coerceIn(s.from, s.to))
                     "offsetBottom" -> nc.copy(offsetBottom = nc.offsetBottom.coerceIn(s.from, s.to))
@@ -918,6 +927,8 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
         "throwEnabled" -> c.copy(throwEnabled = value)
         "wallClimb" -> c.copy(wallClimb = value)
         "leapEnabled" -> c.copy(leapEnabled = value)
+        "autoForage" -> c.copy(autoForage = value)
+        "forageLeap" -> c.copy(forageLeap = value)
         "gravityEnabled" -> c.copy(gravityEnabled = value)
         "bounceVibrate" -> c.copy(bounceVibrate = value)
         "tiltGravity" -> c.copy(tiltGravity = value)

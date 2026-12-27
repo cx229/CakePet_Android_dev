@@ -441,44 +441,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 自动觅食开关（攀岩走壁子开关，需先开启 移动→攀岩走壁） -->
-                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
-                    <LinearLayout style="@style/SettingsSwitchTexts">
-                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="自动觅食" style="@style/SettingsOptionTitle"
-                            android:textStyle="bold"/>
-                        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="「{role}」会沿着边缘自己找吃的"
-                            style="@style/SettingsOptionNote"/>
-                    </LinearLayout>
-                    <Switch android:id="@+id/sw_auto_forage" android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
-                </com.cx.cakepet.SettingsRippleRow>
-
-                <!-- 觅食速度加成：沿用原有位移倍率 -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:orientation="vertical">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:orientation="horizontal" android:gravity="center_vertical">
-                        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
-                            android:layout_weight="1" android:orientation="vertical">
-                            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:text="觅食速度加成" style="@style/SettingsOptionTitle"/>
-                            <TextView android:id="@+id/tv_forage_bonus_note"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="「{role}」将飞速奔向「{food}」"
-                                style="@style/SettingsOptionNote"/>
-                        </LinearLayout>
-                        <EditText android:id="@+id/foragespeed_value" android:layout_width="72dp"
-                            android:layout_height="wrap_content" android:text="1.00" android:textSize="16dp"
-                            android:background="@drawable/edit_bg" android:inputType="numberDecimal"
-                            android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
-                    </LinearLayout>
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/foragespeed_bar" android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:valueFrom="0.0" android:valueTo="3.0" android:stepSize="0.05" app:trackHeight="2dp" app:thumbRadius="5dp" android:layout_marginTop="0dp"/>
-                </com.cx.cakepet.SettingsRippleRow>
+                
 
                 <!-- 好动飞跃开关（置于自动觅食之后） -->
                 <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
