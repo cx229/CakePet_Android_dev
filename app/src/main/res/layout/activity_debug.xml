@@ -727,6 +727,30 @@
                     android:textSize="20dp" />
             </LinearLayout>
 
+            <LinearLayout
+                android:id="@+id/row_scale_test"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingVertical="4dp">
+                <TextView
+                    style="@style/SettingsOptionSub"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="缩放同步测试" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:text=">"
+                    android:textColor="@color/cp_hint_dark"
+                    android:textSize="20dp" />
+            </LinearLayout>
+
             <!-- ===== 无障碍权限（页面最末） ===== -->
             <TextView
                 android:id="@+id/tv_accessibility"

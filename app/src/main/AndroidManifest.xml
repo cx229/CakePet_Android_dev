@@ -202,6 +202,11 @@
             android:theme="@style/Theme.CakePet.FullscreenTitle" />
 
         <activity
+            android:name=".ScaleTestActivity"
+            android:exported="false"
+            android:theme="@style/Theme.CakePet.FullscreenTitle" />
+
+        <activity
             android:name=".TestHitActivity"
             android:exported="false"
             android:theme="@style/Theme.CakePet.FullscreenTitle" />

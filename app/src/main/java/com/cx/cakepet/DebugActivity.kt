@@ -144,6 +144,10 @@ class DebugActivity : AppCompatActivity() {
         findViewById<android.view.View>(R.id.row_pixel_hit_test)
             .setOnClickListener { startActivity(Intent(this, TestHitActivity::class.java)) }
 
+        findViewById<View>(R.id.row_scale_test).setOnClickListener {
+            startActivity(Intent(this, ScaleTestActivity::class.java))
+        }
+
         // 版本号：全局共享（与 build.gradle.kts 的 versionName 同步）
         findViewById<android.widget.TextView>(R.id.tv_version).text = "版本：${AppVersion.name}"
 

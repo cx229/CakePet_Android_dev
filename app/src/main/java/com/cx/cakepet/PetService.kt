@@ -4522,6 +4522,7 @@ class PetService : Service() {
     }
 
     private fun cleanup() {
+        ScaleOverlayExperiment.close()
         // 兜底移除前台通知，避免退出后通知栏常驻造成“非活非死”观感。
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
         running = false

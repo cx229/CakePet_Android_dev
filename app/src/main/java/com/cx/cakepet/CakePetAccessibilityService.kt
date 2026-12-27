@@ -164,6 +164,7 @@ class CakePetAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         hideHitTest()
+        ScaleOverlayExperiment.onAccessibilityDestroyed(this)
         if (active === this) {
             active = null
             latestWindowPackage=null
