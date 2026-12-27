@@ -13,7 +13,7 @@ import org.json.JSONObject
 /** A compact projection of material food functions. Edits use the existing function editor. */
 internal object FoodFunctionCards {
     fun render(host: Activity, list: LinearLayout, root: JSONObject?, pack: RoleDescriptor?, config: PetConfigData,
-               edit: (String) -> Unit, menu: (String) -> Unit, add: () -> Unit,
+               edit: (String) -> Unit, menu: (String, String) -> Unit, add: () -> Unit,
                setWeight: (String, Int) -> Unit) {
         list.removeAllViews()
         fun dp(n: Int) = (host.resources.displayMetrics.density * n + 0.5f).toInt()
@@ -92,7 +92,15 @@ internal object FoodFunctionCards {
                 }
             })
             if (editable) row.addView(label("⋮",23f).apply {
-                gravity = Gravity.CENTER; contentDescription = "食物更多操作"; setOnClickListener { menu(id) }
+                gravity = Gravity.CENTER; contentDescription = "食物更多操作"
+                setOnClickListener { anchor ->
+                    android.widget.PopupMenu(host,anchor).apply {
+                        val commands = listOf("edit" to "编辑", "copy" to "复制", "delete" to "删除", "toggle" to if (FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")
+                        commands.forEachIndexed { index, command -> this.menu.add(0,index+1,index,command.second) }
+                        setOnMenuItemClickListener { item -> commands.getOrNull(item.itemId-1)?.let { menu(id,it.first) }; true }
+                        show()
+                    }
+                }
             },LinearLayout.LayoutParams(dp(36),dp(44)))
             card.addView(row,LinearLayout.LayoutParams(-1,-2))
         }

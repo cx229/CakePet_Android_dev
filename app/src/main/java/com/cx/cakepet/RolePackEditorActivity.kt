@@ -32,6 +32,8 @@ import java.util.UUID
 /** Edit incomplete packs incrementally; validate strictly only when adding a home role. */
 open class RolePackEditorActivity : AppCompatActivity() {
     private val linkedMode: Boolean get() = intent.hasExtra("linked_title")
+    private val directFood: Boolean get() = linkedMode && intent.getBooleanExtra("linked_food", false) && intent.hasExtra("linked_food_command")
+    private val directFoodSubtitle: String? get() = if (directFood) "素材包：$linkedPackName · 修改对使用此素材包的角色生效" else null
     private var linkedReadOnly = false
     private var linkedApproved = false
     private var linkedTitle = ""
@@ -114,7 +116,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             return
         }
         setContentView(FrameLayout(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) })
-        if (intent.getBooleanExtra("linked_thinking", false)) showLinkedThinking()
+        if (directFood) showDirectFood()
+        else if (intent.getBooleanExtra("linked_thinking", false)) showLinkedThinking()
         else showLinkedFunctions()
     }
 
@@ -259,16 +262,39 @@ open class RolePackEditorActivity : AppCompatActivity() {
             detailDialogs.remove(dialog)
             if (!isFinishing && !isDestroyed) finish()
         }
-        if (intent.getBooleanExtra("linked_food", false)) {
-            val key = intent.getStringExtra("linked_food_id")
-            val valid = key != null && root.optJSONObject("functions")?.optJSONObject(key)?.optString("scope") == "food"
-            when (intent.getStringExtra("linked_food_command")) {
-                "new" -> if (!linkedReadOnly) linkedConsent { v2FunctionEditor(null, "食物") }
-                "edit" -> if (valid && key != null) {
-                    if (linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
-                }
-                "menu" -> if (valid && key != null && !linkedReadOnly) v2FoodOptions(key)
+    }
+
+    /** Settings already displays the food list. Open only the requested operation. */
+    private fun showDirectFood() {
+        val command = intent.getStringExtra("linked_food_command")
+        val key = intent.getStringExtra("linked_food_id")
+        val fn = key?.let { root.optJSONObject("functions")?.optJSONObject(it) }?.takeIf { it.optString("scope") == "food" }
+        linkedApproved = !linkedReadOnly
+        if (command == "new" && !linkedReadOnly) { v2FunctionEditor(null,"食物"); return }
+        if (key == null || fn == null) { finish(); return }
+        if (command == "edit") {
+            if (linkedReadOnly) v2ReadonlyFunction(key) else v2FunctionEditor(key)
+            return
+        }
+        if (linkedReadOnly) { finish(); return }
+        when (command) {
+            "copy" -> {
+                change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name",fn.optString("name")+" 副本")) }
+                finish()
             }
+            "delete" -> editor("删除食物",compact=true,confirmLabel="删除",subtitle=directFoodSubtitle) { form ->
+                form.addView(v2Note("删除「"+fn.optString("name")+"」及其规则引用？"))
+                ({ deleteFunction(key) })
+            }
+            "toggle" -> {
+                val enable = !FunctionSwitches.ownEnabled(fn)
+                val verb = if (enable) "启用" else "禁用"
+                editor(verb+"食物",compact=true,confirmLabel=verb,subtitle=directFoodSubtitle) { form ->
+                    form.addView(v2Note("确认"+verb+"「"+fn.optString("name")+"」？"))
+                    ({ change { j -> j.getJSONObject("functions").getJSONObject(key).put("enabled",enable) } })
+                }
+            }
+            else -> finish()
         }
     }
 
@@ -1341,6 +1367,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             navigationDialogs.remove(dialog)
             detailDialogs.remove(dialog)
             modeChainPickerRefreshers.remove(dialog)
+            if (directFood && navigationDialogs.isEmpty() && !linkedEditorOpen && !isFinishing && !isDestroyed) finish()
         }
         // Keep title and footer anchored, with only the content scrolling.
         fun resizeForm() {
@@ -5692,7 +5719,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun v2DeleteFunction(key: String) {
-        showConfirmDialog(title = "删除功能", bodyHtml = "删除该功能及规则中的引用？", positiveText = "删除") {
+        showConfirmDialog(title = "删除功能", bodyHtml = "删除该功能及规则中的引用？", positiveText = "删除") { deleteFunction(key) }
+    }
+    private fun deleteFunction(key: String) {
             change { j ->
                 j.getJSONObject("functions").remove(key)
                 v2Entries(j, "rules").forEach { (_, rule) ->
@@ -5703,7 +5732,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
             }
-        }
     }
     private fun renderV2LinkedCards(container: LinearLayout) {
         val foodOnly = intent.getBooleanExtra("linked_food", false)
@@ -5723,7 +5751,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2ReadonlyFunction(key: String) {
         val fn=root.optJSONObject("functions")?.optJSONObject(key) ?: return
-        editor(fn.optString("name",key),readOnly=true) { form ->
+        editor(fn.optString("name",key),readOnly=true,subtitle=if (directFood) "素材包：$linkedPackName · 只读" else null) { form ->
             val c=v2Section(); c.addView(v2Text("条件",15f))
             c.addView(v2Text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
             if (!FoodLifecycle.isLifecycle(fn)) v2AddSection(form,c)
@@ -5802,7 +5830,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             inherited.visibility=if(groups.any { it in FunctionSwitches.disabledGroups(root) }) View.VISIBLE else View.GONE
         }
         var name = fn.optString("name")
-        val dialog = editor(name.ifBlank { "新建功能" }, headingAccessory = scopeControl, footerAccessory=footer) { form ->
+        val dialog = editor(name.ifBlank { if (currentScope == "food") "新建食物" else "新建功能" }, headingAccessory = scopeControl, footerAccessory=footer, subtitle=directFoodSubtitle) { form ->
             var groups=jsonStrings(fn.optJSONArray("groups"))
             redrawStatus(groups)
             status.setOnClickListener { anchor ->
@@ -5983,7 +6011,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val weighted=owner.optString("type")==ActionTree.RANDOM
                         fun editParameters() {
                             if(group || EngineRegistry.Catalog.actionDefinitions.containsKey(a.optString("type"))) {
-                                v2EditAction(a,scope(),v2QueryOutputs(inherited),inherited) { updated ->
+                                val actionScope = if (scope() == "food" && FoodLifecycle.EATEN in v2EventIds(inherited)) "role" else scope()
+                                v2EditAction(a,actionScope,v2QueryOutputs(inherited),inherited) { updated ->
                                     if(weighted && a.has("weight")) updated.put("weight",ActionTree.weight(a))
                                     if(collapsedActions.remove(a) && ActionTree.isGroup(updated)) collapsedActions.add(updated)
                                     actionPreviews.remove(a)
@@ -6071,6 +6100,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         card.addView(v2Header(FoodLifecycle.stageLabel(event), "＋ 行为") {
                             v2ChooseAction("food", eventCondition) { child -> stage.getJSONArray("actions").put(child); drawActions() }
                         })
+                        if (event == FoodLifecycle.EATEN) card.addView(v2Note("作用对象：吃掉该食物的角色"))
                         drawTree(card, stage, 0, eventCondition)
                         actions.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
                     }
@@ -6926,15 +6956,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val catalog = EngineRegistry.Catalog
         val initializing=RoleSettingCapabilities.hasInitialization(context?.let(::v2ExpandedCondition))
         val eatenPhase = scope == "food" && FoodLifecycle.EATEN in v2EventIds(context)
-        val choices = catalog.actionDefinitions.values.filter { scope in it.scopes && (scope != "food" || (if (eatenPhase) it.id in setOf("variable.set", "variable.clear") else it.id in setOf("animation.set", "variable.set", "variable.clear"))) && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "movement.retreat", "timer.stop", "timer.pause", "timer.resume") }
+        val actionScope = if (eatenPhase) "role" else scope
+        val choices = catalog.actionDefinitions.values.filter { actionScope in it.scopes && (!initializing || it.id in RoleSettingCapabilities.initializationActions) && it.id !in setOf("facing.target", "variable.clear", "size.add", "size.subtract", "size.set", "size.reset", "size.multiply", "facing.reverse", "facing.randomize", "facing.set", "facing.food", "movement.drag", "vibration.bounce", "physics.roll", "food.consume", "physics.leapTo", "movement.retreat", "timer.stop", "timer.pause", "timer.resume") }
         val groups = linkedMapOf<String, MutableList<Pair<String, JSONObject>>>()
         choices.forEach { c ->
-            val group = catalog.actionGroup(c, scope)
+            val group = catalog.actionGroup(c, actionScope)
             groups.getOrPut(group) { mutableListOf() }.add((if(c.id=="movement.approach") "靠近／远离对象" else c.name) to JSONObject().put("type", c.id))
         }
-        if (scope == "role" || eatenPhase) groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.addAll(0, listOf((if (eatenPhase) "修改吃者大小" else "修改大小") to JSONObject().put("type", "size.modify")) + if(initializing || eatenPhase) emptyList() else listOf("修改朝向" to JSONObject().put("type", "facing.modify")))
-        if (scope == "role") {
-            groups.getOrPut(catalog.ownPropertyGroup(scope)) { mutableListOf() }.add("修改透明度" to JSONObject().put("type","config.set").put("setting","alpha"))
+        if (actionScope == "role") groups.getOrPut(catalog.ownPropertyGroup(actionScope)) { mutableListOf() }.addAll(0, listOf("修改大小" to JSONObject().put("type", "size.modify")) + if(initializing) emptyList() else listOf("修改朝向" to JSONObject().put("type", "facing.modify")))
+        if (actionScope == "role") {
+            groups.getOrPut(catalog.ownPropertyGroup(actionScope)) { mutableListOf() }.add("修改透明度" to JSONObject().put("type","config.set").put("setting","alpha"))
             groups.values.forEach { entries ->
                 val i = entries.indexOfFirst { it.second.optString("type")=="timer.start" }
                 if(i>=0) entries[i] = "管理倒计时" to JSONObject().put("type","timer.start")
@@ -6944,13 +6975,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val ordered = linkedMapOf<String,List<Pair<String,JSONObject>>>()
         ordered["行为组合"] = ActionTree.kinds.map { type -> ActionTree.label(type) to JSONObject().put("type",type).put("actions",JSONArray()) }
-        ordered.putAll(v2OrderedGroups(groups, catalog.actionGroupOrder(scope)))
+        ordered.putAll(v2OrderedGroups(groups, catalog.actionGroupOrder(actionScope)))
         fun details(node:JSONObject):Boolean {
             val type=node.optString("type")
             return !ActionTree.isGroup(node) && type!="food.lure.stop" && (catalog.actionDefinitions[type]?.parameters?.isNotEmpty() ?: true)
         }
         v2GroupedPicker("添加行为", ordered, setOf("行为组合","动画与碎碎念"), opensDetails = ::details) { node, finish ->
-            if(details(node)) v2EditAction(node, scope, v2QueryOutputs(context), context) { done(it); finish() }
+            if(details(node)) v2EditAction(node, actionScope, v2QueryOutputs(context), context) { done(it); finish() }
             else { done(JSONObject(node.toString())); finish() }
         }
     }
@@ -7419,7 +7450,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             if(entries.isNotEmpty()) add("系统变量",category,v2PickerBranch(entries))
         }
-        if (scope == "food" && FoodLifecycle.EATEN in v2EventIds(context)) {
+        if (FoodLifecycle.EATEN in v2EventIds(context)) {
             catalog.eventDefinitions[FoodLifecycle.EATEN]?.parameters.orEmpty().filter { compatible(it.type) }.forEach { p ->
                 if (p.id in setOf("role.name", "role.packName", "role.scale")) add("事件参数", "吃者" + catalog.parameterLabel(p.id.removePrefix("role.")), ref("event."+p.id))
             }
@@ -7780,7 +7811,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var previous: Any? = action.opt("value") ?: 1.0
             var read: (() -> Any)? = null
             val card = v2Section()
-            if (scope == "food") form.addView(v2Note("作用对象：吃掉该食物的角色"))
+            if (FoodLifecycle.EATEN in v2EventIds(context)) form.addView(v2Note("作用对象：吃掉该食物的角色"))
             fun draw() {
                 card.removeAllViews()
                 val method = v2FormulaColumn().apply {

@@ -57,8 +57,8 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
         }
         issues.distinct()
     }
-    private fun registry(scope:String):EngineRegistry = EngineRegistry().apply {
-        EngineRegistry.Catalog.eventDefinitions.values.filter { scope in it.scopes }.forEach { event(it.id) }
+    private fun registry(scope:String, foodEffect:Boolean=false):EngineRegistry = EngineRegistry().apply {
+        EngineRegistry.Catalog.eventDefinitions.values.filter { scope in it.scopes || (foodEffect && it.id == FoodLifecycle.EATEN) }.forEach { event(it.id) }
         EngineRegistry.Catalog.variableDefinitions.values.filter { scope in it.scopes }.forEach { variable(it.id) { null } }
         root.optJSONObject("variables")?.keys()?.forEach { userVariable("self.vars.$it",it) { null } }
         if(scope=="role") { bindFoodQuery { emptyList() }; bindRoleQuery { emptyList() } }
@@ -80,11 +80,12 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
     }
     fun function(fn:JSONObject, scope:String=fn.optString("scope","role")):Report {
         val report=Report()
-        val registry=registry(scope)
+        val registries = mutableMapOf(scope to registry(scope))
+        fun registryFor(domain: String) = registries.getOrPut(domain) { registry(domain, FoodLifecycle.isLifecycle(fn) && domain == "role") }
         val prefix=fn.optString("name").ifBlank { "当前功能" }
-        fun expanded(node:JSONObject):JSONObject? = runCatching { CompoundConditions.expand(root,node,scope) }.getOrNull()
-        fun outputs(node:JSONObject):Set<String> = expanded(node)?.let(ConditionEvaluator::queryOutputs).orEmpty()
-        fun condition(node:JSONObject, path:String, locals:Set<String>, depth:Int):List<Issue> {
+        fun expanded(node:JSONObject, domain:String=scope):JSONObject? = runCatching { CompoundConditions.expand(root,node,domain) }.getOrNull()
+        fun outputs(node:JSONObject, domain:String=scope):Set<String> = expanded(node,domain)?.let(ConditionEvaluator::queryOutputs).orEmpty()
+        fun condition(node:JSONObject, path:String, locals:Set<String>, depth:Int, domain:String=scope):List<Issue> {
             val out=mutableListOf<Issue>()
             if(depth>48) out.add(Issue(path,"条件层级过深"))
             else {
@@ -97,16 +98,16 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
                         val childPath="$path / 条件 ${i+1}"
                         if(raw !is JSONObject) out.add(Issue(childPath,"条件结构不受支持"))
                         else {
-                            out.addAll(condition(raw,childPath,available,depth+1))
-                            if(kind=="all") available.addAll(outputs(raw))
+                            out.addAll(condition(raw,childPath,available,depth+1,domain))
+                            if(kind=="all") available.addAll(outputs(raw,domain))
                         }
                     }
                 } else {
-                    val value=runCatching { CompoundConditions.expand(root,node,scope) }
+                    val value=runCatching { CompoundConditions.expand(root,node,domain) }
                     val missing=missingVariables(node)
                     missing.forEach { out.add(Issue(path,"引用的变量不存在：$it")) }
                     if(value.isFailure) out.add(Issue(path,value.exceptionOrNull()?.message ?: "复合条件引用异常"))
-                    else if(missing.isEmpty() && !ConditionEvaluator.valid(value.getOrThrow(),registry,locals))
+                    else if(missing.isEmpty() && !ConditionEvaluator.valid(value.getOrThrow(),registryFor(domain),locals))
                         out.add(Issue(path,"条件、参数或引用不受当前版本支持：${node.optString("event",node.keys().asSequence().firstOrNull().orEmpty())}"))
                 }
             }
@@ -116,7 +117,7 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
         val top=fn.optJSONObject("conditions")
         if(top==null) report.conditions.add(Issue("$prefix / 条件","条件结构不受支持"))
         else report.conditions.addAll(condition(top,"$prefix / 条件",emptySet(),0))
-        fun actions(array:JSONArray?, path:String, locals:Set<String>, depth:Int):List<Issue> {
+        fun actions(array:JSONArray?, path:String, locals:Set<String>, depth:Int, domain:String=scope):List<Issue> {
             if(array==null) return listOf(Issue(path,"行为列表结构不受支持"))
             if(depth>48) return listOf(Issue(path,"行为组合层级过深"))
             val result=mutableListOf<Issue>()
@@ -124,19 +125,20 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
                 val place="$path / 行为 ${i+1}"
                 if(raw !is JSONObject) { result.add(Issue(place,"行为结构不受支持")); return@forEachIndexed }
                 val type=raw.optString("type")
+                val actionScope=if (FoodLifecycle.isLifecycle(fn) && raw.optString("foodPhase") == FoodLifecycle.EATEN) "role" else domain
                 val label=if(ActionTree.isGroup(raw)) ActionTree.label(type) else EngineRegistry.Catalog.actionDefinitions[type]?.name ?: type.ifBlank { "未知行为" }
                 val at="$place · $label"
                 val out=mutableListOf<Issue>()
                 val guard=raw.optJSONObject("conditions")
                 if(raw.has("conditions")) {
                     if(guard==null) out.add(Issue("$at / 执行条件","条件结构不受支持"))
-                    else out.addAll(condition(guard,"$at / 执行条件",locals,0))
+                    else out.addAll(condition(guard,"$at / 执行条件",locals,0,actionScope))
                 }
-                val available=locals+guard?.let(::outputs).orEmpty()
-                if(ActionTree.isGroup(raw)) out.addAll(actions(raw.optJSONArray("actions"),at,available,depth+1))
+                val available=locals+guard?.let { outputs(it,actionScope) }.orEmpty()
+                if(ActionTree.isGroup(raw)) out.addAll(actions(raw.optJSONArray("actions"),at,available,depth+1,actionScope))
                 else {
                     val def=EngineRegistry.Catalog.actionDefinitions[type]
-                    if(def==null || scope !in def.scopes) out.add(Issue(at,"当前版本或适用对象不支持此行为：$type"))
+                    if(def==null || actionScope !in def.scopes) out.add(Issue(at,"当前版本或适用对象不支持此行为：$type"))
                     else {
                         def.parameters.filter { it.required && (!raw.has(it.id) || raw.isNull(it.id)) }.forEach {
                             out.add(Issue(at,"缺少参数："+EngineRegistry.Catalog.parameterLabel(it.id)))
@@ -172,7 +174,7 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
             }
             return result
         }
-        report.actions.addAll(actions(fn.optJSONArray("actions"),"$prefix / 行为",top?.let(::outputs).orEmpty(),0))
+        report.actions.addAll(actions(fn.optJSONArray("actions"),"$prefix / 行为",top?.let { outputs(it) }.orEmpty(),0))
         if(fn.has("continuation")) {
             val node=fn.optJSONObject("continuation")
             if(node==null) report.other.add(Issue("$prefix / 持续动画条件","条件结构不受支持"))

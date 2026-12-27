@@ -140,10 +140,21 @@ internal class EngineRegistry {
         }
         /** Authoring diagnostics only; no runtime state or execution. */
         fun inspectFunction(fn: JSONObject, variables: JSONObject?): List<String> {
+            if (FoodLifecycle.isLifecycle(fn)) {
+                return listOf(FoodLifecycle.CREATED, FoodLifecycle.EATEN).flatMap { event ->
+                    val stage = FoodLifecycle.stageOrNull(fn, event)
+                    if (stage == null) listOf("缺少"+FoodLifecycle.stageLabel(event)) else {
+                        val probe = JSONObject().put("scope", if (event == FoodLifecycle.EATEN) "role" else "food")
+                            .put("foodEffect", event == FoodLifecycle.EATEN).put("conditions", FoodLifecycle.event(event))
+                            .put("actions", stage.optJSONArray("actions") ?: JSONArray())
+                        inspectFunction(probe, variables).filterNot { it == "未配置行为" }
+                    }
+                }.distinct()
+            }
             val issues = mutableListOf<String>()
             val scope = fn.optString("scope", "role")
             val registry = EngineRegistry()
-            eventDefinitions.values.filter { scope in it.scopes }.forEach { registry.event(it.id) }
+            eventDefinitions.values.filter { scope in it.scopes || (fn.optBoolean("foodEffect") && it.id == FoodLifecycle.EATEN) }.forEach { registry.event(it.id) }
             variableDefinitions.values.filter { scope in it.scopes }.forEach { registry.variable(it.id) { null } }
             variables?.keys()?.forEach { id -> registry.userVariable("self.vars.$id", id) { null } }
             if (scope == "role") { registry.bindFoodQuery { emptyList() }; registry.bindRoleQuery { emptyList() } }
@@ -223,7 +234,7 @@ internal class EngineRegistry {
             "food.lureStarted" -> "食物开始吸引角色时触发。"
             "physics.leapLanded" -> "角色飞跃到达目标边缘时触发。"
             "object.created" -> "食物出现时触发。"
-            "food.eaten" -> "当前食物被角色吃掉时触发，可修改吃掉该食物的角色。"
+            "food.eaten" -> "当前食物被角色吃掉时触发，行为由吃掉该食物的角色执行。"
             "preview.started" -> "角色开始预览时触发。"
             "self.scale" -> "角色当前的大小倍率，1 为原始大小。"
             "self.climbing" -> "角色当前是否正在攀岩。"
@@ -503,7 +514,7 @@ internal class EngineRegistry {
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
             Capability("object.created", "食物出现时", listOf("food"), "object", "", listOf()),
-            Capability("food.eaten", "食物被吃时", listOf("food"), "food", parameters = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("foodOwner.config.feedGrowEnabled", "boolean"), Parameter("foodOwner.config.feedGrowFactor", "number"))),
+            Capability("food.eaten", "食物被吃时", listOf("food"), "food", parameters = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("food", "object", false), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", false), Parameter("relativeY", "number", false), Parameter("foodOwner.config.feedGrowEnabled", "boolean"), Parameter("foodOwner.config.feedGrowFactor", "number"))),
             Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }
@@ -598,12 +609,12 @@ internal class EngineRegistry {
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
-            Capability("size.subtract", "缩小角色", listOf("role", "food"), "size", parameters = listOf(Parameter("value", "number"))),
-            Capability("size.set", "设置角色大小", listOf("role", "food"), "size", parameters = listOf(Parameter("value", "number"))),
-            Capability("size.reset", "恢复默认大小", listOf("role", "food"), "size"),
+            Capability("size.subtract", "缩小角色", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.set", "设置角色大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.reset", "恢复默认大小", listOf("role"), "size"),
             Capability("facing.reverse", "反转朝向", listOf("role"), "facing"),
-            Capability("size.add", "增加大小", listOf("role", "food"), "size", parameters = listOf(Parameter("value", "number"))),
-            Capability("size.multiply", "按倍率缩放", listOf("role", "food"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.add", "增加大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
+            Capability("size.multiply", "按倍率缩放", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
             Capability("facing.set", "设置朝向", listOf("role"), "facing", parameters = listOf(Parameter("direction", "enum", choices = listOf("left", "right")))),
             Capability("food.lure.start", "开始吸引", listOf("role"), "food", "", listOf(Parameter("target", "object", true, listOf(), null))),
             Capability("movement.forage", "开始觅食", listOf("role"), "movement", "", listOf(Parameter("target", "object", true, listOf(), null))),
