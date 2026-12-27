@@ -637,6 +637,7 @@ class ImageModeManager(
     var globalW: Int = 0
     var globalH: Int = 0
     private var physicalCanvasSide: Int = 1
+    internal val displayCanvasSide: Int get() = physicalCanvasSide
     init {
         val (w, h) = globalMaxSize()
         globalW = w

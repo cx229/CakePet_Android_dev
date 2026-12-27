@@ -948,19 +948,19 @@ class PetView @JvmOverloads constructor(
     /** 由 currentBitmap + scaleFactor + 当前吸附/朝向状态计算渲染参数。
      *  注意：非吸附态不使用 snapRotation，故这里不读取 snapRotation（旧 onDraw 非吸附态会
      *  顺手写 snapRotation=0f，属于副作用，已移除，避免与命中判定读到不同中间状态）。 */
-    private fun computeRenderState(): RenderState? {
+    private fun computeRenderState(frameSize: Pair<Int, Int> = getBaseBitmapSize()): RenderState? {
         val bmp = currentBitmap ?: return null
         if (bmp.width <= 0 || bmp.height <= 0) return null
         // 逻辑画布尺寸（恒 128 基准；新包解码 256 超采样但画布逻辑仍为 128）。dw/dh 用逻辑尺寸，
         // 而非 bmp 像素（256），否则新包会被放大 2x。
         val (cw, ch) = if (lastFrameW > 0 && lastFrameH > 0) lastFrameW to lastFrameH else imageManager.currentBitmapSize()
-        val s = scaleFactor
+        val (fw, fh) = frameSize
+        val s = geometryScale(fw)
         val dw = cw * s
         val dh = ch * s
         if (dw <= 0 || dh <= 0) return null
         // 渲染坐标系必须用固定整帧尺寸（与 stageView 的 getBaseAnchorScaled 同源），
         // 不可用控制窗实时尺寸：CORE 模式下控制窗被缩成脚底盒，用 width/height 会把位图算偏。
-        val (fw, fh) = getBaseBitmapSize()
         val left = (fw - dw) / 2f
         val top = fh - dh
         val cx = fw / 2f
@@ -1240,6 +1240,13 @@ class PetView @JvmOverloads constructor(
     }
 
     fun getScale(): Float = scaleFactor
+
+    /** Pack canvas is square; its decoded resolution is independent of role size. */
+    internal fun displayBufferSide(): Int = imageManager.displayCanvasSide.coerceIn(256, 2048)
+
+    /** Map logical pack units to a particular canvas (screen or fixed backing). */
+    private fun geometryScale(canvasWidth: Int = getBaseBitmapSize().first): Float =
+        canvasWidth.toFloat() / (if (baseFrameW > 0) baseFrameW else imageManager.globalW).coerceAtLeast(1)
 
     /** 吸附态渲染旋转角（度），与 onDraw 中应用的 snapRotation 一致。 */
     fun getSnapRotation(): Float = snapRotation
@@ -1766,13 +1773,13 @@ class PetView @JvmOverloads constructor(
         // 故锚点在窗口内的偏移需对称翻转：offX = (w+dw)/2 - fax*scale（扒鱼等左右朝向正确）。
         val useFlip = renderFlipX
         val offX = if (useFlip) {
-            (w + dw) / 2f - fax * scaleFactor
+            (w + dw) / 2f - fax * geometryScale()
         } else {
-            (w - dw) / 2f + fax * scaleFactor
+            (w - dw) / 2f + fax * geometryScale()
         }
         // 统一画布顶部填充、底部补透明，currentAnchor() 已按填充规则含 padY ⇒ 脚离窗口顶 = fay，直接乘 scale，
         // 不再叠加 (h-dh)/2 居中偏移（否则锚点被多下移半张图高，宠物悬空/出界）。
-        val offY = fay * scaleFactor
+        val offY = fay * geometryScale()
         // 锚点偏移需随【渲染旋转】旋转，否则旋转 90/180/270 后脚没落在 physics 坐标上
         // （表现为悬浮高度/贴边错位）。吸附态渲染用 snapRotation（脚朝贴附边），
         // 非吸附态用 gravityRotation；必须用与 onDraw 完全相同的旋转角与旋转中心，否则定位与显示错位。
@@ -1820,11 +1827,11 @@ class PetView @JvmOverloads constructor(
         // 吸附态用专属 snapFlipX（与 getAnchorScaled/onDraw 一致），否则吸附线会与脚位错开。
         val useFlip = renderFlipX
         val offX = if (useFlip) {
-            w - (left + fax * scaleFactor)
+            w - (left + fax * geometryScale())
         } else {
-            left + fax * scaleFactor
+            left + fax * geometryScale()
         }
-        val offY = top + fay * scaleFactor
+        val offY = top + fay * geometryScale()
         return offX to offY
     }
 
@@ -1880,13 +1887,18 @@ class PetView @JvmOverloads constructor(
      * 旋转：吸附态 snapRotation、非吸附态 gravityRotation，保证朝向与 onDraw 一致。
      */
     fun getBaseAnchorScaled(): Pair<Float, Float> {
+        val (w, h) = getBaseBitmapSize()
+        return baseAnchorAtSize(w, h)
+    }
+
+    private fun baseAnchorAtSize(w: Int, h: Int): Pair<Float, Float> {
         // 与 getAnchorScaled（渲染定位）【完全同源】：用【同帧快照】currentFrameAnchor 锚点、
         // 且吸附态用专属 snapFlipX 翻转，确保写入 physics.anchorOffX/Y 的“脚偏移”与图像实际脚位严格一致。
         // 这是吸附拉出后错位/出界的根因：旧实现此处用 imageManager.currentAnchor()（实时）且【不做翻转】，
         // 而渲染用 currentFrameAnchor 快照 + snapFlipX 翻转 → 吸附瞬间的窗口落点与真实脚位错开半个身位，
         // 拉出后 ROLL 带着这个错位位置被钳到屏幕外。
         val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
-        val (w, h) = getBaseBitmapSize()
+        val s = geometryScale(w)
         // 位图在窗口内铺满（render 把 256 物理超采样源缩进 128×s 逻辑矩形），绘制宽度 = 窗口宽 w，
         // 不再用 bmp.width（新包=256 物理像素），否则 offX 横向偏 64*s、所有动作浮窗整体右移。
         val dw = w
@@ -1895,12 +1907,12 @@ class PetView @JvmOverloads constructor(
         // 脚的真实屏幕位置与物理/bounds 假定位置错开（吸附态翻转复位后又跳变）。
         val useFlip = renderFlipX
         val offX = if (useFlip) {
-            (w + dw) / 2f - fax * scaleFactor
+            (w + dw) / 2f - fax * s
         } else {
-            (w - dw) / 2f + fax * scaleFactor
+            (w - dw) / 2f + fax * s
         }
         // 顶部填充、底部补透明：currentFrameAnchor 已按填充规则含 padY ⇒ 脚离窗口顶 = fay，直接乘 scale，不加 (h-dh)/2。
-        val offY = fay * scaleFactor
+        val offY = fay * s
         val rot = stateRotation
         // 与 getAnchorScaled 同源：ROLL 同样用 rot（脚方向变化时接触边随重力旋转，
         // 保证边界/贴边计算与浮窗定位一致；不再豁免 effRot=0）。
@@ -1990,8 +2002,8 @@ class PetView @JvmOverloads constructor(
                 val c = Math.abs(Math.cos(rad)).toFloat()
                 val s = Math.abs(Math.sin(rad)).toFloat()
                 // ctrlBox 为 128 逻辑基数，× scaleFactor（宠物大小）转屏幕像素。
-                val hw = ctrlBoxWidth * scaleFactor
-                val hh = ctrlBoxHeight * scaleFactor
+                val hw = ctrlBoxWidth * geometryScale()
+                val hh = ctrlBoxHeight * geometryScale()
                 val ahw = (hw / 2f) * c + (hh / 2f) * s
                 val ahh = (hw / 2f) * s + (hh / 2f) * c
                 val left = dispX + bcx - ahw
@@ -2024,8 +2036,8 @@ class PetView @JvmOverloads constructor(
                 // ctrlBoxWidth/Height 为全宽/全高（128 基数 × scaleFactor = 屏幕像素），
                 // OBB 的 hw/hh 取半宽/半高，这样矩形中心在脚上方 (hh/2+vo)、底贴脚、整体在脚以上。
                 val (bcx, bcy) = coreBoxCenterDisplayLocal()
-                val hw = ctrlBoxWidth * scaleFactor / 2f
-                val hh = ctrlBoxHeight * scaleFactor / 2f
+                val hw = ctrlBoxWidth * geometryScale() / 2f
+                val hh = ctrlBoxHeight * geometryScale() / 2f
                 val rot = stateRotation
                 val effRot = rot
                 ControlWindowOBB(dispX + bcx, dispY + bcy, hw, hh, effRot)
@@ -2043,19 +2055,19 @@ class PetView @JvmOverloads constructor(
      *  注意：定位仍用非镜像 getBaseAnchorScaled（与全屏画布窗口同源），仅此处盒子中心 X 镜像感知。 */
     private fun coreBoxCenterDisplayLocal(): Pair<Float, Float> {
         // ctrlBox 为 128 逻辑基数，× scaleFactor（宠物大小）转屏幕像素，与脚锚点 fay*scaleFactor 同坐标系。
-        val hh = ctrlBoxHeight * scaleFactor
-        val vo = ctrlBoxVOffset * scaleFactor
+        val hh = ctrlBoxHeight * geometryScale()
+        val vo = ctrlBoxVOffset * geometryScale()
         val (w, h) = getBaseBitmapSize()
         val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
         val dw = w
         // 镜像感知的脚锚点（与 getAnchorScaled 的翻转公式一致，但绕 getBaseBitmapSize 窗口中心）。
         val useFlip = renderFlipX
         val offX = if (useFlip) {
-            (w + dw) / 2f - fax * scaleFactor
+            (w + dw) / 2f - fax * geometryScale()
         } else {
-            (w - dw) / 2f + fax * scaleFactor
+            (w - dw) / 2f + fax * geometryScale()
         }
-        val offY = fay * scaleFactor
+        val offY = fay * geometryScale()
         val rot = stateRotation
         val effRot = rot
         // 探头/吸附类动作（吸附探头、吸附摸摸头、吸附投食）：脚底盒【中心与脚锚点对齐】（水平+垂直），
@@ -2073,8 +2085,8 @@ class PetView @JvmOverloads constructor(
     /** 核心模式命中判定：view 本地坐标 (vx,vy) 是否在脚底盒 OBB 内（与控制窗/可视化严格同源）。 */
     private fun isCoreHit(vx: Float, vy: Float): Boolean {
         // ctrlBox 为 128 逻辑基数，× scaleFactor（宠物大小）转屏幕像素，与可视化/控制窗 AABB 同源。
-        val hw = ctrlBoxWidth * scaleFactor
-        val hh = ctrlBoxHeight * scaleFactor
+        val hw = ctrlBoxWidth * geometryScale()
+        val hh = ctrlBoxHeight * geometryScale()
         val rot = stateRotation
         val effRot = rot
         val rad = Math.toRadians(effRot.toDouble())
@@ -2568,10 +2580,18 @@ class PetView @JvmOverloads constructor(
     // 使“位图 + 位置”在同一次提交中完成，消除浮窗几何(WMS) 与 View 绘制(RenderThread) 的 vsync 竞态。
     // 调用方负责 canvas.translate 到本宠物窗口左上角；本方法在本地 (0,0)-(width,height) 空间内绘制。
     fun render(canvas: Canvas) {
-        // 使用与 isHitOnPet 完全相同的渲染状态，确保命中坐标系与显示严格一致。
-        // 固定整帧尺寸（与控制窗实时尺寸无关）：用于调试矩形与对齐，CORE 模式控制窗缩小也不受影响。
         val (fw, fh) = getBaseBitmapSize()
-        val rs = computeRenderState() ?: return
+        renderAtSize(canvas, fw, fh)
+    }
+
+    /** Live display paints directly in stable backing coordinates. No user-size transform is
+     * baked into the frame; WMS scales the whole display to the target screen rectangle. */
+    internal fun renderDisplay(canvas: Canvas, width: Int, height: Int) {
+        renderAtSize(canvas, width, height)
+    }
+
+    private fun renderAtSize(canvas: Canvas, fw: Int, fh: Int) {
+        val rs = computeRenderState(fw to fh) ?: return
         val dw = rs.dw
         val dh = rs.dh
         val left = rs.left
@@ -2613,7 +2633,7 @@ class PetView @JvmOverloads constructor(
             canvas.drawRect(1.5f, 1.5f, fw - 1.5f, fh - 1.5f, bp)
             // 脚锚点（图片窗口内坐标）：横线同宽、纵线同高，交叉于锚点。
             // 用红白黑白红交替细线（由外到内 5 层叠绘）突出十字，便于在任意底色上辨识锚点。
-            val (ax, ay) = getBaseAnchorScaled()
+            val (ax, ay) = baseAnchorAtSize(fw, fh)
             val anchorPaints = listOf(
                 0xFFFF0000.toInt() to 5f,   // 红(外)
                 0xFFFFFFFF.toInt() to 4f,   // 白

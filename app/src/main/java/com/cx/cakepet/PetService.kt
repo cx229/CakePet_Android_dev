@@ -536,10 +536,13 @@ class PetService : Service() {
         else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
 
     /** Accessibility overlays are owned by the accessibility service window context. */
-    private fun addDisplay(view: PetDisplayView, lp: WindowManager.LayoutParams): Boolean =
-        if (lp.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+    private fun addDisplay(view: PetDisplayView, lp: WindowManager.LayoutParams): Boolean {
+        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_SCALED
+        view.syncBufferSize()
+        return if (lp.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
             CakePetAccessibilityService.active?.attachPetDisplay(view, lp) == true
         else try { windowManager.addView(view, lp); true } catch (_: Exception) { false }
+    }
 
     private fun removeDisplay(view: PetDisplayView, lp: WindowManager.LayoutParams) {
         if (lp.type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY &&
@@ -1228,6 +1231,7 @@ class PetService : Service() {
             flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_SCALED or
                     (if (roleDisplayNotTouchable(roleId)) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
             gravity = Gravity.TOP or Gravity.START
             // physics.x/y（baseX/baseY）为窗口左上角真值，直接作为浮窗左上角。
@@ -2582,6 +2586,7 @@ class PetService : Service() {
         val dlp = inst.displayLp
         val displayChanged = dlp != null && setWindowGeometry(dlp, x, y, w, h)
         if (disp != null) {
+            disp.syncBufferSize()
             disp.displayLeft = v.physics.x
             disp.displayTop = v.physics.y
         }

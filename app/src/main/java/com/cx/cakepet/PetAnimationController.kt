@@ -50,6 +50,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     val globalW: Int get() = assets.globalW
     val globalH: Int get() = assets.globalH
     fun globalMaxSize(): Pair<Int, Int> = assets.globalMaxSize()
+    internal val displayCanvasSide: Int get() = assets.displayCanvasSide
     fun currentBitmapSize(): Pair<Int, Int> = assets.currentBitmapSize()
     fun currentBitmap(): Bitmap? = clip?.currentBitmap() ?: displayFallback()?.first
     fun currentAnchor(): Pair<Int, Int> = clip?.currentAnchor() ?: displayFallback()?.second ?: (80 to 160)
