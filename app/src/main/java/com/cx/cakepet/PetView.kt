@@ -71,7 +71,7 @@ class PetView @JvmOverloads constructor(
         val identity = configuredForageTarget
         val target = foodQueryObjects.firstOrNull { it["object"] === identity }
         if (identity == null || target == null || !isForageNavigationDriving() ||
-            forageRemainingDistance > 0.5f || imageManager.isPlayingForced() ||
+            forageRemainingDistance > 0.5f ||
             displayRect().contains((target["x"] as Number).toFloat(), (target["y"] as Number).toFloat())) {
             resetUnreachable()
             return
@@ -82,12 +82,15 @@ class PetView @JvmOverloads constructor(
             unreachablePosition = position
             return
         }
+        // A reaction that does not abandon the target must not reset the
+        // elapsed interval or repeat an already delivered threshold.
         unreachableSeconds += dt.coerceIn(0f, 0.25f).toDouble()
+        if (imageManager.isPlayingForced()) return
         for (seconds in unreachableThresholds.sorted()) {
             if (unreachableSeconds >= seconds && reachedUnreachableThresholds.add(seconds)) {
                 dispatchFunctionEvent("food.unreachable", mapOf("seconds" to seconds, "food" to target,
                     "food.name" to target["name"], "food.ownerName" to target["ownerName"]))
-                if (configuredForageTarget !== identity) break
+                if (configuredForageTarget !== identity || imageManager.isPlayingForced()) break
             }
         }
     }
@@ -408,6 +411,8 @@ class PetView @JvmOverloads constructor(
 
     private fun installFunctionEngine() {
         configuredInitialized = false
+        ignoredForageFoods.clear(); resetUnreachable()
+        configuredFoodAvailable = forageCandidates().isNotEmpty()
         automation.reset(); appearedAt=SystemClock.elapsedRealtime(); lastInteractionAt=appearedAt
         proximityRanges = emptySet(); proximityInside.clear(); previousRoleFacts.clear(); stopTargetMovement()
         configuredEngine = imageManager.functionConfig?.let { root ->
@@ -683,8 +688,10 @@ class PetView @JvmOverloads constructor(
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial
             updateDefaultFoodInteraction(atAnimationBoundary = true)
-            if (movementTarget == null && canStartLeap() && !(wallClimb && autoForage && !useStaticPool && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
-            else dispatchFunctionEvent("animation.selection")
+            if (imageManager.configuredPlaybackSerial == before) {
+                if (movementTarget == null && canStartLeap() && !(wallClimb && autoForage && !useStaticPool && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
+                else dispatchFunctionEvent("animation.selection")
+            }
             imageManager.configuredPlaybackSerial != before
         })
         imageManager.onConfiguredLoopBoundary = if (configuredEngine == null) null else ({
@@ -692,7 +699,8 @@ class PetView @JvmOverloads constructor(
                 !physics.isSnapped && movementTarget == null && canTriggerInteraction() && configuredFoodAvailable) {
                 val before = imageManager.configuredPlaybackSerial
                 updateDefaultFoodInteraction(atAnimationBoundary = true)
-                if (configuredForageTarget != null) dispatchFunctionEvent("animation.selection")
+                if (configuredForageTarget != null && imageManager.configuredPlaybackSerial == before)
+                    dispatchFunctionEvent("animation.selection")
                 imageManager.configuredPlaybackSerial != before
             } else false
         })
