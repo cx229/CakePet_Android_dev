@@ -150,6 +150,7 @@ data class PetConfigData(
     val feedingEnabled: Boolean = ConfigDefaults.FEEDING_ENABLED,            // 投食总开关（默认开）
     val feedingFishScale: Float = ConfigDefaults.FEEDING_FISH_SCALE,         // 支鱼大小倍率（默认 1x）
     val feedingFishAlpha: Float = ConfigDefaults.FEEDING_FISH_ALPHA,         // 支鱼透明度（百分比 0-100，默认 70）
+    val feedingFoodWeights: Map<String, Int> = emptyMap(), // pack/function identity -> relative refresh weight
     val feedingMaxCount: Int = ConfigDefaults.FEEDING_MAX_COUNT,             // 随机掉落最大数量（默认 5）
     val feedingPeriodMin: Int = ConfigDefaults.FEEDING_PERIOD_MIN,           // 掉落频率下限（秒，默认 5）
     val feedingPeriodMax: Int = ConfigDefaults.FEEDING_PERIOD_MAX,           // 掉落频率上限（秒，默认 10）
@@ -301,6 +302,7 @@ class PetConfig private constructor(
         KEY_FEEDING_FISH_SCALE.name,
         KEY_FEEDING_FISH_ALPHA.name,
         KEY_FEEDING_MAX_COUNT.name,
+        KEY_FEEDING_FOOD_WEIGHTS.name,
         KEY_FEEDING_PERIOD_MIN.name,
         KEY_FEEDING_PERIOD_MAX.name,
         KEY_FEEDING_AUTO_EXPIRE.name,
@@ -418,6 +420,7 @@ class PetConfig private constructor(
     private val KEY_FEEDING_ENABLED = booleanPreferencesKey("feeding_enabled")
     private val KEY_FEEDING_FISH_SCALE = floatPreferencesKey("feeding_fish_scale")
     private val KEY_FEEDING_FISH_ALPHA = floatPreferencesKey("feeding_fish_alpha")
+    private val KEY_FEEDING_FOOD_WEIGHTS = androidx.datastore.preferences.core.stringPreferencesKey("feeding_food_weights")
     private val KEY_FEEDING_MAX_COUNT = androidx.datastore.preferences.core.intPreferencesKey("feeding_max_count")
     private val KEY_FEEDING_PERIOD_MIN = androidx.datastore.preferences.core.intPreferencesKey("feeding_period_min")
     private val KEY_FEEDING_PERIOD_MAX = androidx.datastore.preferences.core.intPreferencesKey("feeding_period_max")
@@ -589,6 +592,12 @@ class PetConfig private constructor(
             feedingEnabled = prefs[KEY_FEEDING_ENABLED] ?: ConfigDefaults.FEEDING_ENABLED,
             feedingFishScale = prefs[KEY_FEEDING_FISH_SCALE] ?: ConfigDefaults.FEEDING_FISH_SCALE,
             feedingFishAlpha = (prefs[KEY_FEEDING_FISH_ALPHA] ?: ConfigDefaults.FEEDING_FISH_ALPHA).coerceIn(0f, 100f),
+            feedingFoodWeights = runCatching {
+                val json = org.json.JSONObject(prefs[KEY_FEEDING_FOOD_WEIGHTS] ?: "{}")
+                json.keys().asSequence().mapNotNull { key ->
+                    (json.opt(key) as? Number)?.toInt()?.coerceIn(0, 100)?.let { key to it }
+                }.toMap()
+            }.getOrDefault(emptyMap()),
             feedingMaxCount = (prefs[KEY_FEEDING_MAX_COUNT] ?: ConfigDefaults.FEEDING_MAX_COUNT).coerceIn(1, 100),
             feedingPeriodMin = (prefs[KEY_FEEDING_PERIOD_MIN] ?: ConfigDefaults.FEEDING_PERIOD_MIN).coerceIn(1, 3600),
             feedingPeriodMax = (prefs[KEY_FEEDING_PERIOD_MAX] ?: ConfigDefaults.FEEDING_PERIOD_MAX).coerceIn(1, 3600),
@@ -742,6 +751,7 @@ class PetConfig private constructor(
             prefs[KEY_FEEDING_FISH_SCALE] = updated.feedingFishScale
             prefs[KEY_FEEDING_FISH_ALPHA] = updated.feedingFishAlpha
             prefs[KEY_FEEDING_MAX_COUNT] = updated.feedingMaxCount
+            prefs[KEY_FEEDING_FOOD_WEIGHTS] = org.json.JSONObject(updated.feedingFoodWeights).toString()
             prefs[KEY_FEEDING_PERIOD_MIN] = updated.feedingPeriodMin
             prefs[KEY_FEEDING_PERIOD_MAX] = updated.feedingPeriodMax
             prefs[KEY_FEEDING_AUTO_EXPIRE] = updated.feedingAutoExpire
@@ -778,7 +788,7 @@ class PetConfig private constructor(
     suspend fun resetFromBounds(petBounds: PetBounds, page: SettingsPage, rangeAdaptOnly: Boolean? = null, onlyKey: String? = null) {
         val b = petBounds.getBlocking(page)
         update { c ->
-            var nc = c
+            var nc = if (page == SettingsPage.FEEDING && onlyKey == null) c.copy(feedingFoodWeights = emptyMap()) else c
             b.sliders.forEach { s ->
                 if (onlyKey != null && s.key != onlyKey) return@forEach
                 if (page == SettingsPage.RANGE && rangeAdaptOnly != null) {

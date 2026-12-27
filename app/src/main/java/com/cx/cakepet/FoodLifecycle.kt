@@ -15,15 +15,22 @@ internal object FoodLifecycle {
         }.toList()
     }
     fun isLifecycle(fn: JSONObject) = fn.optString("scope") == "food" && fn.optBoolean("foodLifecycle")
-    fun stage(fn: JSONObject, event: String): JSONObject =
-        EngineRegistry.objects(fn.optJSONArray("actions")).first { it.optString("foodPhase") == event }
+    fun stageOrNull(fn: JSONObject, event: String): JSONObject? =
+        EngineRegistry.objects(fn.optJSONArray("actions")).firstOrNull { it.optString("foodPhase") == event }
+    fun stage(fn: JSONObject, event: String): JSONObject = stageOrNull(fn, event) ?: phase(event).also {
+        val actions = fn.optJSONArray("actions") ?: JSONArray().also { array -> fn.put("actions", array) }
+        actions.put(it)
+    }
     fun stageLabel(event: String) = if (event == CREATED) "食物出现时" else "食物被吃时"
     private fun phase(id: String, actions: JSONArray = JSONArray()) = JSONObject()
         .put("type", ActionTree.SEQUENCE).put("foodPhase", id).put("conditions", event(id)).put("actions", actions)
 
     /** Convert only the editor's draft; do not overwrite installed player material automatically. */
     fun prepare(fn: JSONObject, preserveLegacyGrowth: Boolean = false): JSONObject {
-        if (isLifecycle(fn)) return fn
+        if (isLifecycle(fn)) {
+            stage(fn, CREATED); stage(fn, EATEN)
+            return fn
+        }
         val oldActions = fn.optJSONArray("actions") ?: JSONArray()
         val oldCondition = fn.optJSONObject("conditions")
         val simple = oldCondition == null || oldCondition.optString("event") == CREATED ||
@@ -43,10 +50,24 @@ internal object FoodLifecycle {
     fun needsLegacyGrowth(root: JSONObject): Boolean = entries(root).any { (_, fn) ->
         !isLifecycle(fn) || fn.toString().contains("event.foodOwner.config.feedGrow")
     }
+    fun weightKey(packId: String, functionId: String) = "$packId/$functionId"
+    fun weight(config: PetConfigData, packId: String, functionId: String): Int =
+        (config.feedingFoodWeights[weightKey(packId, functionId)] ?: 1).coerceIn(0, 100)
+    fun choose(candidates: List<Pair<String, JSONObject>>, config: PetConfigData, packId: String): Pair<String, JSONObject>? {
+        val eligible = candidates.filter { weight(config, packId, it.first) > 0 }
+        val total = eligible.sumOf { weight(config, packId, it.first).toLong() }
+        if (total <= 0) return null
+        var draw = kotlin.random.Random.nextLong(total)
+        for (candidate in eligible) {
+            draw -= weight(config, packId, candidate.first).toLong()
+            if (draw < 0) return candidate
+        }
+        return null
+    }
     /** An authored food with no display animation cannot produce a visible food instance. */
     fun spawnCandidates(root: JSONObject): List<Pair<String, JSONObject>> = entries(root).filter { (_, fn) ->
         FunctionSwitches.effective(root, fn) &&
-            ActionTree.leaves(if (isLifecycle(fn)) stage(fn, CREATED).optJSONArray("actions") else fn.optJSONArray("actions"))
+            ActionTree.leaves(if (isLifecycle(fn)) stageOrNull(fn, CREATED)?.optJSONArray("actions") else fn.optJSONArray("actions"))
                 .any { it.optString("type") == "animation.set" }
     }
 }

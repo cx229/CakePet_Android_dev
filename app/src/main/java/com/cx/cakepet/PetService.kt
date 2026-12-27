@@ -1858,12 +1858,16 @@ class PetService : Service() {
         removeFish(current)
     }
 
-    private fun spawnFish(c: PetConfigData, roleId: String) {
+    private fun spawnFish(c: PetConfigData, roleId: String, foodFunctionId: String? = null) {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
         val root = manager.currentPack.functionConfig
         val lifecycleMode = root != null && FoodLifecycle.entries(root).any { FoodLifecycle.isLifecycle(it.second) }
-        val selectedFood = if (lifecycleMode && root != null) FoodLifecycle.spawnCandidates(root).randomOrNull() ?: return else null
+        val selectedFood = if (lifecycleMode && root != null) {
+            val candidates = FoodLifecycle.spawnCandidates(root)
+            if (foodFunctionId != null) candidates.firstOrNull { it.first == foodFunctionId } ?: return
+            else FoodLifecycle.choose(candidates, c, descriptorForRole(roleId)?.id.orEmpty()) ?: return
+        } else null
         val selectedId = selectedFood?.first
         var initialMode: String? = null
         var initialName: String? = selectedFood?.second?.optString("name")?.takeIf { it.isNotBlank() }
@@ -2096,11 +2100,17 @@ class PetService : Service() {
     }
 
     // 交互菜单「投食」：立即刷出一条【本角色】支鱼（受该角色最大数量约束），并重置该角色随机刷出计时（关闭浮窗由调用方处理）。
-    fun feedNow(roleId: String? = null) {
+    internal fun foodChoices(roleId: String): List<Pair<String, String>> {
+        val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return emptyList()
+        if (FoodLifecycle.entries(root).none { FoodLifecycle.isLifecycle(it.second) }) return emptyList()
+        return FoodLifecycle.spawnCandidates(root).map { (id, fn) -> id to fn.optString("name", id) }
+    }
+
+    fun feedNow(roleId: String? = null, foodFunctionId: String? = null) {
         val rt = roleId?.let { engines[it] } ?: return
         val c = rt.config.getBlocking()
         if (fishLayers.count { it.roleId == rt.roleId } < c.feedingMaxCount) {
-            spawnFish(c, rt.roleId)
+            spawnFish(c, rt.roleId, foodFunctionId)
         }
         // 仅当该角色自动刷出运行中才重置计时：取消待触发的随机刷出，从当前时刻重新排程。
         if (rt.fishSpawning) {

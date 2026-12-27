@@ -23,6 +23,24 @@ class PetMenu(
     private val petView: PetView,
     private val roleId: String
 ) {
+    private fun chooseFood(anchor: View) {
+        val choices = service.foodChoices(roleId)
+        if (choices.size <= 1) {
+            service.feedNow(roleId, choices.firstOrNull()?.first)
+            dismiss()
+            return
+        }
+        android.widget.PopupMenu(anchor.context, anchor).apply {
+            choices.forEachIndexed { index, choice -> menu.add(0, index + 1, index, choice.second) }
+            setOnMenuItemClickListener { item ->
+                choices.getOrNull(item.itemId - 1)?.let { service.feedNow(roleId, it.first) }
+                dismiss()
+                true
+            }
+            show()
+        }
+    }
+
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: FrameLayout? = null
     private var menuView: View? = null
@@ -50,7 +68,7 @@ class PetMenu(
     // resources，因此必须手动用覆盖 Configuration 的方式把 night 状态（系统夜间 + 用户强制开关）
     // 应用到 inflate 用的 Context，否则浮窗不会跟随夜间模式（尤其是“强制”开关）。
     private fun nightAwareContext(): Context {
-        val cfg = service.currentConfig()
+        val cfg = service.currentConfig(roleId)
         val base = service
         val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -120,7 +138,7 @@ class PetMenu(
     private fun buildMenu(ctx: Context): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_menu, null)
         // 三个开关：点击穿透 / 重力·抛掷 / 体感重力（与设置页同数据源，即时生效）
-        val cfg = service.currentConfig()
+        val cfg = service.currentConfig(roleId)
         val swCt = v.findViewById<android.widget.Switch>(R.id.sw_clickthrough)
         val swG = v.findViewById<android.widget.Switch>(R.id.sw_gravity)
         val swT = v.findViewById<android.widget.Switch>(R.id.sw_tilt)
@@ -130,18 +148,18 @@ class PetMenu(
         v.findViewById<View>(R.id.menu_switch_clickthrough).setOnClickListener {
             val next = !swCt.isChecked
             swCt.isChecked = next
-            service.updateConfig { copy(clickThrough = next) }
+            service.updateConfig(roleId) { copy(clickThrough = next) }
         }
         v.findViewById<View>(R.id.menu_switch_gravity).setOnClickListener {
             val next = !swG.isChecked
             swG.isChecked = next
-            service.updateConfig { copy(gravityEnabled = next) }
+            service.updateConfig(roleId) { copy(gravityEnabled = next) }
         }
         v.findViewById<View>(R.id.menu_switch_tilt).setOnClickListener {
             val next = !swT.isChecked
             swT.isChecked = next
             // 体感重力只切换 tiltGravity 标志，不改动四边定向重力配置（见 PetPhysics/PetService）
-            service.updateConfig { copy(tiltGravity = next) }
+            service.updateConfig(roleId) { copy(tiltGravity = next) }
         }
         // Menu and double tap request the same environment-specific function.
         v.findViewById<View>(R.id.menu_pat).setOnClickListener {
@@ -246,11 +264,11 @@ class PetMenu(
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_interact, null)
         // 定格-交互：控制全部定格显示层是否可点击交互（默认关=纯显示不可点击），即时生效
         val swFd = v.findViewById<android.widget.Switch>(R.id.sw_freezeinteract)
-        swFd.isChecked = service.currentConfig().freezeDraggable
+        swFd.isChecked = service.currentConfig(roleId).freezeDraggable
         v.findViewById<View>(R.id.menu_switch_freezeinteract).setOnClickListener {
             val next = !swFd.isChecked
             swFd.isChecked = next
-            service.updateConfig { copy(freezeDraggable = next) }
+            service.updateConfig(roleId) { copy(freezeDraggable = next) }
         }
         v.findViewById<View>(R.id.act_back).setOnClickListener {
             interactView?.visibility = View.GONE
@@ -267,22 +285,19 @@ class PetMenu(
             freezeMoreView?.visibility = View.VISIBLE
         }
         // 投食：立即刷出一条【本角色】支鱼并重置随机刷出计时，随即关闭浮窗（与分身操作一致：避免浮窗遮挡）。
-        v.findViewById<View>(R.id.feed_now).setOnClickListener {
-            service.feedNow(roleId)
-            dismiss()
-        }
+        v.findViewById<View>(R.id.feed_now).setOnClickListener { anchor -> chooseFood(anchor) }
         // 重置大小：把宠物大小恢复为用户默认值（所有分身共享、即时生效），随即关闭浮窗
         v.findViewById<View>(R.id.reset_size).setOnClickListener {
-            service.resetPetScaleToDefault()
+            service.resetPetScaleToDefault(roleId)
             dismiss()
         }
         // 投食-刷新：开关投食随机掉落（与食物浮窗同逻辑）
         val swFr = v.findViewById<android.widget.Switch>(R.id.sw_feedrefresh)
-        swFr.isChecked = service.currentConfig().feedingEnabled
+        swFr.isChecked = service.currentConfig(roleId).feedingEnabled
         v.findViewById<View>(R.id.menu_switch_feedrefresh).setOnClickListener {
             val next = !swFr.isChecked
             swFr.isChecked = next
-            service.updateConfig { copy(feedingEnabled = next) }
+            service.updateConfig(roleId) { copy(feedingEnabled = next) }
         }
         // 投食-更多：进入投食-更多子页（投食/重置大小/归位/清空/刷新开关/设置）
         v.findViewById<View>(R.id.feed_more).setOnClickListener {
@@ -299,21 +314,21 @@ class PetMenu(
         // 简称随角色独立：取当前菜单所属实例的 shortName（缺省“酥”）。
         val s = RoleStore.resolveShortName(service, roleId)
         v.findViewById<View>(R.id.pet_zero).setOnClickListener {
-            service.updateConfig { copy(petCount = PET_COUNT_MIN) }
+            service.updateConfig(roleId) { copy(petCount = PET_COUNT_MIN) }
             dismiss()
             toast("「$s」已归零")
         }
         v.findViewById<View>(R.id.pet_minus).setOnClickListener {
-            val cur = service.currentConfig().petCount
+            val cur = service.currentConfig(roleId).petCount
             if (cur <= PET_COUNT_MIN) { dismiss(); toast("「$s」不能再少了"); return@setOnClickListener }
-            service.updateConfig { copy(petCount = cur - 1) }
+            service.updateConfig(roleId) { copy(petCount = cur - 1) }
             dismiss()
             toast("「$s」数量：" + (cur - 1))
         }
         v.findViewById<View>(R.id.pet_plus).setOnClickListener {
-            val cur = service.currentConfig().petCount
+            val cur = service.currentConfig(roleId).petCount
             if (cur >= PET_COUNT_MAX) { dismiss(); toast("「$s」不能再多了"); return@setOnClickListener }
-            service.updateConfig { copy(petCount = cur + 1) }
+            service.updateConfig(roleId) { copy(petCount = cur + 1) }
             dismiss()
             toast("「$s」数量：" + (cur + 1))
         }
@@ -327,11 +342,11 @@ class PetMenu(
     private fun buildFreezeMore(ctx: Context, snap: PetView.FreezeSnapshot?): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_freeze_more, null)
         val swFd = v.findViewById<android.widget.Switch>(R.id.sw_freezeinteract)
-        swFd.isChecked = service.currentConfig().freezeDraggable
+        swFd.isChecked = service.currentConfig(roleId).freezeDraggable
         v.findViewById<View>(R.id.menu_switch_freezeinteract).setOnClickListener {
             val next = !swFd.isChecked
             swFd.isChecked = next
-            service.updateConfig { copy(freezeDraggable = next) }
+            service.updateConfig(roleId) { copy(freezeDraggable = next) }
         }
         v.findViewById<View>(R.id.fm_back).setOnClickListener {
             freezeMoreView?.visibility = View.GONE
@@ -364,22 +379,19 @@ class PetMenu(
     private fun buildFeedMore(ctx: Context): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_feed_more, null)
         val swFr = v.findViewById<android.widget.Switch>(R.id.sw_feedrefresh)
-        swFr.isChecked = service.currentConfig().feedingEnabled
+        swFr.isChecked = service.currentConfig(roleId).feedingEnabled
         v.findViewById<View>(R.id.menu_switch_feedrefresh).setOnClickListener {
             val next = !swFr.isChecked
             swFr.isChecked = next
-            service.updateConfig { copy(feedingEnabled = next) }
+            service.updateConfig(roleId) { copy(feedingEnabled = next) }
         }
         v.findViewById<View>(R.id.fdm_back).setOnClickListener {
             feedMoreView?.visibility = View.GONE
             interactView?.visibility = View.VISIBLE
         }
-        v.findViewById<View>(R.id.feed_now).setOnClickListener {
-            service.feedNow(roleId)
-            dismiss()
-        }
+        v.findViewById<View>(R.id.feed_now).setOnClickListener { anchor -> chooseFood(anchor) }
         v.findViewById<View>(R.id.reset_size).setOnClickListener {
-            service.resetPetScaleToDefault()
+            service.resetPetScaleToDefault(roleId)
             dismiss()
         }
         v.findViewById<View>(R.id.feed_reset).setOnClickListener {
