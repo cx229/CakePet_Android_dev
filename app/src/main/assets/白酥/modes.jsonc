@@ -8,6 +8,7 @@
   ],
   "decodeTarget": 256,
   "anchorRes": 128,
+  "sourceRes": 1000,
   "note": "白酥：CakePet 通用模板角色。使用 1.21 条件与嵌套行为配置，动画帧和碎碎念资源保持独立。",
   "usage": "functions 定义独立功能的条件与行为。行为支持顺序执行、按优先顺序选择、随机选择及嵌套执行条件；compoundConditions 定义可复用条件，rules 描述同一条件场景的功能执行关系。",
   "gestureSchema": 1,
@@ -2545,7 +2546,7 @@
             60,
             100
           ],
-          "anchorY": -30,
+          "anchorY": -234,
           "verticalAlign": "top"
         },
         {
@@ -2554,7 +2555,7 @@
             40,
             60
           ],
-          "anchorY": -15,
+          "anchorY": -117,
           "verticalAlign": "top"
         },
         {
@@ -2579,7 +2580,7 @@
             340,
             370
           ],
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         },
         {
@@ -2588,7 +2589,7 @@
             340,
             370
           ],
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         }
       ]
@@ -2602,7 +2603,7 @@
         {
           "res": "提起/lift_up-4.png",
           "delay": 200,
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         }
       ]
@@ -2616,7 +2617,7 @@
         {
           "res": "提起/lift_up-6.png",
           "delay": 300,
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         }
       ]
@@ -2630,7 +2631,7 @@
         {
           "res": "提起/lift_up-3.png",
           "delay": 200,
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         }
       ]
@@ -2644,7 +2645,7 @@
         {
           "res": "提起/lift_up-5.png",
           "delay": 300,
-          "anchorY": 50,
+          "anchorY": 391,
           "verticalAlign": "top"
         }
       ]
@@ -2661,7 +2662,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         },
         {
@@ -2670,7 +2671,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         },
         {
@@ -2679,7 +2680,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         },
         {
@@ -2688,7 +2689,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         },
         {
@@ -2697,7 +2698,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         },
         {
@@ -2706,7 +2707,7 @@
             30,
             34
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "center"
         }
       ]
@@ -2858,7 +2859,7 @@
             70,
             80
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -2867,7 +2868,7 @@
             70,
             80
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         }
       ]
@@ -2979,7 +2980,7 @@
             105,
             110
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -2988,7 +2989,7 @@
             100,
             110
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -2997,7 +2998,7 @@
             100,
             110
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3006,7 +3007,7 @@
             105,
             110
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3015,7 +3016,7 @@
             105,
             110
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         }
       ]
@@ -3091,7 +3092,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3100,7 +3101,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3109,7 +3110,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3118,7 +3119,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3127,7 +3128,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3136,7 +3137,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         }
       ]
@@ -3246,7 +3247,7 @@
             1000,
             5000
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3255,7 +3256,7 @@
             30,
             40
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头/probe_head-2.png",
@@ -3263,7 +3264,7 @@
             150,
             300
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3272,12 +3273,12 @@
             30,
             40
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头/probe_head-1.png",
           "delay": 120,
-          "anchorY": 11
+          "anchorY": 86
         }
       ]
     },
@@ -3336,7 +3337,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3345,7 +3346,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         },
         {
@@ -3354,7 +3355,7 @@
             90,
             100
           ],
-          "anchorY": 11,
+          "anchorY": 86,
           "verticalAlign": "top"
         }
       ]
@@ -3396,7 +3397,7 @@
         {
           "res": "探头投食吸引/probe_food_attract-1.png",
           "delay": 120,
-          "anchorY": 11
+          "anchorY": 86
         }
       ]
     },
@@ -3473,7 +3474,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-2.png",
@@ -3481,7 +3482,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-3.png",
@@ -3489,7 +3490,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-4.png",
@@ -3497,7 +3498,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-5.png",
@@ -3505,7 +3506,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-6.png",
@@ -3513,7 +3514,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         }
       ]
     },
@@ -3752,7 +3753,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-2.png",
@@ -3760,7 +3761,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-3.png",
@@ -3768,7 +3769,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-4.png",
@@ -3776,7 +3777,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-5.png",
@@ -3784,7 +3785,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-6.png",
@@ -3792,7 +3793,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         }
       ]
     },
@@ -3869,7 +3870,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-2.png",
@@ -3877,7 +3878,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-3.png",
@@ -3885,7 +3886,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-4.png",
@@ -3893,7 +3894,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-5.png",
@@ -3901,7 +3902,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         },
         {
           "res": "探头宕机/probe_thinking-6.png",
@@ -3909,7 +3910,7 @@
             60,
             70
           ],
-          "anchorY": 11
+          "anchorY": 86
         }
       ]
     }

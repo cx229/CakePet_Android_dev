@@ -132,8 +132,8 @@ class RoleAnimationPreview(context: Context) : View(context) {
         val pictureX = (referenceAnchor.first - anchor.first) * ratio
         val pictureY = (referenceAnchor.second - anchor.second) * ratio
         val bitmapRect = RectF(canvasLeft + pictureX, canvasTop + pictureY,
-            canvasLeft + resolution * ratio + pictureX,
-            canvasTop + resolution * ratio + pictureY)
+            canvasLeft + bounds.width() * ratio + pictureX,
+            canvasTop + bounds.height() * ratio + pictureY)
         // Canvas outline belongs behind the art, with a heavier dashed stroke
         // than the fine content boundary. Both still follow their own motion.
         if (showGuides) {
@@ -165,7 +165,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.color = resources.getColor(R.color.cp_preview_hud_text, context.theme)
         paint.textSize = 9f * scaled
-        listOf("画布：灰色虚线", "内容：蓝色边框", "锚点：红色十字",
+        listOf("比例参考：灰色虚线", "图片：蓝色边框", "锚点：红色十字",
             "锚点：(${anchor.first}, ${anchor.second})", "位移：($dx, $dy)")
             .forEachIndexed { i, label -> canvas.drawText(label, dp(8f), dp(13f + i * 13f), paint) }
 

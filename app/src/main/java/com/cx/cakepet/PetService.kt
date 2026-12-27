@@ -142,7 +142,8 @@ class PetService : Service() {
         val time: Long = System.currentTimeMillis(),  // 投食（支鱼）掉落的时刻，供食物浮窗顶部展示
         val borderView: View? = null,   // 投喂边框开关开启时的红色真实窗口边框（NOT_TOUCHABLE）
         var expireRunnable: Runnable? = null,
-        var visual: ImageModeManager.ModeVisual? = null, // 统一裁剪位图及其逻辑尺寸
+        var frameAnchorX: Float = 0f,
+        var frameAnchorY: Float = 0f,
         var animation: ImageModeManager.ModeClip? = null, // 每条食物自己的完整 Mode 播放位置
         var modeId: String = "",         // 当前食物动画入口
         var foodName: String = modeId,   // 独立于动画的食物名称；创建后只由名称行为修改
@@ -747,23 +748,24 @@ class PetService : Service() {
                 }
                 val roleFacts = pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
                     val lp = inst.displayLp ?: return@mapNotNull null
-                    Triple(inst, lp, inst.view.roleObjectFacts() + mapOf("x" to (lp.x + lp.width / 2f), "y" to (lp.y + lp.height / 2f)))
+                    Triple(inst, inst.view.interactionRect(), inst.view.roleObjectFacts() + mapOf("x" to inst.view.physics.x, "y" to inst.view.physics.y))
                 }
                 for (inst in pets) {
                     val v = inst.view
                     val lp = inst.displayLp
                     v.configuredVisible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId)
                     if (!v.usesFunctionEngine) continue
-                    val cx = (lp?.x ?: 0) + (lp?.width ?: 0) / 2f
-                    val cy = (lp?.y ?: 0) + (lp?.height ?: 0) / 2f
+                    val cx = v.physics.x
+                    val cy = v.physics.y
                     val area = roleActivityRect(inst.roleId)
-                    val ownWidth = (lp?.width ?: 1).coerceAtLeast(1).toFloat()
-                    val ownHeight = (lp?.height ?: 1).coerceAtLeast(1).toFloat()
+                    val body = v.interactionRect()
+                    val ownWidth = body.width().coerceAtLeast(1f)
+                    val ownHeight = body.height().coerceAtLeast(1f)
                     v.updateRoleQuery(if (!v.configuredVisible) emptyList() else roleFacts.filter { it.first.view !== v }.map { (_, otherLp, facts) ->
                         val x = (facts["x"] as Number).toFloat(); val y = (facts["y"] as Number).toFloat()
                         val dx = x - cx; val dy = y - cy
-                        val gx = (kotlin.math.abs(dx) - (ownWidth + otherLp.width) / 2f).coerceAtLeast(0f)
-                        val gy = (kotlin.math.abs(dy) - (ownHeight + otherLp.height) / 2f).coerceAtLeast(0f)
+                        val gx = maxOf(0f, otherLp.left - body.right, body.left - otherLp.right)
+                        val gy = maxOf(0f, otherLp.top - body.bottom, body.top - otherLp.bottom)
                         val gap = kotlin.math.hypot(gx, gy) / ownWidth
                         facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap, "distancePx" to kotlin.math.hypot(gx,gy),
                             "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
@@ -773,8 +775,8 @@ class PetService : Service() {
                         val y = fish.lp.y + fish.lp.height / 2f
                         val dx = x - cx; val dy = y - cy
                         mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
-                            "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
-                            "distancePx" to kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)),
+                            "gapWidths" to (kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))) / ownWidth),
+                            "distancePx" to kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))),
                             "viewWidth" to fish.lp.width, "viewHeight" to fish.lp.height, "alpha" to (fish.lp.alpha * 100f),
                             "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
                             "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
@@ -1200,8 +1202,9 @@ class PetService : Service() {
             baseX = (vis.left + vis.right) / 2f - w / 2f + index * 12f
             baseY = vis.bottom.toFloat() - h
         }
-        view.physics.x = baseX
-        view.physics.y = baseY
+        val (anchorX, anchorY) = view.getBaseAnchorScaled()
+        view.physics.x = baseX + anchorX
+        view.physics.y = baseY + anchorY
         if (view.hitMode == ConfigDefaults.HIT_CORE) {
             // 核心：控制窗缩到脚盒（控制层几何），与显示矩形无关。
             val r = view.controlWindowRect()
@@ -1405,17 +1408,30 @@ class PetService : Service() {
             ImageModeManager(this, pack)
         }
 
-    /** 投喂实体的显示仍归引擎管理；图片及裁剪从通用 Mode 图像缓存取得。 */
-    private fun fishFrame(layer: FishLayer): Bitmap? {
-        val visual = layer.visual ?: return null
-        val clip = layer.animation ?: return visual.first
-        return visual.frames[clip.currentVisualKey]
-    }
-
     private fun tickFishModes(dtMs: Long) {
         for (layer in fishLayers) {
-            if (layer.animation?.advance(dtMs)?.changed == true) {
-                fishFrame(layer)?.let { layer.iv.setImageBitmap(it) }
+            if (layer.animation?.advance(dtMs)?.changed == true) syncFishFrame(layer, roleConfig(layer.roleId))
+        }
+    }
+
+    private fun syncFishFrame(layer: FishLayer, c: PetConfigData) {
+        val clip = layer.animation ?: return
+        val bitmap = clip.currentBitmap() ?: return
+        val (w, h) = fishDisplaySize(clip, c)
+        val (ax, ay) = fishAnchor(clip, w, h)
+        val x = (layer.lp.x + layer.frameAnchorX - ax).toInt()
+        val y = (layer.lp.y + layer.frameAnchorY - ay).toInt()
+        layer.frameAnchorX = ax
+        layer.frameAnchorY = ay
+        layer.iv.setImageBitmap(bitmap)
+        layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
+        if (setWindowGeometry(layer.lp, x, y, w, h)) {
+            try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
+            layer.borderView?.let { bv ->
+                val blp = bv.layoutParams as? WindowManager.LayoutParams ?: return@let
+                if (setWindowGeometry(blp, x, y, w, h)) {
+                    try { windowManager.updateViewLayout(bv, blp) } catch (_: Exception) {}
+                }
             }
         }
     }
@@ -1426,11 +1442,16 @@ class PetService : Service() {
     }
 
     // 食物倍率作用于图像管理器返回的裁剪后逻辑尺寸，而非解码位图像素。
-    private fun fishDisplaySize(visual: ImageModeManager.ModeVisual, c: PetConfigData): Pair<Int, Int> {
+    private fun fishDisplaySize(clip: ImageModeManager.ModeClip, c: PetConfigData): Pair<Int, Int> {
         val scale = c.feedingFishScale.coerceAtLeast(0.01f)
-        val wpx = (visual.logicalWidth * scale).toInt().coerceAtLeast(1)
-        val hpx = (visual.logicalHeight * scale).toInt().coerceAtLeast(1)
-        return wpx to hpx
+        val (w, h) = clip.currentBitmapSize()
+        return (w * scale).toInt().coerceAtLeast(1) to (h * scale).toInt().coerceAtLeast(1)
+    }
+
+    private fun fishAnchor(clip: ImageModeManager.ModeClip, w: Int, h: Int): Pair<Float, Float> {
+        val (lw, lh) = clip.currentBitmapSize()
+        val (ax, ay) = clip.currentAnchor()
+        return ax * w.toFloat() / lw.coerceAtLeast(1) to ay * h.toFloat() / lh.coerceAtLeast(1)
     }
 
     // 资源包切换时重载食物 Mode 与帧缓存（避免不同角色之间串图）。
@@ -1452,23 +1473,10 @@ class PetService : Service() {
     private fun applyFoodMode(layer: FishLayer, modeId: String): Boolean {
         val manager = modeAssetsForRole(layer.roleId)
         val clip = manager.createClip(modeId) ?: return false
-        val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return false
+        if (clip.currentBitmap() == null) return false
         layer.modeId = modeId
         layer.animation = clip
-        layer.visual = visual
-        layer.iv.setImageBitmap(fishFrame(layer))
-        val c = roleConfig(layer.roleId)
-        val (w, h) = fishDisplaySize(visual, c)
-        layer.lp.width = w
-        layer.lp.height = h
-        layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
-        try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
-        layer.borderView?.let { bv ->
-            val blp = bv.layoutParams as? WindowManager.LayoutParams
-            blp?.width = w; blp?.height = h
-            blp?.x = layer.lp.x; blp?.y = layer.lp.y
-            try { windowManager.updateViewLayout(bv, blp) } catch (_: Exception) {}
-        }
+        syncFishFrame(layer, roleConfig(layer.roleId))
         return true
     }
 
@@ -1806,7 +1814,7 @@ class PetService : Service() {
 
     private fun spawnFish(c: PetConfigData, roleId: String, foodFunctionId: String? = null) {
         val manager = modeAssetsForRole(roleId)
-        val iv = ImageView(this)
+        val iv = ScaledFoodView(this, manager.displayCanvasSide)
         val root = manager.currentPack.functionConfig
         val lifecycleMode = root != null && FoodLifecycle.entries(root).any { FoodLifecycle.isLifecycle(it.second) }
         val selectedFood = if (lifecycleMode && root != null) {
@@ -1828,11 +1836,12 @@ class PetService : Service() {
         }
         engine?.dispatch(FoodLifecycle.CREATED, onlyFunction = selectedId)
         val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
-        val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
-        val (wpx, hpx) = fishDisplaySize(visual, c)
+        val bitmap = clip.currentBitmap() ?: return
+        val (wpx, hpx) = fishDisplaySize(clip, c)
+        val (anchorX, anchorY) = fishAnchor(clip, wpx, hpx)
         iv.apply {
-            setImageBitmap(visual.frames[clip.currentVisualKey])
+            setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_XY
             imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
         }
@@ -1842,7 +1851,7 @@ class PetService : Service() {
             flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
+                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or WindowManager.LayoutParams.FLAG_SCALED
             gravity = Gravity.TOP or Gravity.START
             width = wpx
             height = hpx
@@ -1880,7 +1889,7 @@ class PetService : Service() {
         }
         iv.setOnTouchListener(fishDragListener)
         try { windowManager.addView(iv, lp) } catch (_: Exception) { return }
-        val layer = FishLayer(iv, lp, visual = visual, animation = clip, modeId = modeId,
+        val layer = FishLayer(iv, lp, frameAnchorX = anchorX, frameAnchorY = anchorY, animation = clip, modeId = modeId,
             foodName = initialName ?: modeId, packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId,
             foodFunctionId = selectedId, foodLifecycle = selectedFood?.second?.let(FoodLifecycle::isLifecycle) == true)
         fishLayers.add(layer)
@@ -1987,17 +1996,7 @@ class PetService : Service() {
     private fun applyFishScaleAlpha(rt: RoleRuntime) {
         val c = rt.config.getBlocking()
         for (layer in fishLayers.filter { it.roleId == rt.roleId }) {
-            val visual = layer.visual ?: continue
-            val (wpx, hpx) = fishDisplaySize(visual, c)
-            layer.lp.width = wpx
-            layer.lp.height = hpx
-            layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
-            try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
-            layer.borderView?.let { bv ->
-                val blp = bv.layoutParams as? WindowManager.LayoutParams
-                blp?.width = layer.lp.width; blp?.height = layer.lp.height
-                try { windowManager.updateViewLayout(bv, blp) } catch (_: Exception) {}
-            }
+            syncFishFrame(layer, c)
         }
     }
 
@@ -2574,8 +2573,9 @@ class PetService : Service() {
     private fun syncPetGeometry(inst: PetInstance) {
         val v = inst.view
         val (w, h) = v.getBaseBitmapSize()
-        val x = v.physics.x.toInt()
-        val y = v.physics.y.toInt()
+        val rect = v.displayRect()
+        val x = rect.left.toInt()
+        val y = rect.top.toInt()
         val lp = inst.layoutParams
         val controlChanged = if (v.hitMode == ConfigDefaults.HIT_CORE) {
             val control = v.controlWindowRect()
@@ -2587,8 +2587,8 @@ class PetService : Service() {
         val displayChanged = dlp != null && setWindowGeometry(dlp, x, y, w, h)
         if (disp != null) {
             disp.syncBufferSize()
-            disp.displayLeft = v.physics.x
-            disp.displayTop = v.physics.y
+            disp.displayLeft = rect.left
+            disp.displayTop = rect.top
         }
         if (controlChanged && inst.controlAdded) {
             try { windowManager.updateViewLayout(v, lp) } catch (_: Exception) {}
@@ -2914,9 +2914,8 @@ class PetService : Service() {
                 grounded[inst.view] = p.maxY > vis.top + 10f &&
                     kotlin.math.abs(p.y - p.maxY) < 1.5f
                 val applied = imePetOffsets[inst.view] ?: 0
-                val oldY = Math.round(p.y)
-                val imageHeight = inst.view.height.takeIf { it > 0 }
-                    ?: inst.view.getBaseBitmapSize().second
+                val oldY = Math.round(inst.view.displayRect().top)
+                val imageHeight = inst.view.getBaseBitmapSize().second
                 val (newY, newOffset) = imePosition(oldY, imageHeight, applied,
                     mode, keyboardTop, vis, active, closingLocal, previousTop,
                     stretchTop, stretchSourceBottom, stretchTargetBottom)
@@ -3078,10 +3077,9 @@ class PetService : Service() {
             val followDevice = c.rotationAdaptMode == "device"
             pets.filter { it.roleId == roleId }.forEach { inst ->
                 val p = inst.view.physics
-                val (w, h) = inst.view.getBaseBitmapSize()
-                val (cx, cy) = mapped(p.x + w / 2f, p.y + h / 2f, source, dest, followDevice)
-                p.x = cx - w / 2f
-                p.y = cy - h / 2f
+                val (cx, cy) = mapped(p.x, p.y, source, dest, followDevice)
+                p.x = cx
+                p.y = cy
                 if (followDevice && turns != 0) {
                     if (p.isClimbing) inst.view.remapClimbWallForRotation(rotateSide(p.climbSide))
                     if (p.isSnapped) p.snapSide = rotateSide(p.snapSide)
@@ -3178,19 +3176,10 @@ class PetService : Service() {
         // 尺寸用固定基准 getBaseBitmapSize（globalMax×scale），不随帧变 → 不抖动/不横跳。
         val (w, h) = view.getBaseBitmapSize()
         val (ax, ay) = view.getBaseAnchorScaled()
-        view.physics.anchorOffX = ax
-        view.physics.anchorOffY = ay
-        // 旋转/脚朝向必须与实际渲染严格同源（stateRotation: flying>isClimbing>isSnapped>重力）。
-        // 之前只特判了吸附态，漏掉攀爬态——攀爬渲染用 climbRotation/climbSide（图被旋 90/270°、脚朝侧墙），
-        // 边界却按重力直立算，导致“哪条边是锚点边”错位：左右墙向下沿墙移动 时图底越出下边界才换墙。
-        val rotDeg = when {
-            view.physics.isSnapped -> view.snapRotation
-            view.physics.isClimbing -> view.climbRotation
-            else -> view.gravityRotation
-        }
-        val (halfW, halfH) = view.getRotatedHalfExtents(w, h, rotDeg)
-        val acx = ax - w / 2f
-        val acy = ay - h / 2f
+        val halfW = w / 2f
+        val halfH = h / 2f
+        val acx = ax - halfW
+        val acy = ay - halfH
         // 脚朝向：吸附态=snapSide(0底/1左/2右/3顶)，攀爬态=climbSide(同上)，非二者=gravityDir(0下/1左/2右/3上)。
         // 脚朝向的那一侧为【锚点边】：只约束“锚点(脚)不超可见区”，图底可越过屏幕外（探头/出界）；
         // 其余三侧仍为【PNG 四边】约束（图边不超可见区）。这样 sit 脚贴边、SNAP 脚贴边且身体下垂出界、
@@ -3251,7 +3240,7 @@ class PetService : Service() {
         val minY = rawMinY
         // Normal boundary updates clamp immediately; resizing first computes the
         // new contact point and bounds, then clamps exactly once.
-        view.physics.setBounds(minX - ax, minY - ay, maxX - ax, maxY - ay, clampPosition)
+        view.physics.setBounds(minX, minY, maxX, maxY, clampPosition)
         // 纯偏移吸附边界线（与边界偏移线/吸附环带同几何，不含图片 inset、不随脚朝向变）：
         // = 屏幕可见区 ± 用户偏移（按旋转重映射后的屏幕边偏移）。
         view.physics.setSnapBounds(

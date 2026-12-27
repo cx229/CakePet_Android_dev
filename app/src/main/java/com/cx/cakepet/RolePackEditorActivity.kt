@@ -1255,7 +1255,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val candidate = JSONObject(root.toString())
         edit(candidate)
         val visualsChanged = root.optJSONObject("modes")?.toString() != candidate.optJSONObject("modes")?.toString() ||
-            root.opt("anchorRes") != candidate.opt("anchorRes") || root.opt("decodeTarget") != candidate.opt("decodeTarget")
+            root.opt("anchorRes") != candidate.opt("anchorRes") || root.opt("sourceRes") != candidate.opt("sourceRes") || root.opt("decodeTarget") != candidate.opt("decodeTarget")
         val functionsChanged = root.optJSONObject("functions")?.toString() != candidate.optJSONObject("functions")?.toString() ||
             root.optJSONObject(CompoundConditions.FIELD)?.toString()!=candidate.optJSONObject(CompoundConditions.FIELD)?.toString()
         RolePackEditing.commit(this, id, draft, candidate)
@@ -1773,7 +1773,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val name = entry(box, "名称", root.optString("name"), compact = true)
             val short = entry(box, "简称", root.optString("shortName"), compact = true)
             val decode = entry(box, "图片解码尺寸 decodeTarget", root.optInt("decodeTarget").toString(), compact = true)
-            val anchor = entry(box, "逻辑尺寸 anchorRes", root.optInt("anchorRes", 128).toString(), compact = true)
+            val source = entry(box, "原图基准尺寸", root.optInt("sourceRes", 1000).toString(), compact = true)
+            val anchor = entry(box, "逻辑基准尺寸", root.optInt("anchorRes", 128).toString(), compact = true)
             val list = root.getJSONArray("authors")
             val author = entry(box, "作者（用逗号分隔）",
                 (0 until list.length()).joinToString(",") { list.getString(it) }, compact = true)
@@ -1782,7 +1783,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     json.put("name", name.text.toString().trim())
                     json.put("shortName", short.text.toString().trim())
                     json.put("decodeTarget", decode.text.toString().toInt())
-                    json.put("anchorRes", anchor.text.toString().toInt())
+                    json.put("sourceRes", source.text.toString().toInt().coerceAtLeast(1))
+                    json.put("anchorRes", anchor.text.toString().toInt().coerceAtLeast(1))
                     json.put("authors", JSONArray().also { arr ->
                         author.text.toString().split(",", "，").map { it.trim() }
                             .filter { it.isNotEmpty() }.forEach { arr.put(it) }
@@ -4290,11 +4292,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
             watch(min, "delay"); watch(max, "delay")
             val move = frameGroup(box, "帧位移", "水平正数向右，垂直正数向下。")
-            val (dx, dy) = frameFields(move, "水平 X", optional(first, "dx"), "垂直 Y", optional(first, "dy"), "0", "0")
+            val (dx, dy) = frameFields(move, "水平 X", optional(first, "dx"), "垂直 Y（原图像素）", optional(first, "dy"), "0", "0")
             watch(dx, "dx"); watch(dy, "dy")
             val anchor = frameGroup(box, "锚点位置", "水平距图片左侧，垂直距图片底部。")
-            val (ax, ay) = frameFields(anchor, "水平 X", optional(first, "anchorX"),
-                "垂直 Y", optional(first, "anchorY"), "自动居中", "图片底边")
+            val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(first, "anchorX"),
+                "垂直 Y（原图像素）", optional(first, "anchorY"), "自动居中", "图片底边")
             watch(ax, "anchorX"); watch(ay, "anchorY")
             val image = frameGroup(box, "图片处理")
             var transformValue = first.optString("transform", "none")
@@ -4379,10 +4381,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
             val move = frameGroup(box, "帧位移", "水平正数向右，垂直正数向下。")
             val (dx, dy) = frameFields(move, "水平 X", optional(frame, "dx"),
-                "垂直 Y", optional(frame, "dy"), "0", "0")
+                "垂直 Y（原图像素）", optional(frame, "dy"), "0", "0")
             val anchor = frameGroup(box, "锚点位置", "水平距图片左侧，垂直距图片底部。")
-            val (ax, ay) = frameFields(anchor, "水平 X", optional(frame, "anchorX"),
-                "垂直 Y", optional(frame, "anchorY"), "自动居中", "图片底边")
+            val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(frame, "anchorX"),
+                "垂直 Y（原图像素）", optional(frame, "anchorY"), "自动居中", "图片底边")
             val image = frameGroup(box, "图片处理")
             val transform = frameSelect(image, "图片变换", frameTransforms, frame.optString("transform", "none"))
             val align = frameSelect(image, "垂直对齐", frameAlignments, frame.optString("verticalAlign", "bottom"))
