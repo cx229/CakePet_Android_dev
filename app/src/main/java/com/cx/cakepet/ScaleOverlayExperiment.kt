@@ -69,8 +69,9 @@ internal object ScaleOverlayExperiment {
         frame?.let { return it }
         val manager = ImageModeManager(context,
             buildSpritePack(context, ConfigDefaults.DEFAULT_SPRITE_PACK))
-        val bitmap = manager.staticDisplayFrame()?.first ?: manager.currentBitmap()
-        requireNotNull(bitmap) { "内置素材包没有可显示的图片" }
+        val bitmap = requireNotNull(manager.staticDisplayFrame()?.first) {
+            "内置素材包没有可显示的图片"
+        }
         // Own a separate bitmap; never mutate/recycle material manager resources.
         val copy = requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))
         frame = copy
