@@ -74,7 +74,7 @@ jobs:
 
       - name: Select test variant
         run: |
-          if [[ "$GITHUB_REF_NAME" == "dev/2612112042-function-engine-config" || "$GITHUB_HEAD_REF" == "dev/2612112042-function-engine-config" ]]; then
+          if [[ "$GITHUB_REF_NAME" == "dev/2612112042-function-engine-config" || "$GITHUB_HEAD_REF" == "dev/2612112042-function-engine-config" || "$GITHUB_REF_NAME" == "dev/261227-preset-interactions" || "$GITHUB_HEAD_REF" == "dev/261227-preset-interactions" ]]; then
             echo "APK_VARIANT=dev" >> "$GITHUB_ENV"
             echo "APK_TASK=Dev" >> "$GITHUB_ENV"
           else

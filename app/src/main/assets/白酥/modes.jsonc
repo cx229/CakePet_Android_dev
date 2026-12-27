@@ -152,7 +152,17 @@
       },
       "actions": [
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "蠕动",
+            "摇头",
+            "趴着",
+            "走路",
+            "扒鱼",
+            "宕机"
+          ],
+          "avoidCurrent": true,
           "conditions": {
             "all": [
               {
@@ -170,25 +180,18 @@
                 ]
               }
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "静坐",
-                "蠕动",
-                "摇头",
-                "趴着",
-                "走路",
-                "扒鱼",
-                "宕机"
-              ],
-              "avoidCurrent": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "炸毛",
+            "摇头",
+            "趴着",
+            "宕机"
+          ],
+          "avoidCurrent": true,
           "conditions": {
             "all": [
               {
@@ -206,39 +209,21 @@
                 ]
               }
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "静坐",
-                "炸毛",
-                "摇头",
-                "趴着",
-                "宕机"
-              ],
-              "avoidCurrent": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "探头",
+            "宕机-探头"
+          ],
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               true
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "探头",
-                "宕机-探头"
-              ]
-            }
-          ]
+          }
         },
         {
           "type": "thinking.set",
@@ -648,7 +633,11 @@
       },
       "actions": [
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "轻晃提起"
+          ],
+          "interrupt": true,
           "conditions": {
             "all": [
               {
@@ -666,19 +655,14 @@
                 ]
               }
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "轻晃提起"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "中速向左提起"
+          ],
+          "interrupt": true,
           "conditions": {
             "all": [
               {
@@ -696,42 +680,28 @@
                 ]
               }
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "中速向左提起"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "快速向左提起"
+          ],
+          "interrupt": true,
           "conditions": {
-            "all": [
-              {
-                "compare": [
-                  "[self.relativeVx]",
-                  "<=",
-                  -3.5
-                ]
-              }
+            "compare": [
+              "[self.relativeVx]",
+              "<=",
+              -3.5
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "快速向左提起"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "中速向右提起"
+          ],
+          "interrupt": true,
           "conditions": {
             "all": [
               {
@@ -749,39 +719,21 @@
                 ]
               }
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "中速向右提起"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "快速向右提起"
+          ],
+          "interrupt": true,
           "conditions": {
-            "all": [
-              {
-                "compare": [
-                  "[self.relativeVx]",
-                  ">=",
-                  3.5
-                ]
-              }
+            "compare": [
+              "[self.relativeVx]",
+              ">=",
+              3.5
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "快速向右提起"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
           "type": "thinking.set",
@@ -1016,47 +968,32 @@
               },
               "actions": [
                 {
-                  "type": "actions.priority",
-                  "actions": [
-                    {
-                      "type": "actions.sequence",
-                      "conditions": {
-                        "compare": [
-                          "[self.snapped]",
-                          "==",
-                          false
-                        ]
-                      },
-                      "actions": [
-                        {
-                          "type": "animation.set",
-                          "modes": [
-                            "宕机"
-                          ],
-                          "interrupt": true
-                        }
-                      ]
-                    },
-                    {
-                      "type": "actions.sequence",
-                      "conditions": {
-                        "compare": [
-                          "[self.snapped]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "actions": [
-                        {
-                          "type": "animation.set",
-                          "modes": [
-                            "宕机-探头"
-                          ],
-                          "interrupt": true
-                        }
-                      ]
-                    }
-                  ]
+                  "type": "animation.set",
+                  "modes": [
+                    "宕机"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "宕机-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
                 },
                 {
                   "type": "thinking.set",
@@ -1159,185 +1096,56 @@
               },
               "actions": [
                 {
-                  "type": "actions.random",
-                  "actions": [
-                    {
-                      "type": "actions.sequence",
-                      "weight": 30,
-                      "actions": [
-                        {
-                          "type": "actions.priority",
-                          "actions": [
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  false
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "高兴"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            },
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  true
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "高兴-探头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "thinking.set",
-                          "policy": "hold",
-                          "pool": {
-                            "t021": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t022": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t019": {
-                              "min": 500,
-                              "max": 4000
-                            }
-                          }
-                        },
-                        {
-                          "type": "variable.set",
-                          "variable": "mood",
-                          "operation": "subtract",
-                          "value": 3
-                        }
-                      ]
+                  "type": "animation.set",
+                  "modes": [
+                    "高兴"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "高兴-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "t021": {
+                      "min": 500,
+                      "max": 4000
                     },
-                    {
-                      "type": "actions.sequence",
-                      "weight": 70,
-                      "actions": [
-                        {
-                          "type": "actions.priority",
-                          "actions": [
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  false
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸摸头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            },
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  true
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸摸头-探头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "thinking.set",
-                          "policy": "off",
-                          "pool": {
-                            "p001": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p002": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p003": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p004": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p005": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p006": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p007": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p008": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p009": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t033": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t040": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t041": {
-                              "min": 500,
-                              "max": 4000
-                            }
-                          }
-                        }
-                      ]
+                    "t022": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t019": {
+                      "min": 500,
+                      "max": 4000
                     }
-                  ]
+                  }
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "mood",
+                  "operation": "subtract",
+                  "value": 3
                 }
               ]
             },
@@ -1352,185 +1160,56 @@
               },
               "actions": [
                 {
-                  "type": "actions.random",
-                  "actions": [
-                    {
-                      "type": "actions.sequence",
-                      "weight": 30,
-                      "actions": [
-                        {
-                          "type": "actions.priority",
-                          "actions": [
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  false
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸头低落"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            },
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  true
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸头低落-探头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "thinking.set",
-                          "policy": "hold",
-                          "pool": {
-                            "t023": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t024": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t022": {
-                              "min": 500,
-                              "max": 4000
-                            }
-                          }
-                        },
-                        {
-                          "type": "variable.set",
-                          "variable": "mood",
-                          "operation": "add",
-                          "value": 3
-                        }
-                      ]
+                  "type": "animation.set",
+                  "modes": [
+                    "摸头低落"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸头低落-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "t023": {
+                      "min": 500,
+                      "max": 4000
                     },
-                    {
-                      "type": "actions.sequence",
-                      "weight": 70,
-                      "actions": [
-                        {
-                          "type": "actions.priority",
-                          "actions": [
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  false
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸摸头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            },
-                            {
-                              "type": "actions.sequence",
-                              "conditions": {
-                                "compare": [
-                                  "[self.snapped]",
-                                  "==",
-                                  true
-                                ]
-                              },
-                              "actions": [
-                                {
-                                  "type": "animation.set",
-                                  "modes": [
-                                    "摸摸头-探头"
-                                  ],
-                                  "interrupt": true
-                                }
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "type": "thinking.set",
-                          "policy": "off",
-                          "pool": {
-                            "p001": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p002": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p003": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p004": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p005": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p006": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p007": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p008": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "p009": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t033": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t040": {
-                              "min": 500,
-                              "max": 4000
-                            },
-                            "t041": {
-                              "min": 500,
-                              "max": 4000
-                            }
-                          }
-                        }
-                      ]
+                    "t024": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t022": {
+                      "min": 500,
+                      "max": 4000
                     }
-                  ]
+                  }
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "mood",
+                  "operation": "add",
+                  "value": 3
                 }
               ]
             },
@@ -1538,47 +1217,32 @@
               "type": "actions.sequence",
               "actions": [
                 {
-                  "type": "actions.priority",
-                  "actions": [
-                    {
-                      "type": "actions.sequence",
-                      "conditions": {
-                        "compare": [
-                          "[self.snapped]",
-                          "==",
-                          false
-                        ]
-                      },
-                      "actions": [
-                        {
-                          "type": "animation.set",
-                          "modes": [
-                            "摸摸头"
-                          ],
-                          "interrupt": true
-                        }
-                      ]
-                    },
-                    {
-                      "type": "actions.sequence",
-                      "conditions": {
-                        "compare": [
-                          "[self.snapped]",
-                          "==",
-                          true
-                        ]
-                      },
-                      "actions": [
-                        {
-                          "type": "animation.set",
-                          "modes": [
-                            "摸摸头-探头"
-                          ],
-                          "interrupt": true
-                        }
-                      ]
-                    }
-                  ]
+                  "type": "animation.set",
+                  "modes": [
+                    "摸摸头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸摸头-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
                 },
                 {
                   "type": "thinking.set",
@@ -1654,42 +1318,32 @@
       },
       "actions": [
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "吸引"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               false
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "吸引"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "吸引-探头"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               true
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "吸引-探头"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
           "type": "thinking.set",
@@ -1794,42 +1448,32 @@
           "value": 1
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "吸引落空"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               false
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "吸引落空"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "吸引落空-探头"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               true
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "吸引落空-探头"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
           "type": "thinking.set",
@@ -1939,42 +1583,32 @@
           "value": 1
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "投食"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               false
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "投食"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "投食-探头"
+          ],
+          "interrupt": true,
           "conditions": {
             "compare": [
               "[self.snapped]",
               "==",
               true
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "投食-探头"
-              ],
-              "interrupt": true
-            }
-          ]
+          }
         },
         {
           "type": "thinking.set",
@@ -2032,14 +1666,10 @@
         "攀岩及移动"
       ],
       "conditions": {
-        "all": [
-          {
-            "compare": [
-              "[self.flying]",
-              "==",
-              true
-            ]
-          }
+        "compare": [
+          "[self.flying]",
+          "==",
+          true
         ]
       },
       "actions": [
@@ -2280,68 +1910,53 @@
       },
       "actions": [
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "炸毛",
+            "摇头",
+            "趴着",
+            "宕机"
+          ],
           "conditions": {
             "compare": [
               "[self.previewStyle]",
               "==",
               "static_pool"
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "静坐",
-                "炸毛",
-                "摇头",
-                "趴着",
-                "宕机"
-              ]
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "蠕动",
+            "摇头",
+            "趴着",
+            "走路",
+            "扒鱼",
+            "宕机"
+          ],
           "conditions": {
             "compare": [
               "[self.previewStyle]",
               "==",
               "standby"
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "静坐",
-                "蠕动",
-                "摇头",
-                "趴着",
-                "走路",
-                "扒鱼",
-                "宕机"
-              ]
-            }
-          ]
+          }
         },
         {
-          "type": "actions.sequence",
+          "type": "animation.set",
+          "modes": [
+            "外出"
+          ],
           "conditions": {
             "compare": [
               "[self.previewStyle]",
               "==",
               "summoned"
             ]
-          },
-          "actions": [
-            {
-              "type": "animation.set",
-              "modes": [
-                "外出"
-              ]
-            }
-          ]
+          }
         }
       ]
     },
@@ -2527,40 +2142,30 @@
           "type": "actions.priority",
           "actions": [
             {
-              "type": "actions.sequence",
+              "type": "variable.set",
+              "variable": "mood",
+              "operation": "subtract",
+              "value": 1,
               "conditions": {
                 "compare": [
                   "[self.vars.mood]",
                   ">",
                   0
                 ]
-              },
-              "actions": [
-                {
-                  "type": "variable.set",
-                  "variable": "mood",
-                  "operation": "subtract",
-                  "value": 1
-                }
-              ]
+              }
             },
             {
-              "type": "actions.sequence",
+              "type": "variable.set",
+              "variable": "mood",
+              "operation": "add",
+              "value": 1,
               "conditions": {
                 "compare": [
                   "[self.vars.mood]",
                   "<",
                   0
                 ]
-              },
-              "actions": [
-                {
-                  "type": "variable.set",
-                  "variable": "mood",
-                  "operation": "add",
-                  "value": 1
-                }
-              ]
+              }
             }
           ],
           "conditions": {
