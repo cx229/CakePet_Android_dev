@@ -22,6 +22,8 @@ internal object FoodLifecycle {
         actions.put(it)
     }
     fun stageLabel(event: String) = if (event == CREATED) "食物出现时" else "食物被吃时"
+    fun eaterActions(root: JSONObject, fn: JSONObject): JSONArray? =
+        stageOrNull(fn, EATEN)?.let { CompoundConditions.expandedEntry(root, it, "role").optJSONArray("actions") }
     private fun phase(id: String, actions: JSONArray = JSONArray()) = JSONObject()
         .put("type", ActionTree.SEQUENCE).put("foodPhase", id).put("conditions", event(id)).put("actions", actions)
 

@@ -49,7 +49,7 @@ internal object CompoundConditions {
                         val action=v.optJSONObject(i)
                         if(action==null) put(v.opt(i))
                         else {
-                            put(expandedEntry(root,action,scope))
+                            put(expandedEntry(root,action,if (scope == "food" && action.optString("foodPhase") == FoodLifecycle.EATEN) "role" else scope))
                         }
                     }
                 })

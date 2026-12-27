@@ -331,6 +331,10 @@ class PetView @JvmOverloads constructor(
         configuredEngine?.dispatch(event, payload)
     }
 
+    internal fun executeTargetActions(event: String, payload: Map<String, Any?>, actions: org.json.JSONArray, sameMaterial: Boolean) {
+        configuredEngine?.executeActions(event, payload, actions, sameMaterial)
+    }
+
     private fun installFunctionEngine() {
         configuredInitialized = false
         automation.reset(); appearedAt=SystemClock.elapsedRealtime(); lastInteractionAt=appearedAt
@@ -441,6 +445,7 @@ class PetView @JvmOverloads constructor(
             registry.event("state.resume")
             registry.event("config.movementChanged")
             registry.event("food.consumed")
+            registry.event(FoodLifecycle.EATEN)
             registry.action("food.consume") { a, c ->
                 val target = c.value(a.opt("target"))
                 val targetId = (target as? Map<*, *>)?.get("object") ?: target

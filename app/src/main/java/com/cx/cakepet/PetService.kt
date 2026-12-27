@@ -1687,23 +1687,35 @@ class PetService : Service() {
         val growEnabled = owner?.feedGrowEnabled == true
         val growFactor = owner?.feedGrowFactor ?: 0f
         val legacyGrowth = liveFood?.foodLifecycle != true
-        if (liveFood?.foodLifecycle == true) {
+        // Capture the authored phase before consuming the live object. The eater's own
+        // food.consumed reaction runs first, so its cleanup cannot cancel an effect's movement.
+        val sourceRoot = liveFood?.takeIf { it.foodLifecycle }?.let { modeAssetsForRole(it.roleId).currentPack.functionConfig }
+        val sourceFunction = liveFood?.foodFunctionId?.let { sourceRoot?.optJSONObject("functions")?.optJSONObject(it) }
+        val effect = if (sourceRoot != null && sourceFunction != null &&
+            FunctionSwitches.effective(sourceRoot, sourceFunction)) FoodLifecycle.eaterActions(sourceRoot, sourceFunction) else null
+        val sameMaterial = liveFood != null && descriptorForRole(liveFood.roleId)?.id == descriptorForRole(inst.roleId)?.id
+        fun applyEffect(foodFacts: Map<String, Any?>?) {
+            if (effect == null) return
             val eaterName = RoleStore.resolveDisplayName(this, inst.roleId)
             val packName = descriptorForRole(inst.roleId)?.displayName.orEmpty()
             val eaterScale = roleConfig(inst.roleId).scale
             val eater = mapOf("object" to view, "source" to "role", "name" to eaterName,
                 "packName" to packName, "scale" to eaterScale)
-            fishFunctionEngines[liveFood.iv]?.dispatch(FoodLifecycle.EATEN, mapOf(
-                "_eaterRoleId" to inst.roleId, "role" to eater, "role.name" to eaterName,
-                "role.packName" to packName, "role.scale" to eaterScale,
+            view.executeTargetActions(FoodLifecycle.EATEN, mapOf(
+                "role" to eater, "role.name" to eaterName, "role.packName" to packName, "role.scale" to eaterScale,
+                "food" to foodFacts, "food.name" to foodFacts?.get("name"), "food.ownerName" to foodFacts?.get("ownerName"),
+                "relativeX" to relX, "relativeY" to relY,
                 "foodOwner.config.feedGrowEnabled" to growEnabled,
-                "foodOwner.config.feedGrowFactor" to growFactor), liveFood.foodFunctionId)
+                "foodOwner.config.feedGrowFactor" to growFactor), effect, sameMaterial)
         }
         val foodFacts = liveFood?.let { layer -> mapOf("object" to layer.iv, "source" to "food",
             "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first
                 ?: RoleStore.resolveDisplayName(this, layer.roleId))) }
         if (view.dispatchFoodConsumed(relX, relY, growEnabled, growFactor, foodFacts,
-                liveFood?.let { layer -> { removeFish(layer) } }, applyLegacyGrowth = legacyGrowth)) return
+                liveFood?.let { layer -> { removeFish(layer) } }, applyLegacyGrowth = legacyGrowth)) {
+            applyEffect(foodFacts)
+            return
+        }
         liveFood?.let { removeFish(it) }
         if (legacyGrowth && foodRoleId != null) growPetOnFeed(inst.roleId, foodRoleId)
         if (!view.canTriggerInteraction()) return
@@ -1822,14 +1834,6 @@ class PetService : Service() {
         val registry = EngineRegistry()
         registry.event(FoodLifecycle.CREATED)
         registry.event(FoodLifecycle.EATEN)
-        for (operation in listOf("add", "subtract", "multiply", "set", "reset")) {
-            registry.action("size.$operation") { a, c ->
-                if (c.event != FoodLifecycle.EATEN) return@action
-                val eaterId = c.payload["_eaterRoleId"] as? String ?: return@action
-                val value = if (operation == "reset") 0f else c.number(a.opt("value"))?.toFloat() ?: return@action
-                changeConfiguredSize(eaterId, operation, value)
-            }
-        }
         var chosenName = ""
         registry.variable("self") { iv }
         registry.variable("self.foodName") { fishLayers.firstOrNull { it.iv === iv }?.foodName ?: chosenName }

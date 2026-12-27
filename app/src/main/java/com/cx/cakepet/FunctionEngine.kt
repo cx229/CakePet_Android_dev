@@ -50,7 +50,7 @@ internal class FunctionEngine(
     private fun resolve(value: Any?): Any? =
         if (value is RuntimeVariableStore.ObjectRef) (registry.queries[value.source] ?: variableStore.queries[value.source])?.read()?.firstOrNull { it["object"] === value.identity }
         else value
-    private data class Dispatch(val event: String, val payload: Map<String, Any?>, val onlyFunction: String?)
+    private data class Dispatch(val event: String, val payload: Map<String, Any?>, val onlyFunction: String?, val external: Definition? = null)
     private val pending = java.util.ArrayDeque<Dispatch>()
     private var dispatching = false
     private var settingChain: Any? = null
@@ -157,16 +157,43 @@ internal class FunctionEngine(
             PetDebugVariable(id,name,category,value,custom)
         }
 
-    fun dispatch(event: String, payload: Map<String, Any?> = emptyMap(), onlyFunction: String? = null) {
+    /** Run an externally authored action tree on this object using its own registry, variables and event queue. */
+    internal fun executeActions(event: String, payload: Map<String, Any?>, actions: org.json.JSONArray, sameMaterial: Boolean) {
+        if (event !in registry.events) return
+        val compiled = ActionTree.runtimeActions(actions, { action, _ ->
+            val type = action.optString("type")
+            registry.supportsAction(action) &&
+                (type !in setOf("variable.set", "variable.clear") ||
+                    (sameMaterial && action.optString("variable").removePrefix("self.vars.") in registeredVariables)) &&
+                (sameMaterial || (type != "thinking.set" && !containsPrivateReference(action)))
+        }, { guard, locals ->
+            (sameMaterial || !containsPrivateReference(guard)) && ConditionEvaluator.valid(guard, registry, locals)
+        })
+        if (compiled.isEmpty()) return
+        enqueue(event, payload, null, Definition("@external", JSONObject().put("event", event), compiled, 1.0, null))
+    }
+
+    private fun containsPrivateReference(value: Any?): Boolean = when (value) {
+        is JSONObject -> value.keys().asSequence().any { key -> containsPrivateReference(value.opt(key)) }
+        is org.json.JSONArray -> EngineRegistry.items(value).any(::containsPrivateReference)
+        is String -> value.contains("self.vars.")
+        else -> false
+    }
+
+    fun dispatch(event: String, payload: Map<String, Any?> = emptyMap(), onlyFunction: String? = null) =
+        enqueue(event, payload, onlyFunction, null)
+
+    private fun enqueue(event: String, payload: Map<String, Any?>, onlyFunction: String?, external: Definition?) {
         require(event in registry.events) { "Unregistered event: $event" }
         val inherited = if (settingChain!=null && "_settingChain" !in payload) payload + ("_settingChain" to settingChain) else payload
-        pending.addLast(Dispatch(event, inherited.toMap(), onlyFunction))
+        pending.addLast(Dispatch(event, inherited.toMap(), onlyFunction, external))
         if (dispatching) return
         dispatching = true
         try {
             var budget = 128
             while (pending.isNotEmpty() && budget-- > 0) {
-                val (id, data, requestedFunction) = pending.removeFirst()
+                val (id, data, requestedFunction, externalDefinition) = pending.removeFirst()
+                val dispatchDefinitions = if (externalDefinition == null) definitions else mapOf(externalDefinition.id to externalDefinition)
                 settingChain=data["_settingChain"]
                 val snapshot = registry.variables.mapValues { it.value.read() }
                 val querySnapshot = registry.queries.mapValues { (_, source) ->
@@ -205,7 +232,7 @@ internal class FunctionEngine(
                 val animationCandidates = linkedSetOf<String>()
                 val thinkingCandidates = linkedSetOf<String>()
                 val presentationGuards = mutableListOf<String>()
-                for (definition in definitions.values) {
+                for (definition in dispatchDefinitions.values) {
                     val fid=definition.id
                     if (requestedFunction!=null && fid!=requestedFunction) continue
                     val local=ctx.fork()
@@ -260,14 +287,14 @@ internal class FunctionEngine(
                         definition.actions.forEachIndexed { index, action -> inspect(action,presentationContext,index.toString()) }
                     }
                 }
-                val matched = RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
+                val matched = if (externalDefinition != null) emptyList() else RuleEngine.effective(rules.filter { ConditionEvaluator.matches(it.getJSONObject("conditions"), ctx.fork()) })
                 val scene=candidates.toSet() to (matched.map { it.toString() } + presentationGuards)
                 val stateUpdate=stateScan || refresh
                 val sceneChanged=stateUpdate && presentationScene!=scene
                 if(stateUpdate) presentationScene=scene
                 val selectPresentation=refresh || sceneChanged
                 val competeWithStates=selectPresentation || (stateUpdate && (rising.isNotEmpty() || explicitEvents.isNotEmpty()))
-                val eligible=definitions.values.filter { definition ->
+                val eligible=dispatchDefinitions.values.filter { definition ->
                     val fid=definition.id
                     val context=contexts[fid] ?: return@filter false
                     val trigger=fid in explicitEvents ||
@@ -312,9 +339,9 @@ internal class FunctionEngine(
                         }
                     }
                     commitCaptures(context)
-                    val actions = definitions.getValue(function).actions
+                    val actions = dispatchDefinitions.getValue(function).actions
                     val explicit=function in explicitEvents
-                    val initialContinuation=explicit && definitions.getValue(function).continuation?.let {
+                    val initialContinuation=explicit && dispatchDefinitions.getValue(function).continuation?.let {
                         ConditionEvaluator.matches(it,stateContext.fork())
                     }==true
                     val stateOwned=(!explicit && (activeConditions[function]==true || function in continuing)) || initialContinuation
@@ -332,7 +359,7 @@ internal class FunctionEngine(
                         }
                     }
                     var allowedInterrupt = false
-                    if(explicit && definitions.getValue(function).continuation!=null) continuingEvents.add(function)
+                    if(explicit && dispatchDefinitions.getValue(function).continuation!=null) continuingEvents.add(function)
                     fun matchAction(action: JSONObject): FunctionContext? {
                         refreshActionValues(includeSystem = true)
                         val guarded=context.fork()
