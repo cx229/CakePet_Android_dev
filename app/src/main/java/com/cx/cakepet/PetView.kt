@@ -462,6 +462,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.scale") { getScale() }
             registry.variable("self.climbing") { physics.isClimbing }
             registry.variable("self.vy") { physics.vy }
+            registry.variable("self.speed") { kotlin.math.hypot(physics.vx.toDouble(), physics.vy.toDouble()) }
             registry.action("size.subtract") { a, c -> changeAuthoredSize("subtract",a,c) }
             registry.action("size.set") { a, c -> changeAuthoredSize("set",a,c) }
             registry.action("size.reset") { a, c -> changeAuthoredSize("reset",a,c) }

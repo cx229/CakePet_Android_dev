@@ -159,6 +159,7 @@
           "modes": [
             "静坐",
             "蠕动",
+            "炸毛-立毛",
             "摇头",
             "趴着",
             "走路",
@@ -190,6 +191,7 @@
           "modes": [
             "静坐",
             "炸毛",
+            "炸毛-立毛",
             "摇头",
             "趴着",
             "宕机"
@@ -743,7 +745,7 @@
       ]
     },
     "f008": {
-      "name": "滚动",
+      "name": "滚动-翻滚",
       "groups": [
         "拖动与抛掷"
       ],
@@ -754,9 +756,128 @@
         {
           "type": "animation.set",
           "modes": [
-            "滚动"
+            "翻滚"
           ],
           "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ],
+      "enabled": false
+    },
+    "f_roll_wind": {
+      "name": "滚动-风滚草",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "风滚草"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ],
+      "enabled": false
+    },
+    "f_roll_speed": {
+      "name": "滚动-速度",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "翻滚"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.speed]",
+              "<",
+              3000
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "风滚草"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.speed]",
+              ">=",
+              3000
+            ]
+          }
         },
         {
           "type": "thinking.set",
@@ -1941,7 +2062,7 @@
             "扒鱼",
             "走路",
             "蠕动",
-            "滚动",
+            "翻滚",
             "高兴"
           ],
           "interrupt": true
@@ -2173,6 +2294,21 @@
           ]
         }
       ]
+    },
+    "r_roll_choice": {
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "selection": [
+        {
+          "type": "priority",
+          "functions": [
+            "f008",
+            "f_roll_wind",
+            "f_roll_speed"
+          ]
+        }
+      ]
     }
   },
   "modeGroups": [
@@ -2287,6 +2423,35 @@
           "delay": [
             120,
             160
+          ],
+          "verticalAlign": "top"
+        }
+      ]
+    },
+    "炸毛-立毛": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1500,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "frames": [
+        {
+          "res": "炸毛-立毛/1798387272025.png",
+          "delay": [
+            300,
+            600
+          ],
+          "verticalAlign": "top"
+        },
+        {
+          "res": "炸毛-立毛/1798387341090.png",
+          "delay": [
+            150,
+            250
           ],
           "verticalAlign": "top"
         }
@@ -2494,7 +2659,7 @@
         }
       ]
     },
-    "滚动": {
+    "翻滚": {
       "loopMode": "infinite",
       "groups": [
         "拖动与抛掷"
@@ -2547,6 +2712,68 @@
         },
         {
           "res": "滚动/roll-6.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        }
+      ]
+    },
+    "风滚草": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "frames": [
+        {
+          "res": "风滚草/roll-1.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        },
+        {
+          "res": "风滚草/roll-2.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        },
+        {
+          "res": "风滚草/roll-3.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        },
+        {
+          "res": "风滚草/roll-4.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        },
+        {
+          "res": "风滚草/roll-5.png",
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center"
+        },
+        {
+          "res": "风滚草/roll-6.png",
           "delay": [
             30,
             34
@@ -3896,7 +4123,9 @@
     "摇头": {},
     "摸摸头": {},
     "滚动": {},
+    "风滚草": {},
     "炸毛": {},
+    "炸毛-立毛": {},
     "看": {},
     "落地": {},
     "蠕动": {},

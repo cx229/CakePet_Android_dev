@@ -6351,7 +6351,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (node.has("pickerChildren")) return "选择其中需要判断的属性或角色设置。"
         when (node.optString("pickerFamily")) {
             "角色位置" -> return "判断角色的横向或纵向位置，可使用坐标或位置比例。"
-            "移动速度" -> return "判断角色横向或纵向移动的速度。"
+            "移动速度" -> return "判断角色当前的合速度、横向速度或纵向速度。"
             "显示尺寸" -> return "判断角色在屏幕上的显示宽度或高度。"
             "充电状态变化" -> return "选择开始充电或停止充电时触发。"
             "输入法状态变化" -> return "选择输入法弹出或收起时触发。"
@@ -6773,7 +6773,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2ComparisonFamily(id: String): Pair<String,List<String>>? {
         val families = listOf(
             "角色位置" to listOf("self.x","self.y","self.xRatio","self.yRatio"),
-            "移动速度" to listOf("self.vx","self.vy"),
+            "移动速度" to listOf("self.speed","self.vx","self.vy"),
             "显示尺寸" to listOf("self.viewWidth","self.viewHeight")
         )
         return families.firstOrNull { id in it.second }

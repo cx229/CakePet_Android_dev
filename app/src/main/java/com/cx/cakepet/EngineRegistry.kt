@@ -53,7 +53,7 @@ internal class EngineRegistry {
             d.switchValue || d.id.startsWith("self.config.") || d.id.startsWith("self.bounds.") -> ownSettingGroup(scope)
             d.id in setOf("self.foodLureActive", "self.forageTravelActive", "self.forageAvailable", "self.foodCount") -> "食物交互"
             d.id == "self.roleCount" -> "角色交互"
-            d.id in setOf("self.x","self.y","self.xRatio","self.yRatio","self.vx","self.vy","self.relativeVx","self.relativeVy","self.facing","self.snapSide","self.climbSide","self.gravitySide","self.target","self.targetDistance","self.targetMoving") || d.id.startsWith("self.edge") -> "移动与位置"
+            d.id in setOf("self.x","self.y","self.xRatio","self.yRatio","self.vx","self.vy","self.speed","self.relativeVx","self.relativeVy","self.facing","self.snapSide","self.climbSide","self.gravitySide","self.target","self.targetDistance","self.targetMoving") || d.id.startsWith("self.edge") -> "移动与位置"
             d.type == "boolean" && d.scopes == listOf("role") -> "角色状态"
             else -> ownPropertyGroup(scope)
         }
@@ -77,7 +77,7 @@ internal class EngineRegistry {
         val hiddenVariables = setOf("self.relativeVx","self.relativeVy","self.edgeLeft","self.edgeRight","self.edgeTop","self.edgeBottom","self.config.scale","self.targetDistance","self.config.forageEnabled","self.timers","self.appPackage","self.appName","self.timeMinute","self")
         fun variableName(d: Capability): String = d.name.substringBefore("（")
         fun variableUnit(id: String): String = when {
-            id in setOf("self.vx","self.vy") || id.endsWith(".vx") || id.endsWith(".vy") -> "px/s"
+            id in setOf("self.vx","self.vy","self.speed") || id.endsWith(".vx") || id.endsWith(".vy") -> "px/s"
             id.endsWith(".viewWidth") || id.endsWith(".viewHeight") || id.endsWith(".x") || id.endsWith(".y") -> "px"
             id.endsWith(".alpha") -> "%"
             id in setOf("self.xRatio","self.yRatio","self.config.leapProbability") -> "%"
@@ -238,6 +238,7 @@ internal class EngineRegistry {
             "preview.started" -> "角色开始预览时触发。"
             "self.scale" -> "角色当前的大小倍率，1 为原始大小。"
             "self.climbing" -> "角色当前是否正在攀岩。"
+            "self.speed" -> "角色当前的移动快慢，综合横向和纵向速度计算，单位为像素每秒。"
             "self.vy" -> "纵向速度，单位为像素每秒。负值向上，正值向下。"
             "self.bounds.scaleMax" -> "角色大小设置中的最大倍率。"
             "self.visible" -> "角色当前是否可见。"
@@ -558,6 +559,7 @@ internal class EngineRegistry {
             Capability("self.targetMoving", "正在向目标移动", listOf("role"), "self", "boolean"),
             Capability("self.scale", "大小", listOf("role"), "self", "number"),
             Capability("self.climbing", "攀岩状态", listOf("role"), "self", "boolean"),
+            Capability("self.speed", "合速度", listOf("role"), "self", "number"),
             Capability("self.vy", "纵向速度", listOf("role"), "self", "number"),
             Capability("self.bounds.scaleMax", "大小上限", listOf("role"), "self", "number", listOf()),
             Capability("self.visible", "可见状态", listOf("role"), "self", "boolean", listOf()),
