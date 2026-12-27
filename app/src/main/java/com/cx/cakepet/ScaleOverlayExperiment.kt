@@ -235,7 +235,7 @@ internal object ScaleOverlayExperiment {
             y = initial.top.toInt()
             // Match the touch-through limit on ordinary untrusted overlays.
             alpha = if (access == null) 0.8f else 1f
-            title = if (scaled) "CakePet Scale Test B" else "CakePet Scale Test A"
+            setTitle(if (scaled) "CakePet Scale Test B" else "CakePet Scale Test A")
         }
 
         init { wm.addView(view, lp) }
@@ -256,7 +256,7 @@ internal object ScaleOverlayExperiment {
     @RequiresApi(34)
     private class SurfaceBackend(service: CakePetAccessibilityService, bitmap: Bitmap) : Backend {
         private val display = requireNotNull(service.getSystemService(DisplayManager::class.java)
-            .getDisplay(Display.DEFAULT_DISPLAY))
+            ?.getDisplay(Display.DEFAULT_DISPLAY))
         override val view = ProbeView(service, bitmap, true)
         private val host = SurfaceControlViewHost(service, display, null as android.os.IBinder?)
         private val pkg: SurfaceControlViewHost.SurfacePackage

@@ -41,11 +41,16 @@ class ScaleTestActivity : AppCompatActivity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else dp(24)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), getStatusBarHeight() + dp(12), dp(20), dp(20))
+            setPadding(dp(20), statusBarHeight() + dp(12), dp(20), dp(20))
         }
         val scroll = ScrollView(this).apply {
             addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -93,11 +98,13 @@ class ScaleTestActivity : AppCompatActivity() {
             val mode = selected()
             val useAccess = access.isChecked || mode == ScaleOverlayExperiment.Mode.C
             if (useAccess && CakePetAccessibilityService.active == null) {
+                test.close()
                 status.text = "请先开启 CakePet 无障碍服务，再返回点击显示"
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 return
             }
             if (!useAccess && !Settings.canDrawOverlays(this)) {
+                test.close()
                 status.text = "请先开启悬浮窗权限，再返回点击显示"
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 return
