@@ -1,0 +1,52 @@
+package com.cx.cakepet
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Food is a function with two event-bound action sections, not a second material catalog. */
+internal object FoodLifecycle {
+    const val CREATED = "object.created"
+    const val EATEN = "food.eaten"
+    fun event(id: String) = JSONObject().put("event", id)
+    fun entries(root: JSONObject): List<Pair<String, JSONObject>> {
+        val functions = root.optJSONObject("functions") ?: return emptyList()
+        return functions.keys().asSequence().mapNotNull { id ->
+            functions.optJSONObject(id)?.takeIf { it.optString("scope") == "food" }?.let { id to it }
+        }.toList()
+    }
+    fun isLifecycle(fn: JSONObject) = fn.optString("scope") == "food" && fn.optBoolean("foodLifecycle")
+    fun stage(fn: JSONObject, event: String): JSONObject =
+        EngineRegistry.objects(fn.optJSONArray("actions")).first { it.optString("foodPhase") == event }
+    fun stageLabel(event: String) = if (event == CREATED) "食物出现时" else "食物被吃时"
+    private fun phase(id: String, actions: JSONArray = JSONArray()) = JSONObject()
+        .put("type", ActionTree.SEQUENCE).put("foodPhase", id).put("conditions", event(id)).put("actions", actions)
+
+    /** Convert only the editor's draft; do not overwrite installed player material automatically. */
+    fun prepare(fn: JSONObject, preserveLegacyGrowth: Boolean = false): JSONObject {
+        if (isLifecycle(fn)) return fn
+        val oldActions = fn.optJSONArray("actions") ?: JSONArray()
+        val oldCondition = fn.optJSONObject("conditions")
+        val simple = oldCondition == null || oldCondition.optString("event") == CREATED ||
+            oldCondition.optJSONArray("all")?.length() == 0
+        val created = if (simple || oldActions.length() == 0) oldActions else JSONArray()
+            .put(JSONObject().put("type", ActionTree.SEQUENCE).put("conditions", oldCondition).put("actions", oldActions))
+        val eaten = JSONArray()
+        if (preserveLegacyGrowth) eaten.put(JSONObject().put("type", "size.add")
+            .put("value", "[event.foodOwner.config.feedGrowFactor]")
+            .put("conditions", RoleAutomation.compare("event.foodOwner.config.feedGrowEnabled", "==", true)))
+        fn.put("foodLifecycle", true).put("scope", "food").put("probability", 1.0)
+            .put("conditions", JSONObject().put("any", JSONArray().put(event(CREATED)).put(event(EATEN))))
+            .put("actions", JSONArray().put(phase(CREATED, created)).put(phase(EATEN, eaten)))
+        fn.remove("continuation")
+        return fn
+    }
+    fun needsLegacyGrowth(root: JSONObject): Boolean = entries(root).any { (_, fn) ->
+        !isLifecycle(fn) || fn.toString().contains("event.foodOwner.config.feedGrow")
+    }
+    /** An authored food with no display animation cannot produce a visible food instance. */
+    fun spawnCandidates(root: JSONObject): List<Pair<String, JSONObject>> = entries(root).filter { (_, fn) ->
+        FunctionSwitches.effective(root, fn) &&
+            ActionTree.leaves(if (isLifecycle(fn)) stage(fn, CREATED).optJSONArray("actions") else fn.optJSONArray("actions"))
+                .any { it.optString("type") == "animation.set" }
+    }
+}

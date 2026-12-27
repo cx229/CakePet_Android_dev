@@ -149,7 +149,9 @@ class PetService : Service() {
         var modeId: String = "",         // 当前食物动画入口
         var foodName: String = modeId,   // 独立于动画的食物名称；创建后只由名称行为修改
         val packId: Int = 1,
-        val roleId: String = ""
+        val roleId: String = "",
+        val foodFunctionId: String? = null,
+        val foodLifecycle: Boolean = false
     )
     private val fishLayers = mutableListOf<FishLayer>()
     private val fishFunctionEngines = mutableMapOf<ImageView, FunctionEngine>()
@@ -326,9 +328,7 @@ class PetService : Service() {
                         val inst = findPetAt(e.rawX, e.rawY) ?: return@OnTouchListener true
                         // 先记录角色：食物属于谁（系数来源）、谁吃下（放大对象），removeFish 后 layer 仍可取字段
                         val foodRoleId = layer.roleId
-                        val eatRoleId = inst.roleId
                         val wasLured = foodLures.remove(inst.view) != null
-                        if (!inst.view.usesFunctionEngine) removeFish(layer)
                         // 投喂成功：用鱼首次进入宠物判定区（振动点）相对宠物中心的左右决定镜像；
                         // 未记录到进入点（理论不会，因投喂必经 MOVE 进入）则用松手点兜底。
                         val ix = layer.lp.x + layer.lp.width / 2f
@@ -338,8 +338,6 @@ class PetService : Service() {
                             (ix - (dlp.x + dlp.width / 2f)) to (iy - (dlp.y + dlp.height / 2f))
                         } else (0f to 0f)
                         triggerFeedAction(inst, relX, relY, wasLured, foodRoleId, layer)
-                        // 谁吃谁变大；倍率/开关取决于【被吃食物】的角色（吃什么用什么倍率）
-                        if (!inst.view.usesFunctionEngine) growPetOnFeed(eatRoleId, foodRoleId)
                     }
                 }
                 true
@@ -807,7 +805,6 @@ class PetService : Service() {
                     val y = target.lp.y + target.lp.height / 2f
                     if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
                     if (findPetAt(x, y) == inst && target.iv !in heldFish) {
-                        if (!v.usesFunctionEngine) removeFish(target)
                         val lp = inst.displayLp
                         triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
                             y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId, food = target)
@@ -1683,10 +1680,32 @@ class PetService : Service() {
     private fun triggerFeedAction(inst: PetInstance?, relX: Float, relY: Float, wasLured: Boolean = false, foodRoleId: String? = null, food: FishLayer? = null) {
         if (inst == null) return
         val view = inst.view
-        // 投食动作由素材包 functions 提供（v1.01）：吸附态走 [snap, feed, eat]，待机态走 [feed, eat]。
-        // 两者末段同为 eat 但路径不同，故必须按完整路径寻址；包未提供则跳过投食动作。
+        // Resolve the live identity once; expiry, clearing and repeated collision cannot eat it twice.
+        val liveFood = food?.let { candidate -> fishLayers.firstOrNull { it.iv === candidate.iv } }
+        if (food != null && liveFood == null) return
         val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
-        if (view.dispatchFoodConsumed(relX, relY, owner?.feedGrowEnabled == true, owner?.feedGrowFactor ?: 0f, food?.let { layer -> mapOf("object" to layer.iv, "source" to "food", "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first ?: RoleStore.resolveDisplayName(this, layer.roleId))) }, food?.let { layer -> { if (layer in fishLayers) removeFish(layer) } })) return
+        val growEnabled = owner?.feedGrowEnabled == true
+        val growFactor = owner?.feedGrowFactor ?: 0f
+        val legacyGrowth = liveFood?.foodLifecycle != true
+        if (liveFood?.foodLifecycle == true) {
+            val eaterName = RoleStore.resolveDisplayName(this, inst.roleId)
+            val packName = descriptorForRole(inst.roleId)?.displayName.orEmpty()
+            val eaterScale = roleConfig(inst.roleId).scale
+            val eater = mapOf("object" to view, "source" to "role", "name" to eaterName,
+                "packName" to packName, "scale" to eaterScale)
+            fishFunctionEngines[liveFood.iv]?.dispatch(FoodLifecycle.EATEN, mapOf(
+                "_eaterRoleId" to inst.roleId, "role" to eater, "role.name" to eaterName,
+                "role.packName" to packName, "role.scale" to eaterScale,
+                "foodOwner.config.feedGrowEnabled" to growEnabled,
+                "foodOwner.config.feedGrowFactor" to growFactor), liveFood.foodFunctionId)
+        }
+        val foodFacts = liveFood?.let { layer -> mapOf("object" to layer.iv, "source" to "food",
+            "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first
+                ?: RoleStore.resolveDisplayName(this, layer.roleId))) }
+        if (view.dispatchFoodConsumed(relX, relY, growEnabled, growFactor, foodFacts,
+                liveFood?.let { layer -> { removeFish(layer) } }, applyLegacyGrowth = legacyGrowth)) return
+        liveFood?.let { removeFish(it) }
+        if (legacyGrowth && foodRoleId != null) growPetOnFeed(inst.roleId, foodRoleId)
         if (!view.canTriggerInteraction()) return
         val name = if (view.physics.isSnapped) view.modeOf("snap", "feed", "eat")
             else view.modeOf("feed", "eat")
@@ -1801,7 +1820,16 @@ class PetService : Service() {
     private fun configuredFoodEngine(roleId: String, iv: ImageView, onName: (String) -> Unit, onMode: (String) -> Unit): FunctionEngine? {
         val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return null
         val registry = EngineRegistry()
-        registry.event("object.created")
+        registry.event(FoodLifecycle.CREATED)
+        registry.event(FoodLifecycle.EATEN)
+        for (operation in listOf("add", "subtract", "multiply", "set", "reset")) {
+            registry.action("size.$operation") { a, c ->
+                if (c.event != FoodLifecycle.EATEN) return@action
+                val eaterId = c.payload["_eaterRoleId"] as? String ?: return@action
+                val value = if (operation == "reset") 0f else c.number(a.opt("value"))?.toFloat() ?: return@action
+                changeConfiguredSize(eaterId, operation, value)
+            }
+        }
         var chosenName = ""
         registry.variable("self") { iv }
         registry.variable("self.foodName") { fishLayers.firstOrNull { it.iv === iv }?.foodName ?: chosenName }
@@ -1833,8 +1861,12 @@ class PetService : Service() {
     private fun spawnFish(c: PetConfigData, roleId: String) {
         val manager = modeAssetsForRole(roleId)
         val iv = ImageView(this)
+        val root = manager.currentPack.functionConfig
+        val lifecycleMode = root != null && FoodLifecycle.entries(root).any { FoodLifecycle.isLifecycle(it.second) }
+        val selectedFood = if (lifecycleMode && root != null) FoodLifecycle.spawnCandidates(root).randomOrNull() ?: return else null
+        val selectedId = selectedFood?.first
         var initialMode: String? = null
-        var initialName: String? = null
+        var initialName: String? = selectedFood?.second?.optString("name")?.takeIf { it.isNotBlank() }
         val engine = configuredFoodEngine(roleId, iv, onName = { name ->
             initialName = name
             fishLayers.firstOrNull { it.iv === iv }?.foodName = name
@@ -1844,7 +1876,7 @@ class PetService : Service() {
                 applyFoodMode(layer, selected)
             }
         }
-        engine?.dispatch("object.created")
+        engine?.dispatch(FoodLifecycle.CREATED, onlyFunction = selectedId)
         val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
         val visual = manager.modeVisual(modeId, alphaTrimThreshold = 8) ?: return
         val clip = manager.createClip(modeId) ?: return
@@ -1899,7 +1931,8 @@ class PetService : Service() {
         iv.setOnTouchListener(fishDragListener)
         try { windowManager.addView(iv, lp) } catch (_: Exception) { return }
         val layer = FishLayer(iv, lp, visual = visual, animation = clip, modeId = modeId,
-            foodName = initialName ?: modeId, packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId)
+            foodName = initialName ?: modeId, packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId,
+            foodFunctionId = selectedId, foodLifecycle = selectedFood?.second?.let(FoodLifecycle::isLifecycle) == true)
         fishLayers.add(layer)
         if (engine != null) fishFunctionEngines[iv] = engine
         if (c.feedingBorderShow) setFishBorder(layer, true)

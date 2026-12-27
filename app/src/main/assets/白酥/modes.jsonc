@@ -137,6 +137,7 @@
     "拖动与抛掷",
     "摸摸头",
     "投食",
+    "食物",
     "攀岩及移动",
     "角色展示",
     "其他"
@@ -1643,22 +1644,53 @@
       ]
     },
     "f022": {
-      "name": "食物展示",
+      "name": "支鱼",
       "groups": [
-        "投食"
+        "食物"
       ],
       "scope": "food",
       "conditions": {
-        "event": "object.created"
+        "any": [
+          {
+            "event": "object.created"
+          },
+          {
+            "event": "food.eaten"
+          }
+        ]
       },
       "actions": [
         {
-          "type": "animation.set",
-          "modes": [
-            "食物"
+          "type": "actions.sequence",
+          "foodPhase": "object.created",
+          "conditions": {
+            "event": "object.created"
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "食物"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "foodPhase": "food.eaten",
+          "conditions": {
+            "event": "food.eaten"
+          },
+          "actions": [
+            {
+              "type": "size.add",
+              "value": 0.03
+            }
           ]
         }
-      ]
+      ],
+      "foodLifecycle": true,
+      "probability": 1
     },
     "f016": {
       "name": "飞跃",

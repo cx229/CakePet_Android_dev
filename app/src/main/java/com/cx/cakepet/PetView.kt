@@ -301,7 +301,7 @@ class PetView @JvmOverloads constructor(
     internal var configuredGrowth: ((Float, Float) -> Unit)? = null
     internal var configuredSizeChange: ((String, Float) -> Unit)? = null
     internal var configuredScaleMax: (() -> Float)? = null
-    internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?): Boolean {
+    internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?, applyLegacyGrowth: Boolean = true): Boolean {
         if (configuredEngine == null) return false
         val identity = (food as? Map<*, *>)?.get("object") ?: food
         val eaten = (foodQueryObjects.firstOrNull { it["object"] === identity }.orEmpty() + (food as? Map<*, *>).orEmpty())
@@ -310,7 +310,7 @@ class PetView @JvmOverloads constructor(
         endFoodLure(false)
         clearConfiguredForage()
         configuredFaceFood?.invoke(x, y)
-        if (growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
+        if (applyLegacyGrowth && growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
         dispatchFunctionEvent("food.consumed", mapOf("food" to eaten.takeIf { it.isNotEmpty() }, "food.name" to eaten["name"], "food.ownerName" to eaten["ownerName"], "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
         return true
     }
