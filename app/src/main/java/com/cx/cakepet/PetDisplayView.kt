@@ -27,8 +27,15 @@ class PetDisplayView(context: Context, private val petView: PetView) : View(cont
     var displayTop = 0f
 
     override fun onDraw(canvas: Canvas) {
-        // 宠物位图（与 PetStageView 一致：直接调用 PetView.render，局部坐标即窗内坐标）。
+        // WindowManager applies a resize asynchronously. Until this View has
+        // the new layout, draw at its actual size rather than prematurely
+        // painting the new scale at the old window origin.
+        val (w, h) = petView.getBaseBitmapSize()
+        if (width <= 0 || height <= 0 || w <= 0 || h <= 0) return
+        val saved = canvas.save()
+        canvas.scale(width.toFloat() / w, height.toFloat() / h)
         petView.render(canvas)
+        canvas.restoreToCount(saved)
     }
 
     companion object {

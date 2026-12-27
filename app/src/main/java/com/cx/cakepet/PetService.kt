@@ -63,9 +63,7 @@ data class PetInstance(
     var displayAdded: Boolean,
     var controlAdded: Boolean,
     var petMsg: TrayMsgManager,
-    var roleId: String = "",
-    var lastW: Int = -1,
-    var lastH: Int = -1
+    var roleId: String = ""
 )
 
 /**
@@ -511,7 +509,7 @@ class PetService : Service() {
     // ⚠️ 这些开关（hideControlLayer / clickThrough / forceOpaque / hideStage）必须【按角色独立】，
     // 不得共享全局变量：原全局镜像会导致多角色并存时一个角色改值污染另一个角色的窗口状态。
     // 改为按 roleId 直接读该角色自己的 PetConfig（engines[roleId].config），调用点均按 roleId 过滤。
-    private fun roleCfg(roleId: String): PetConfigData? = engines[roleId]?.config?.getBlocking()
+    private fun roleCfg(roleId: String): PetConfigData? = engines[roleId]?.let { it.authoredSnapshot ?: it.config.getBlocking() }
     /** Only this decides whether the pet exists visually and can receive touches.
      *  Main-page hide is persistent; keyboard hide is temporary and per-role.
      *  Do not confuse either with hideStage (a display-layer diagnostic switch).
@@ -683,8 +681,7 @@ class PetService : Service() {
     // 保证位移平滑连续（不随显示帧率波动，sub-pixel 余数在 physics 内累积）。
     private val PHYS_STEP_MS = 3L
     private var physAccumulator = 0L
-    private var lastW = -1
-    private var lastH = -1
+    private var advancingPetFrame = false
 
     // 输入法（软键盘）高度（像素）：唤起键盘时抬高宠物地面，避免遮挡输入框；关闭时归零恢复。
     // 两个来源取较大值：view 级（onImeInsetChanged）+ 全局 currentWindowMetrics（主，跨机型可靠）。
@@ -709,6 +706,8 @@ class PetService : Service() {
     private val frameRunnable = object : Runnable {
         override fun run() {
             if (!running) return
+            advancingPetFrame = true
+            try {
             val now = SystemClock.uptimeMillis()
             var dt = (now - lastFrameTime) / 1000f
             if (dt <= 0) dt = 1f / 60f
@@ -828,53 +827,8 @@ class PetService : Service() {
             // 否则 snapTo 落点/钳制基于旧的重力态边界，浮窗与旋转后的图片错位。
             // 仅吸附态每帧轻量重算（仅几次加减），非吸附态边界已随配置/缩放变化触发，无需每帧。
             for (inst in pets) if (inst.view.physics.isSnapped) recalcBoundsFor(inst.view, getScreenBounds(), inst.roleId)
-            // 单一位置写入点：物理循环统一写入窗口左上角（physics.x/y 即浮窗左上角真值）。
-            // 坐标语义：physics.x/y = 浮窗左上角（屏幕坐标）；脚锚点 = physics ∓ anchorOff 仅贴边/snap 时派生。
-            // 钳制已在 physics.setBounds 内完成（min/max 为窗口范围，由 recalcBoundsFor 用 getBaseAnchorScaled
-            // 同源换算）。移动/速度/拖拽/抛掷直接改 physics.x/y，与锚点解耦 → 锚点变化不再牵动位置。
-            // 主实例尺寸 (w,h) 同时用于调试浮层/吸附线绘制。
-            // 主实例 = 实时 pets[0]，禁止再用缓存别名 petView/layoutParams。
-            // 别名仅在“最后召唤角色”创建时赋值一次，多角色并存或召回后易与 pets[0] 错位，
-            // 会导致主实例控制窗被帧循环漏更（且被 i>=1 克隆循环跳过）→ 控制窗卡死、显示窗照动。
-            val mainInst = pets.getOrNull(0)
-            val v0 = mainInst?.view ?: petView
-            val mlp = mainInst?.layoutParams ?: layoutParams
-            // 主实例整帧尺寸（调试浮层/吸附线仍按整只宠物绘制，与命中模式无关）。
-            // 必须用 getBaseBitmapSize()：与 recalcBounds/getBaseAnchorScaled（基准帧 baseFrameW/H）
-            // 及 render/PetStageView 实际绘制窗口完全同源；getBitmapSize()(globalW) 与之不符会导致控制窗尺寸错位。
-            // 控制窗定位：单一数据源 placeControlWindow（CORE=脚盒、其余=整帧），尺寸变化才写 width/height。
-            if (placeControlWindow(v0, mlp, lastW, lastH)) {
-                lastW = mlp.width
-                lastH = mlp.height
-            }
-            // 主实例整帧尺寸（调试浮层 updateDebug 仍按整只宠物绘制，与命中模式无关）。
-            try {
-                windowManager.updateViewLayout(v0, mlp)
-            } catch (_: Exception) {
-            }
-            // 主实例显示窗同步（位置/尺寸与位图矩形一致；窗外穿透由 NOT_TOUCH_MODAL 保证）。
-            mainInst?.let { syncDisplayWindow(it) }
-            // 其余实例：各自写位置 + 尺寸 + 刷新（不依赖主实例 lastW/lastH）。
-            for (i in 1 until pets.size) {
-                val inst = pets[i]
-                val v = inst.view
-                val ilp = inst.layoutParams
-                // 控制窗定位：与主实例同源 placeControlWindow（CORE=脚盒、其余=整帧）。
-                if (placeControlWindow(v, ilp, inst.lastW, inst.lastH)) {
-                    inst.lastW = ilp.width
-                    inst.lastH = ilp.height
-                }
-                try {
-                    windowManager.updateViewLayout(v, ilp)
-                } catch (_: Exception) {
-                }
-                syncDisplayWindow(inst)
-            }
-
-            // 每帧强制重绘：让物理位置与位图每帧都画出来。
-            // 原 roll 版删掉了 invalidate，改靠“尺寸变化才改 layoutParams”间接触发 onDraw，
-            // 但同尺寸相邻帧（Roll 序列很常见）不会触发重绘 → 位置算出来了屏幕却半秒才画一次 → 卡顿。
-            // 这里每帧对各显示窗统一刷新位置并 invalidate（syncDisplayWindow 已做），控制窗(PetView) 本身不再自绘。
+            // All instances submit their final geometry once after physics and animation.
+            for (inst in pets) syncPetGeometry(inst)
 
             // 吸附判定线：仅当【处于吸附态】且【吸附判定线开关(showSnapLine)开启】时显示。
             // 虚拟地面 = 用户在设置页拖动时看到的边界偏移线（boundLines），直接复用其坐标，
@@ -887,6 +841,9 @@ class PetService : Service() {
                 debugFrameCount = 0
             }
 
+            } finally {
+                advancingPetFrame = false
+            }
             mainHandler.postDelayed(this, FRAME_DELAY)
         }
     }
@@ -1193,44 +1150,24 @@ class PetService : Service() {
                 }
             }
         }
-        view.onSizeChanged = { recalcBounds() }
         // 拖拽拉出吸附态：PetView 归零残留朝向后会回调，按非吸附态重算活动范围（minX/maxX 等）
         view.onSnapExit = { recalcBounds() }
         // 帧锚点偏移或重力方向变化（非拖拽/非吸附）：吸附拉出后 SNAP_HEAD 旋转帧切到 SIT/ROLL 0° 帧，
         // anchorOff 剧变使旧边界盒失效、脚会被夹到屏幕外；此回调按新帧重算并 clamp 窗口，脚回到界内。
-        view.onBoundsMaybeDirty = { recalcBounds() }
+        view.onBoundsMaybeDirty = { recalcBoundsFor(view, getScreenBounds(), roleId) }
         // 输入法（键盘）显隐：view 级补充来源；与全局检测取较大值
         view.onImeInsetChanged = { h ->
             viewImeInset = h.toFloat()
             applyImeInset()
         }
         view.onPositionChanged = { cx, cy ->
-            // 回调传的是锚点坐标（手指 + 抓取偏移）。拖拽期间物理 step 不跑，
-            // 直接更新锚点并立即 clamp + 写出浮窗位置（跟手，且单一数据源 physics.x/y）。
-            // 控制窗定位用 placeControlWindow（与帧循环同源）：CORE=脚盒、其余=整帧，
-            // 杜绝拖拽时 CORE 控制窗被错复位到整帧左上（旧 onPositionChanged 用 physics-anchor 的 bug）。
             view.physics.x = cx
             view.physics.y = cy
             view.physics.clampToBounds()
-            placeControlWindow(view, lp, lastW, lastH)
-            lastW = lp.width
-            lastH = lp.height
-            try { windowManager.updateViewLayout(view, lp) } catch (_: Exception) {}
-            // 同一触摸事件内同步移动显示窗：消除“控制层随触摸即时动、显示层随主循环晚一帧”的
-            // 双时钟微抖。显示窗永远整帧（与 hit 模式无关），位置 = physics - 整帧锚点；
-            // 仅位置级 updateViewLayout（绝不 removeView+addView 重建 Surface，无卡顿）；
-            // hideStage 未挂显示窗时跳过。displayLeft/displayTop 与主循环同源，避免吸附线错位。
-            pets.find { it.view === view }?.let { inst ->
-                val d = inst.displayView ?: return@let
-                val dlp = inst.displayLp ?: return@let
-                if (inst.displayAdded) {
-                    // physics.x/y 已是窗口左上角真值，直接放置显示窗（无需锚点减法）。
-                    dlp.x = view.physics.x.toInt()
-                    dlp.y = view.physics.y.toInt()
-                    d.displayLeft = view.physics.x
-                    d.displayTop = view.physics.y
-                    try { windowManager.updateViewLayout(d, dlp) } catch (_: Exception) {}
-                }
+            // Touch input remains immediate. Tick callbacks are coalesced into
+            // the frame's final submission instead of publishing intermediate states.
+            if (!advancingPetFrame) {
+                pets.firstOrNull { it.view === view }?.let { syncPetGeometry(it) }
             }
         }
         // 角色碎碎念由当前 Mode 配置驱动；拖动不再单独覆盖文字。
@@ -1378,8 +1315,7 @@ class PetService : Service() {
     // 将共享配置同步到所有宠物实例（物理参数、缩放、命中模式、碎碎念样式/可见性、点击穿透等）。
     // 各实例的「当前动作 / 位置 / 拖拽 / 吸附 / 碎碎念内容」相互独立，不在此同步。
     // 碎碎念位置按实例序号错开（第 i 个 = 设置偏移 + i * TRAY_ROW_STEP），避免多宠物时重叠。
-    private fun applySharedConfig(rt: RoleRuntime) {
-        val c = rt.config.getBlocking()
+    private fun applySharedConfig(rt: RoleRuntime, c: PetConfigData = rt.authoredSnapshot ?: rt.config.getBlocking()) {
         // 仅把配置应用到本角色实例；全局快照字段（petAlpha/thinkingEnabled 等）仍保留供 createPetInstance 取初始值。
         petAlpha = c.alpha.coerceIn(0f, 1f)
         thinkingEnabled = c.thinkingEnabled
@@ -1405,7 +1341,6 @@ class PetService : Service() {
             v.setLeapParams(effLeap, c.leapProbability)  // 好动飞跃：在正常待机动作选择边界按概率起飞
             v.syncClimbState(effClimb)   // 攀岩走壁开启即进攀爬态（平地=贴地墙），好动飞跃方可触发
             if (v.useStaticPool && v.climbWall >= 0) v.restoreBaseGravity()  // 移动关：退出攀爬还原
-            v.setPetScale(c.scale)
             v.showImageBorder = showImageBorder
             v.showControlBorder = showControlBorder
             v.bounceVibrateEnabled = c.bounceVibrate
@@ -1413,6 +1348,7 @@ class PetService : Service() {
             v.ctrlBoxWidth = c.ctrlBoxWidth
             v.ctrlBoxHeight = c.ctrlBoxHeight
             v.ctrlBoxVOffset = c.ctrlBoxVOffset
+            applyPetScale(inst, c.scale)
             petAlpha = c.alpha.coerceIn(0f, 1f)
             // 透明度折进位图绘制（render 的 paint.alpha），窗口保持不透明，避免移动卡顿。
             v.petAlpha = petAlpha
@@ -1437,6 +1373,8 @@ class PetService : Service() {
         // 按角色独立应用窗口开关：控制层增删 / 显示层增删 / 显示窗 NOT_TOUCHABLE（强制无透明）。
         // 均按 rt.roleId 过滤，且各 sync 幂等（先比对当前窗口状态再决定是否 removeView/addView），
         // 多角色各自独立、互不污染（修复旧全局变量导致的跨角色串味）。
+        // Prepare final geometry before attaching or reattaching either window.
+        pets.filter { it.roleId == rt.roleId }.forEach { syncPetGeometry(it) }
         // Display must attach before control, or force-opaque display would cover touch.
         syncDisplayWindows(rt.roleId)
         syncControlWindows(rt.roleId)
@@ -2137,7 +2075,8 @@ class PetService : Service() {
         if (rt.config.getBlocking().interactionMode == "core-opaque" &&
             CakePetAccessibilityService.active == null) onAccessibilityUnavailable()
         config.normalizeBlocking() // 启动时清洗历史残留的非法四边重力组合
-        val c = config.getBlocking()
+        val c = rt.config.getBlocking()
+        rt.authoredSnapshot = c
         showImageBorder = c.showImageBorder
         showControlBorder = c.showControlBorder
         // 控制窗/显示窗开关（隐藏控制层、点击穿透、强制无透明、隐藏画布）均为【按角色独立】设置，
@@ -2194,6 +2133,15 @@ class PetService : Service() {
             val previousAuthored = rt.authoredSnapshot
             rt.authoredSnapshot = c
             pets.filter { it.roleId == rt.roleId }.forEach { it.view.authoredConfig = c }
+            if (previousAuthored != null && c.scale != previousAuthored.scale &&
+                c.copy(scale = previousAuthored.scale) == previousAuthored) {
+                // Scale is geometry, not a restart of every setting or auxiliary layer.
+                for (inst in pets.filter { it.roleId == rt.roleId }) {
+                    if (applyPetScale(inst, c.scale)) syncPetGeometry(inst)
+                }
+                dispatchConfigChanges(rt, previousAuthored, c)
+                return@onEach
+            }
             // 宠物数量（酥的数量）变化：多退少补，保留现有宠物，仅增删差异部分（见 adjustPetCount）。
             if (c.petCount != lastPetCount) {
                 lastPetCount = c.petCount
@@ -2333,7 +2281,7 @@ class PetService : Service() {
             }
             singleTrayMsg = c.singleTrayMsg
             thinkingOffsetY = c.thinkingOffset
-            applySharedConfig(rt)
+            applySharedConfig(rt, c)
             // 资源包切换：仅当包 id 变化时才重建 ImageModeManager 并复位到静坐（低频，可接受短暂停顿）。
             if (c.spritePack != rt.spritePackId) {
                 rt.spritePackId = c.spritePack
@@ -2341,7 +2289,7 @@ class PetService : Service() {
                 pets.filter { it.roleId == rt.roleId }.forEach { it.view.applySpritePack(pack) }
                 // The preceding applySharedConfig used the old role pack; recompute
                 // effective function switches without changing stored preferences.
-                applySharedConfig(rt)
+                applySharedConfig(rt, c)
                 reloadFishBitmap(rt.roleId)
                 reloadFoodEngines(rt, resetNamespace = true)
             }
@@ -2386,17 +2334,22 @@ class PetService : Service() {
             } else {
                 resume()
             }
-            if (previousAuthored != null) RoleSettingCapabilities.entries.values.forEach { setting ->
-                val old = setting.read(previousAuthored); val next = setting.read(c)
-                if (old != next) {
-                    val origin = rt.settingOrigins.remove(setting.key)?.takeIf { it.first == next }?.second.orEmpty()
-                    if (setting.key !in origin) {
-                        val payload = mapOf("setting" to setting.key, "oldValue" to old, "newValue" to next, "_settingChain" to (origin + setting.key))
-                        pets.filter { it.roleId == rt.roleId }.forEach { it.view.dispatchFunctionEvent("config.changed", payload) }
-                    }
+            if (previousAuthored != null) dispatchConfigChanges(rt, previousAuthored, c)
+        }.launchIn(scope).also { rt.configJob = it }
+    }
+
+    private fun dispatchConfigChanges(rt: RoleRuntime, previous: PetConfigData, c: PetConfigData) {
+        RoleSettingCapabilities.entries.values.forEach { setting ->
+            val old = setting.read(previous)
+            val next = setting.read(c)
+            if (old != next) {
+                val origin = rt.settingOrigins.remove(setting.key)?.takeIf { it.first == next }?.second.orEmpty()
+                if (setting.key !in origin) {
+                    val payload = mapOf("setting" to setting.key, "oldValue" to old, "newValue" to next, "_settingChain" to (origin + setting.key))
+                    pets.filter { it.roleId == rt.roleId }.forEach { it.view.dispatchFunctionEvent("config.changed", payload) }
                 }
             }
-        }.launchIn(scope).also { rt.configJob = it }
+        }
     }
 
     /**
@@ -2583,98 +2536,65 @@ class PetService : Service() {
 
     /** 创建并挂上画布窗口（NOT_TOUCHABLE 全屏）。 */
     /** 同步单只宠物的显示窗位置/尺寸并刷新（每帧调用）。显示窗始终按整张位图矩形摆放，与控制窗命中模式无关。 */
-    /**
-     * 控制窗定位（屏幕绝对坐标）的单一数据源：帧循环与拖拽触摸回调都走这里，避免双路径分歧。
-     * - 核心(脚底盒)：控制窗缩到脚盒（控制层几何，见 PetView.controlWindowRect），与显示矩形无关；
-     *   脚盒外由 isCoreHit 的 OBB 判定放穿。尺寸随脚盒变化（旋转/脚向变化）才写 width/height。
-     * - 像素/边界：窗口为整张位图全框（锚点落在 physics 坐标）。尺寸随整帧变化才写 width/height。
-     * 仅改 x/y 与（必要时）width/height，绝不 removeView+addView。
-     * 返回是否真改了尺寸（调用方用于更新 lastW/lastH；本函数不直接写 lastW/lastH，保持无副作用）。
-     * 注：CORE 下必须用 controlWindowRect() 而非 physics-anchor，否则拖拽时控制窗会错复位到整帧左上。
-     */
-    /**
-     * 锚点固定(foot-fixed)：缩放使窗口尺寸变化时，反向平移 physics.x/y 使【脚锚点屏幕位置不变】
-     * （脚 = 左上角 + anchorOff，符号恒 +）。必须在【渲染定位处、与 getBaseBitmapSize() 同一函数/同一条主线程执行流】
-     * 内调用：这样“尺寸(scaleFactor)”与“位置修正(physics.x)”在同一帧原子完成，彻底消除投喂/直接输入等大跨度瞬变时
-     * “先变尺寸、左上角固定、过一瞬才跳到锚点对齐”的一帧竞态（后台协程写 scaleFactor 若落在 tick 与定位之间，会让该帧
-     * 尺寸新、位置旧）。仅 scaleFactor 真变时平移一次，用每帧同步的 lastFixAnchor 作旧基准（含旋转更新）→ 两次缩放间
-     * 旋转也正确；动画/旋转帧切换不算缩放 → 不平移（锚点变化由绘图层容忍，符合原设计）。
-     */
-    private fun applyFootFixed(v: PetView) {
+    /** Resize around the existing contact point; publish only after bounds are final. */
+    private fun applyPetScale(inst: PetInstance, scale: Float): Boolean {
+        val v = inst.view
+        if (!v.setPetScale(scale)) return false
         val ph = v.physics
-        val newScale = v.getScale()
-        val (ax, ay) = v.getBaseAnchorScaled()
-        if (ph.lastFixScale < 0f) {
-            ph.lastFixAnchorX = ax
-            ph.lastFixAnchorY = ay
-            ph.lastFixScale = newScale
-        } else if (kotlin.math.abs(newScale - ph.lastFixScale) > 1e-4f) {
-            ph.x += (ph.lastFixAnchorX - ax)
-            ph.y += (ph.lastFixAnchorY - ay)
-            ph.lastFixAnchorX = ax
-            ph.lastFixAnchorY = ay
-            ph.lastFixScale = newScale
-        } else {
-            ph.lastFixAnchorX = ax
-            ph.lastFixAnchorY = ay
-            ph.lastFixScale = newScale
+        recalcBoundsFor(v, getScreenBounds(), inst.roleId, clampPosition = false)
+        // A wall-attached pet must keep contact even if its previous frame
+        // anchor or the available bounds changed.
+        if (!ph.isDragging && (ph.isSnapped || ph.isClimbing)) {
+            when (if (ph.isSnapped) ph.snapSide else ph.climbSide) {
+                0 -> ph.y = ph.maxY
+                1 -> ph.x = ph.minX
+                2 -> ph.x = ph.maxX
+                3 -> ph.y = ph.minY
+            }
         }
         ph.clampToBounds()
+        v.finishScaleChange()
+        return true
     }
 
-    private fun placeControlWindow(
-        v: PetView, lp: WindowManager.LayoutParams,
-        lastW: Int, lastH: Int
-    ): Boolean {
-        applyFootFixed(v)   // 与下方 getBaseBitmapSize() 同帧同流：尺寸/位置原子完成，杜绝一帧竞态
-        if (v.hitMode == ConfigDefaults.HIT_CORE) {
-            val r = v.controlWindowRect()
-            lp.x = r.left.toInt()
-            lp.y = r.top.toInt()
-            val rw = r.width().toInt()
-            val rh = r.height().toInt()
-            if (rw != lastW || rh != lastH) {
-                lp.width = rw
-                lp.height = rh
-                return true
-            }
-        } else {
-            // physics.x/y 已是窗口左上角真值，直接作为浮窗左上角（无需再做锚点减法）。
-            lp.x = v.physics.x.toInt()
-            lp.y = v.physics.y.toInt()
-            val (w, h) = v.getBaseBitmapSize()
-            if (w != lastW || h != lastH) {
-                lp.width = w
-                lp.height = h
-                return true
-            }
-        }
-        return false
+    /** Set all four window parameters together. No physical state is changed here. */
+    private fun setWindowGeometry(lp: WindowManager.LayoutParams, x: Int, y: Int, w: Int, h: Int): Boolean {
+        val nw = w.coerceAtLeast(1)
+        val nh = h.coerceAtLeast(1)
+        if (lp.x == x && lp.y == y && lp.width == nw && lp.height == nh) return false
+        lp.x = x
+        lp.y = y
+        lp.width = nw
+        lp.height = nh
+        return true
     }
 
-    private fun syncDisplayWindow(inst: PetInstance) {
-        val disp = inst.displayView ?: return
-        val dlp = inst.displayLp ?: return
-        if (!inst.displayAdded) return
+    /** Frame, touch, resize and summon all consume the same final physical geometry. */
+    private fun syncPetGeometry(inst: PetInstance) {
         val v = inst.view
-        applyFootFixed(v)   // 与下方 getBaseBitmapSize() 同帧同流：尺寸/位置原子完成，杜绝一帧竞态
-        val (iw, ih) = v.getBaseBitmapSize()
-        // physics.x/y 已是窗口左上角真值，直接作为浮窗左上角（无需锚点减法）。
-        val nx = v.physics.x.toInt()
-        val ny = v.physics.y.toInt()
-        // 仅当位置/尺寸真正变化才 relayout（updateViewLayout 是跨进程重排，开销远大于 invalidate；
-        // 静止宠物每帧 relayout 是拆分小窗架构卡顿的元凶，去重后可省）。动画/拖拽时位置必变，照常更新。
-        if (dlp.x != nx || dlp.y != ny || dlp.width != iw || dlp.height != ih) {
-            dlp.x = nx
-            dlp.y = ny
-            dlp.width = iw
-            dlp.height = ih
+        val (w, h) = v.getBaseBitmapSize()
+        val x = v.physics.x.toInt()
+        val y = v.physics.y.toInt()
+        val control = v.controlWindowRect()
+        val lp = inst.layoutParams
+        val controlChanged = if (v.hitMode == ConfigDefaults.HIT_CORE) {
+            setWindowGeometry(lp, control.left.toInt(), control.top.toInt(),
+                control.width().toInt(), control.height().toInt())
+        } else setWindowGeometry(lp, x, y, w, h)
+        val disp = inst.displayView
+        val dlp = inst.displayLp
+        val displayChanged = dlp != null && setWindowGeometry(dlp, x, y, w, h)
+        if (disp != null) {
             disp.displayLeft = v.physics.x
             disp.displayTop = v.physics.y
-            updateDisplay(disp, dlp)
         }
-        // 重绘仍需每帧（动画帧在变）；静止帧重绘只是相同位图 blit，开销小。
-        disp.invalidate()
+        if (controlChanged && inst.controlAdded) {
+            try { windowManager.updateViewLayout(v, lp) } catch (_: Exception) {}
+        }
+        if (disp != null && dlp != null && inst.displayAdded) {
+            if (displayChanged) updateDisplay(disp, dlp)
+            disp.invalidate()
+        }
     }
 
     /** 按 hideStage 开关增删各宠物的显示窗（诊断用，实时生效）。 */
@@ -2954,7 +2874,7 @@ class PetService : Service() {
         val vis = getScreenBounds()
         lastVisRect = vis
         for ((rid, rt) in engines) {
-            val c = rt.config.getBlocking()
+            val c = rt.authoredSnapshot ?: rt.config.getBlocking()
             val selectedOffsets = effectiveRangeOffsets(c)
             boundOffsetTop = selectedOffsets[0]
             boundOffsetBottom = selectedOffsets[1]
@@ -3233,11 +3153,11 @@ class PetService : Service() {
     }
 
     // 为单个宠物实例计算并设置边界（探头/出界模型，详见 recalcBounds 旧注释）。
-    private fun recalcBoundsFor(view: PetView, vis: android.graphics.Rect, roleId: String) {
+    private fun recalcBoundsFor(view: PetView, vis: android.graphics.Rect, roleId: String, clampPosition: Boolean = true) {
         // 多角色隔离：边界偏移与键盘适应均取自【本角色】配置，绝不再读服务级全局别名
         // （boundOffset*/imeAdaptEnabled 等为单例 scratch，多角色下会被最后加载角色覆盖，导致串角色）。
         val rt = engines[roleId] ?: return
-        val rc = rt.config.getBlocking()
+        val rc = rt.authoredSnapshot ?: rt.config.getBlocking()
         val selectedOffsets = effectiveRangeOffsets(rc, vis)
         val offTop = selectedOffsets[0]
         val offBottom = selectedOffsets[1]
@@ -3256,6 +3176,8 @@ class PetService : Service() {
         // 尺寸用固定基准 getBaseBitmapSize（globalMax×scale），不随帧变 → 不抖动/不横跳。
         val (w, h) = view.getBaseBitmapSize()
         val (ax, ay) = view.getBaseAnchorScaled()
+        view.physics.anchorOffX = ax
+        view.physics.anchorOffY = ay
         // 旋转/脚朝向必须与实际渲染严格同源（stateRotation: flying>isClimbing>isSnapped>重力）。
         // 之前只特判了吸附态，漏掉攀爬态——攀爬渲染用 climbRotation/climbSide（图被旋 90/270°、脚朝侧墙），
         // 边界却按重力直立算，导致“哪条边是锚点边”错位：左右墙向下沿墙移动 时图底越出下边界才换墙。
@@ -3325,13 +3247,9 @@ class PetService : Service() {
                 .coerceAtLeast(rawMinY)
         else rawMaxY
         val minY = rawMinY
-        // physics.x/y = 窗口左上角真值；活动范围换算为窗口范围 = 脚范围(上面 min/max) − 锚点偏移(ax,ay)。
-        // 旋转/缩放只改该范围、不再改写 physics.x/y → 锚点变化不会触发窗口跳变（脚锚点按需派生）。
-        // 活动范围 = 脚范围(min/max) − 锚点偏移(ax,ay)。此处【只设定活动范围，不钳制 physics.x/y】。
-        // 原因：缩放变更时若先 clamp，会破坏缩放前原始脚锚点的屏幕位置，导致随后 applyFootFixed 的脚固定平移
-        // 基于“已被钳制过的位置”去平移，最终窗口被推离边界、留下空隙（放大/瞬变最明显）。
-        // 统一由 applyFootFixed 在脚固定平移之后做一次钳制（每帧、布局前执行）：窗口紧贴边界、无空隙，且仍防越界。
-        view.physics.setBounds(minX - ax, minY - ay, maxX - ax, maxY - ay)
+        // Normal boundary updates clamp immediately; resizing first computes the
+        // new contact point and bounds, then clamps exactly once.
+        view.physics.setBounds(minX - ax, minY - ay, maxX - ax, maxY - ay, clampPosition)
         // 纯偏移吸附边界线（与边界偏移线/吸附环带同几何，不含图片 inset、不随脚朝向变）：
         // = 屏幕可见区 ± 用户偏移（按旋转重映射后的屏幕边偏移）。
         view.physics.setSnapBounds(
@@ -4328,25 +4246,7 @@ class PetService : Service() {
 
     /** 同步控制窗和显示窗；尚未挂载时仅准备坐标与尺寸。 */
     private fun alignPetWindows(inst: PetInstance) {
-        val view = inst.view
-        placeControlWindow(view, inst.layoutParams, inst.lastW, inst.lastH)
-        if (inst.controlAdded) {
-            try { windowManager.updateViewLayout(view, inst.layoutParams) } catch (_: Exception) {}
-        }
-        val disp = inst.displayView
-        val dlp = inst.displayLp
-        if (disp != null && dlp != null) {
-            val (w, h) = view.getBaseBitmapSize()
-            dlp.x = view.physics.x.toInt()
-            dlp.y = view.physics.y.toInt()
-            dlp.width = w
-            dlp.height = h
-            disp.displayLeft = view.physics.x
-            disp.displayTop = view.physics.y
-            if (inst.displayAdded) {
-                try { windowManager.updateViewLayout(disp, dlp) } catch (_: Exception) {}
-            }
-        }
+        syncPetGeometry(inst)
     }
 
     /** 配置、素材、缩放及边界就绪后定位，取消极大 Y 的钳制绕行。 */

@@ -761,8 +761,6 @@ class PetView @JvmOverloads constructor(
     var onTap: (() -> Unit)? = null
     // 落地（抛掷/拖拽结束触底，进入 JUMP_DOWN 动画那一刻）
     var onLand: (() -> Unit)? = null
-    // 尺寸（缩放/帧）变化后通知外部重新计算边界
-    var onSizeChanged: (() -> Unit)? = null
     // 拖拽拉出吸附态：残留朝向(rotation/flip/side)归零后通知外部重算活动范围，避免边界沿用吸附态包围盒
     var onSnapExit: (() -> Unit)? = null
     // 帧锚点偏移(anchorOff)或重力方向(gravityDir)变化且非拖拽/非吸附时通知外部重算并钳制边界：
@@ -955,7 +953,7 @@ class PetView @JvmOverloads constructor(
         if (bmp.width <= 0 || bmp.height <= 0) return null
         // 逻辑画布尺寸（恒 128 基准；新包解码 256 超采样但画布逻辑仍为 128）。dw/dh 用逻辑尺寸，
         // 而非 bmp 像素（256），否则新包会被放大 2x。
-        val (cw, ch) = imageManager.currentBitmapSize()
+        val (cw, ch) = if (lastFrameW > 0 && lastFrameH > 0) lastFrameW to lastFrameH else imageManager.currentBitmapSize()
         val s = scaleFactor
         val dw = cw * s
         val dh = ch * s
@@ -1199,13 +1197,40 @@ class PetView @JvmOverloads constructor(
         physics.throwCoeff = throwCoeff
     }
 
-    fun setPetScale(scale: Float) {
-        // 仅更新缩放系数；View 尺寸由 frameRunnable 同步写入 layoutParams，
-        // 下一帧即生效（不 requestLayout 异步重排，避免掉帧）。
-        // scale 变化会影响边界范围，需通知外部重算边界（但仅在 scale 真正变化时才触发）。
-        val changed = scaleFactor != scale
+    /** Change physical size around the current anchor, without publishing a half-updated window.
+     * The service computes the new bounds, then calls finishScaleChange before layout.
+     */
+    fun setPetScale(scale: Float): Boolean {
+        if (!scale.isFinite() || scale <= 0f || scale == scaleFactor) return false
+        val (oldAx, oldAy) = getBaseAnchorScaled()
+        val (oldW, oldH) = getBaseBitmapSize()
+        val oldX = physics.x
+        val oldY = physics.y
         scaleFactor = scale
-        if (changed) onSizeChanged?.invoke()
+        val (newAx, newAy) = getBaseAnchorScaled()
+        val (newW, newH) = getBaseBitmapSize()
+        if (dragging || physics.isDragging) {
+            // Preserve the grabbed point under the finger rather than pinning the feet.
+            physics.x = lastMoveX + (oldX - lastMoveX) * newW / oldW.coerceAtLeast(1)
+            physics.y = lastMoveY + (oldY - lastMoveY) * newH / oldH.coerceAtLeast(1)
+        } else {
+            physics.x = oldX + oldAx - newAx
+            physics.y = oldY + oldAy - newAy
+        }
+        physics.anchorOffX = newAx
+        physics.anchorOffY = newAy
+        return true
+    }
+
+    /** The new position and bounds are final; keep the next touch MOVE continuous. */
+    fun finishScaleChange() {
+        if (hitDownConsumed) {
+            grabOffsetX = physics.x - lastMoveX
+            grabOffsetY = physics.y - lastMoveY
+        }
+        lastBoundsAnchorOffX = physics.anchorOffX
+        lastBoundsAnchorOffY = physics.anchorOffY
+        lastBoundsGravityDir = gravityDir
     }
 
     fun getScale(): Float = scaleFactor
@@ -1595,14 +1620,11 @@ class PetView @JvmOverloads constructor(
         // 之后所有位置计算(getAnchorScaled/getAnchorRaw)只读此快照，不再回头 currentAnchor() 实时读，
         // 杜绝“显示切到帧 N+1、位置还在用帧 N 锚点”的异步错位。
         currentFrameAnchor = fax to fay
-        // 脚锚点相对窗口左上角的像素偏移，每帧写入 physics；旋转/缩放/帧切换只改此值，
-        // 不再牵动 physics.x/y（窗口位置真值）→ 锚点变化不会触发窗口跳变。
+        // Frame changes update the local anchor; scale changes preserve its screen
+        // position synchronously in setPetScale, not during window placement.
         val (aox, aoy) = getBaseAnchorScaled()
         physics.anchorOffX = aox
         physics.anchorOffY = aoy
-        // 注：锚点固定(foot-fixed) 的位置平移已移至 PetService 的渲染定位处
-        // （placeControlWindow / syncDisplayWindow 顶部，与 getBaseBitmapSize() 同帧同流读取 scaleFactor），
-        // 以彻底消除投喂/直接输入等大跨度瞬变时“先变尺寸、左上角固定、过一瞬才跳到锚点对齐”的一帧竞态。
         // 锚点变化才按新锚点重发浮窗位置：与位图同步在同一调用内完成 → 动作与位置严格同帧更新。
         // 拖拽/抛掷期间由 touch 链路负责位置，此处跳过避免覆盖抓取偏移语义。
         if (notifyPosition && !physics.isDragging && !physics.isThrowing) {
@@ -1807,7 +1829,7 @@ class PetView @JvmOverloads constructor(
      */
     fun getBaseBitmapSize(): Pair<Int, Int> {
         if (baseFrameW <= 0 || baseFrameH <= 0) return getBitmapSize()
-        return (baseFrameW * scaleFactor).toInt() to (baseFrameH * scaleFactor).toInt()
+        return (baseFrameW * scaleFactor).toInt().coerceAtLeast(1) to (baseFrameH * scaleFactor).toInt().coerceAtLeast(1)
     }
 
     /**
@@ -2018,7 +2040,7 @@ class PetView @JvmOverloads constructor(
         val hh = ctrlBoxHeight * scaleFactor
         val vo = ctrlBoxVOffset * scaleFactor
         val (w, h) = getBaseBitmapSize()
-        val (fax, fay) = imageManager.currentAnchor()
+        val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
         val dw = w
         // 镜像感知的脚锚点（与 getAnchorScaled 的翻转公式一致，但绕 getBaseBitmapSize 窗口中心）。
         val useFlip = renderFlipX

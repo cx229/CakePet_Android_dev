@@ -24,16 +24,6 @@ class PetPhysics {
     var anchorOffX = 0f
     var anchorOffY = 0f
 
-    // 锚点固定(foot-fixed) 的【幂等基准】：记录“上一帧已应用平移的锚点偏移”与对应的 scaleFactor（<0 未初始化）。
-    // 平移逻辑已移入 PetView.tick/syncCurrentBitmap（主线程、每帧渲染前必执行），用本基准作“旧锚点”：
-    // 仅当 scaleFactor 真变时平移一次，使“尺寸刷新”与“位置修正”在同一帧原子完成，彻底消除投喂/直接输入等大跨度
-    // 瞬变时“先变尺寸、左上角固定、过一瞬才跳到锚点对齐”的一帧错位（根因是旧实现把平移放在随配置异步触发的
-    // recalcBoundsFor，后台协程写 scaleFactor 与主线程读 physics.x 存在非 volatile 可见性一帧滞后）。
-    // 两次缩放间发生旋转时，基准每帧同步为当前旋转锚点，故缩放时旧基准与实时锚点同旋转、脚不跳位。
-    var lastFixAnchorX = 0f
-    var lastFixAnchorY = 0f
-    var lastFixScale = -1f   // 最近一次已应用 foot-fixed 平移的 scale；<0 表示尚未初始化
-
     // 速度（像素/秒）
     var vx = 0f
     var vy = 0f
@@ -678,13 +668,12 @@ class PetPhysics {
         if (y > maxY) { y = maxY; remY = 0f }
     }
 
-    fun setBounds(minX: Float, minY: Float, maxX: Float, maxY: Float) {
+    fun setBounds(minX: Float, minY: Float, maxX: Float, maxY: Float, clampPosition: Boolean = true) {
         this.minX = minX
         this.minY = minY
         this.maxX = maxX
         this.maxY = maxY
-        // 夹紧当前位置
-        clampToBounds()
+        if (clampPosition) clampToBounds()
     }
 
     /** 设置纯偏移吸附边界线（与边界偏移线/吸附环带同几何）。 */
