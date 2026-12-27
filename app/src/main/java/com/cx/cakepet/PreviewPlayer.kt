@@ -172,10 +172,7 @@ class PreviewPlayer(
     }
 
     private fun renderCurrent() {
-        // Use the current clip's actual padded bitmap and frame anchor, including
-        // its verticalAlign/transform. Never crop each frame to alpha bounds:
-        // doing so re-centers changing silhouettes and makes patting jitter.
-        // Full-frame preview intentionally never consumes animation displacement.
+        // Use the same actual frame dimensions and anchor as the live pet.
         val frame = mgr.currentBitmap() ?: return
         val anchor = mgr.currentAnchor()
         val logicalSize = mgr.currentBitmapSize()

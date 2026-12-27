@@ -607,13 +607,7 @@ class ImageModeManager(
 
     private val bitmapCache = mutableMapOf<Triple<String, String, String>, Bitmap?>()
 
-    /**
-     * 统一画布尺寸（全局最大帧）。所有帧加载后都被居中 padding 到此尺寸，
-     * 使每张帧的位图宽高恒等于 [globalW,globalH]：
-     *  - getAnchorScaled 的居中偏移 (w-dw)/2 恒为 0，窗口尺寸恒定 → 切模式不 resize、不卡顿；
-     *  - 锚点 (ax,ay) 经 pad 偏移后仍指向「宠物脚在原图内的相对位置」，跨模式连续 → 不错位。
-     * 这解决了“各 mode 画布被裁切到不同尺寸、锚点像素值未同步”导致的全链路错位。
-     */
+    // Logical reference units for scale and movement; not the current image dimensions.
     var globalW: Int = 0
     var globalH: Int = 0
     private var physicalCanvasSide: Int = 1
@@ -688,10 +682,7 @@ class ImageModeManager(
         else Bitmap.createScaledBitmap(base, outW, outH, true).also { if (it != base) base.recycle() }
     }
 
-    /**
-     * 计算「最长边缩到 target、保比例」后的内容尺寸（与 decodeAssetScaled 产物严格一致）。
-     * 例：1000×500, target=128 → 128×64；128×64 再经 fillOffset 顶部对齐、底部补透明到统一画布。
-     */
+    /** Uniform pack-wide source-to-target ratio; actual image dimensions remain independent. */
     private fun scaledContentSize(realW: Int, realH: Int, target: Int): Pair<Int, Int> {
         if (realW <= 0 || realH <= 0) return 0 to 0
         val scale = target.toFloat() / currentPack.sourceRes.coerceAtLeast(1)

@@ -4291,23 +4291,18 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val range = delayRange(first)
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
             watch(min, "delay"); watch(max, "delay")
-            val move = frameGroup(box, "帧位移", "水平正数向右，垂直正数向下。")
-            val (dx, dy) = frameFields(move, "水平 X", optional(first, "dx"), "垂直 Y（原图像素）", optional(first, "dy"), "0", "0")
+            val move = frameGroup(box, "帧位移", "逻辑单位：水平正数向右，垂直正数向下。")
+            val (dx, dy) = frameFields(move, "水平 X", optional(first, "dx"), "垂直 Y", optional(first, "dy"), "0", "0")
             watch(dx, "dx"); watch(dy, "dy")
-            val anchor = frameGroup(box, "锚点位置", "水平距图片左侧，垂直距图片底部。")
+            val anchor = frameGroup(box, "锚点位置", "原图像素：水平距变换后图片左侧，垂直距底部。")
             val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(first, "anchorX"),
                 "垂直 Y（原图像素）", optional(first, "anchorY"), "自动居中", "图片底边")
             watch(ax, "anchorX"); watch(ay, "anchorY")
             val image = frameGroup(box, "图片处理")
             var transformValue = first.optString("transform", "none")
-            var alignValue = first.optString("verticalAlign", "bottom")
             frameSelect(image, "图片变换", frameTransforms, transformValue) { value ->
                 if (value != transformValue) touched.add("transform")
                 transformValue = value
-            }
-            frameSelect(image, "垂直对齐", frameAlignments, alignValue) { value ->
-                if (value != alignValue) touched.add("verticalAlign")
-                alignValue = value
             }
             ({
                 if (touched.isNotEmpty()) {
@@ -4332,10 +4327,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 if (transformValue == "none") frame.remove("transform")
                                 else frame.put("transform", transformValue)
                             }
-                            if ("verticalAlign" in touched) {
-                                if (alignValue == "bottom") frame.remove("verticalAlign")
-                                else frame.put("verticalAlign", alignValue)
-                            }
+                            frame.remove("verticalAlign")
                         }
                     }
                 }
@@ -4379,15 +4371,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val time = frameGroup(box, "播放时间", "每帧播放的时间，单位毫秒；最短到最长为随机范围。")
             val range = delayRange(frame)
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
-            val move = frameGroup(box, "帧位移", "水平正数向右，垂直正数向下。")
+            val move = frameGroup(box, "帧位移", "逻辑单位：水平正数向右，垂直正数向下。")
             val (dx, dy) = frameFields(move, "水平 X", optional(frame, "dx"),
-                "垂直 Y（原图像素）", optional(frame, "dy"), "0", "0")
-            val anchor = frameGroup(box, "锚点位置", "水平距图片左侧，垂直距图片底部。")
+                "垂直 Y", optional(frame, "dy"), "0", "0")
+            val anchor = frameGroup(box, "锚点位置", "原图像素：水平距变换后图片左侧，垂直距底部。")
             val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(frame, "anchorX"),
                 "垂直 Y（原图像素）", optional(frame, "anchorY"), "自动居中", "图片底边")
             val image = frameGroup(box, "图片处理")
             val transform = frameSelect(image, "图片变换", frameTransforms, frame.optString("transform", "none"))
-            val align = frameSelect(image, "垂直对齐", frameAlignments, frame.optString("verticalAlign", "bottom"))
             ({
                 val delay = makeDelay(min, max)
                 change { json ->
@@ -4397,11 +4388,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     putOptionalInt(current, "dx", dx); putOptionalInt(current, "dy", dy)
                     putOptionalInt(current, "anchorX", ax); putOptionalInt(current, "anchorY", ay)
                     val transformation = frameTransforms[transform.selectedItemPosition].second
-                    val alignment = frameAlignments[align.selectedItemPosition].second
                     if (transformation == "none") current.remove("transform")
                     else current.put("transform", transformation)
-                    if (alignment == "bottom") current.remove("verticalAlign")
-                    else current.put("verticalAlign", alignment)
+                    current.remove("verticalAlign")
                     current.remove("flipX")
                 }
                 refreshFrames(key, FrameMutation(changed = listOf(index)))

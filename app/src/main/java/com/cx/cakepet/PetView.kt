@@ -273,7 +273,7 @@ class PetView @JvmOverloads constructor(
         }
         val direction = if ((projected < 0f) xor movementAway) -1f else 1f
         val step = (speedPx * dt).toFloat()
-        val remaining = (kotlin.math.abs(distance - movementDistance) * (if(movementDistanceUnit=="px") 1 else referenceWidth())).toFloat()
+        val remaining = (kotlin.math.abs(distance - movementDistance) * (if(movementDistanceUnit=="px") 1f else referenceWidth())).toFloat()
         val amount = minOf(step, remaining.coerceAtLeast(0.5f), if (movementAway) step else kotlin.math.abs(projected))
         val (mx,my) = mapLocalToScreen(amount * direction, 0f, side)
         if (physics.isClimbing) climbFlipX = direction < 0 else flipX = direction < 0
@@ -1106,15 +1106,6 @@ class PetView @JvmOverloads constructor(
         lastFrameH = fh
 
 
-        // 固定基准：取【全局最大帧尺寸】作为窗口基准，进程生命周期内恒定不变（仅随用户缩放 scale 变化）。
-        // 这样任何模式（SIT/LIFT/ROLL/其他动画…）切换都只是“换图 + 居中重绘”，绝不改系统窗口尺寸 → 不重排 → 流畅；
-        // 且抛掷/滚动过程中绝不再重算边界、绝不 clamp 物理位置，避免初始帧被尺寸跳变篡改导致轨迹歪掉。
-        // 用户选择大小（scale）时，getBaseBitmapSize 按 scaleFactor 缩放，窗口随之变化（一次，非每帧）。
-
-
-
-
-
         isClickable = true
         isFocusable = true
         // 输入法（软键盘）显隐监听：键盘弹出时把键盘高度回传给外部，用于抬高宠物地面。
@@ -1412,12 +1403,7 @@ class PetView @JvmOverloads constructor(
         }
         updateForageNavigation()
         updateTargetMovement(dt)
-        // 注意：窗口尺寸 = 统一画布 × scale（恒定），切模式只是换 currentBitmap + 居中重绘，
-        // 不触发 WindowManager resize（避免落地连续切模式导致 overlay 重排卡顿）。
-        // 所有帧已在 ImageModeManager 加载时居中 padding 到统一画布，居中偏移恒为 0、锚点连续，
-        // 因此切模式不再有“尺寸差导致锚点跳变/图被裁切”的错位。
-        // “切换模式”后必须【当帧立即刷新位图】，否则要等下方 33ms 节流点才换图，
-        // 导致拖拽已跟手、滚动已启动却还显示旧图（慢几拍）。
+        // Publish a changed frame immediately; only the target window geometry may change.
         val modeChanged = imageManager.didModeChange()
         // 动画推进：只切图，不与位置耦合。
         // 帧推进按固定间隔节流（FRAME_INTERVAL），使“位图切帧”与“物理位置每帧高频刷新”解耦。
@@ -1427,9 +1413,6 @@ class PetView @JvmOverloads constructor(
             val (thinking, texts) = imageManager.currentThinkingConfig()
             onThinkingModeEntered?.invoke(thinking, texts)
             frameAccumulator = 0f
-            // syncCurrentBitmap() 内部已写入锚点快照、并按“锚点是否变化”原子重发浮窗位置
-            // （与位图同帧），故切模式导致的锚点变化会立即反映到窗口位置，无需此处再发。
-            // 拖拽/抛掷中由 touch 事件负责位置，syncCurrentBitmap 内部已跳过，不会覆盖抓取偏移语义。
             syncCurrentBitmap()
             applyFrameMotion()
         } else if (frameAccumulator >= FRAME_INTERVAL) {
@@ -2069,18 +2052,23 @@ class PetView @JvmOverloads constructor(
     }
 
     private fun setClimb(side: Int) {
-        // 【绝不在此平移 physics.x/y】：physics.x/y 是【浮窗左上角】真值；锚点(ax,ay)是
-        // 【窗口内的派生量】（脚 = 左上角 + 锚点）。换墙只改渲染旋转(climbRotation 转 90°)，
-        // 令内容在窗口内重排、锚点随之变化 —— 窗口位置本身没有任何理由移动。
-        // 曾在此做"脚固定补偿"（反向平移左上角使脚屏幕位置连续），属因果倒置：把派生量当真值、
-        // 让真实窗口跳半个身位；又与 PetService 重算后的新墙边界相互打架。已撤销。
-        // 正常角落换墙下新范围恰好容纳旧位置（定量验证：两轴均不越界），无需任何补偿。
+        val changed = climbWall != side || physics.isClimbing != (side >= 0)
+        // World position is the contact anchor; recompute bounds only when the wall changes.
         climbWall = side
         physics.isClimbing = side >= 0
         physics.climbSide = side.coerceIn(0, 3)
         if (side >= 0) {
             climbRotation = dirToRotation(side)
             climbFlipX = false
+        }
+        if (changed) {
+            onBoundsMaybeDirty?.invoke()
+            if (side >= 0) when (side) {
+                0 -> physics.y = physics.maxY
+                1 -> physics.x = physics.minX
+                2 -> physics.x = physics.maxX
+                3 -> physics.y = physics.minY
+            }
         }
     }
 

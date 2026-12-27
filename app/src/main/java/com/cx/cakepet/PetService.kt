@@ -63,7 +63,8 @@ data class PetInstance(
     var displayAdded: Boolean,
     var controlAdded: Boolean,
     var petMsg: TrayMsgManager,
-    var roleId: String = ""
+    var roleId: String = "",
+    var lastGeometry: List<Float>? = null
 )
 
 /**
@@ -831,7 +832,25 @@ class PetService : Service() {
                 // 吸附态：snapRotation 由 updateAnimByState 按贴附边赋值，边界必须用同一旋转重算，
                 // 否则 snapTo 落点/钳制基于旧的重力态边界，浮窗与旋转后的图片错位。
                 // 仅吸附态每帧轻量重算（仅几次加减），非吸附态边界已随配置/缩放变化触发，无需每帧。
-                for (inst in pets) if (inst.view.physics.isSnapped) recalcBoundsFor(inst.view, getScreenBounds(), inst.roleId)
+                // Geometry changes (including facing and rectangular rotation) can change contact bounds.
+                for (inst in pets) {
+                    val v = inst.view
+                    val (w, h) = v.getBaseBitmapSize()
+                    val (ax, ay) = v.getBaseAnchorScaled()
+                    val ph = v.physics
+                    val geometry = listOf(w.toFloat(), h.toFloat(), ax, ay, v.debugRenderRotation(),
+                        if (ph.isSnapped) ph.snapSide.toFloat() + 10f else if (ph.isClimbing) ph.climbSide.toFloat() + 20f else v.gravityDir.toFloat())
+                    if (inst.lastGeometry != geometry) {
+                        inst.lastGeometry = geometry
+                        recalcBoundsFor(v, getScreenBounds(), inst.roleId)
+                        if (!ph.isDragging && (ph.isSnapped || ph.isClimbing)) when (if (ph.isSnapped) ph.snapSide else ph.climbSide) {
+                            0 -> ph.y = ph.maxY
+                            1 -> ph.x = ph.minX
+                            2 -> ph.x = ph.maxX
+                            3 -> ph.y = ph.minY
+                        }
+                    }
+                }
                 // All instances submit their final geometry once after physics and animation.
                 for (inst in pets) syncPetGeometry(inst)
 
@@ -1184,8 +1203,7 @@ class PetService : Service() {
         // 多个实例在水平方向轻微错开，避免初始完全重叠（各自物理独立，会自行散开）。
         val vis = getScreenBounds()
         val (w, h) = view.getBaseBitmapSize()
-        // physics.x/y = 窗口左上角真值。脚落屏幕底部中心 → 窗口 = 脚位置 - 锚点偏移。
-        // 等价于原“脚在 vis.bottom - (h - ay)、窗口 = 脚 - ay = vis.bottom - h”，保持落点与原来一致。
+        // Choose an initial image rectangle, then convert it to a world anchor.
         val randomStart = PersonalizationPrefs.summonPosition(this) == PersonalizationPrefs.RANDOM
         val baseX: Float
         val baseY: Float
@@ -3163,17 +3181,7 @@ class PetService : Service() {
         val offBottom = selectedOffsets[1]
         val offLeft = selectedOffsets[2]
         val offRight = selectedOffsets[3]
-        // physics.x/y 为【窗口左上角坐标】（位置真值），脚锚点 = physics ∓ anchorOff 仅在贴边/snap 时派生。
-        // 边界模型（探头/出界）：脚朝向的那一侧为【锚点边】——只约束“锚点(脚)不超可见区”，
-        // 图底可越过屏幕外（被裁切=探头）；其余三侧仍为【PNG 四边】约束（图边不超可见区）。
-        // 脚朝向：吸附态=snapSide(0底/1左/2右/3顶)，非吸附态=gravityDir(0下/1左/2右/3上)。
-        // 例：脚朝下(0)→底部锚点边，maxY=屏幕底（脚贴底、图底下垂出界）；sit 同理脚贴边、图底透明区垂下。
-        // 用旋转后包围盒：图片绕窗口中心旋转 rotDeg 后，水平半跨度=halfW、垂直半跨度=halfH；
-        // 锚点到旋转后图片四缘的内缩 = halfW±acx / halfH±acy（acx=ax-w/2, acy=ay-h/2）。
-        //   rotDeg=0 时退化为 ax,w-ax,ay,h-ay（与原公式等价）。
-        // 浮窗定位 layoutParams = physics ∓ getBaseAnchorScaled（同源，含旋转），锚点精确落在 physics 坐标。
-        // 【重要】边界锚点与渲染 getAnchorScaled 必须同源（都走 currentAnchor），否则探头错位/抵消。
-        // 尺寸用固定基准 getBaseBitmapSize（globalMax×scale），不随帧变 → 不抖动/不横跳。
+        // World anchor bounds use the rotated image's extents, except on the contact edge.
         val (w, h) = view.getBaseBitmapSize()
         val (ax, ay) = view.getBaseAnchorScaled()
         val halfW = w / 2f
