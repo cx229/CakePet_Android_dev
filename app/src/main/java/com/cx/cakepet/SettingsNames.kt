@@ -23,15 +23,11 @@ internal object SettingsNames {
         fun walk(view: View) {
             if (view is TextView && view !is EditText) {
                 val original = templates[view] ?: view.text.toString()
-                if (original.contains("「芝麻酥」") || original.contains("「白酥」") ||
-                    original.contains("「酥」") || original.contains("「支鱼」") || original.contains("小鱼干")) {
+                if (original.contains("{role}") || original.contains("{food}")) {
                     templates[view] = original
                     // Replace in one pass so names containing a placeholder are not substituted again.
-                    view.text = Regex("「(?:芝麻酥|白酥|酥|支鱼)」|小鱼干").replace(original) { match ->
-                        when (match.value) {
-                            "「支鱼」", "小鱼干" -> "「$food」"
-                            else -> "「$short」"
-                        }
+                    view.text = Regex("""\{(?:role|food)\}""").replace(original) { match ->
+                        if (match.value == "{food}") food else short
                     }
                 }
             }

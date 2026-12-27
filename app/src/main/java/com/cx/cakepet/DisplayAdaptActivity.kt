@@ -96,6 +96,7 @@ class DisplayAdaptActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SettingsNames.refresh(this, roleId)
         val c = config.getBlocking()
         if (!::keyboard.isInitialized) return
         val mode = AppBounds.KEYBOARD_MODES.indexOfFirst { it.second == c.keyboardMode() }.coerceAtLeast(0)

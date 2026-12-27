@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
             binding.btnMenu.isEnabled = true
             buildRoleCards()
             if (error != null) {
-                Toast.makeText(this@MainActivity, "白酥初始化失败，请重新打开应用后重试", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, "「${RoleRegistry.DEFAULT.displayName}」初始化失败，请重新打开应用后重试", Toast.LENGTH_LONG).show()
             }
         }
     }

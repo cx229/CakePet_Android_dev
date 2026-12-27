@@ -89,7 +89,7 @@
                             android:text="随机模式" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="「芝麻酥」的行为会偷偷改变"/>
+                            android:text="「{role}」的行为会偷偷改变"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_random_mode" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>

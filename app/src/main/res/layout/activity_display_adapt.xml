@@ -107,7 +107,7 @@
                             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                                 android:text="抬高偏移" style="@style/SettingsOptionTitle"/>
                             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                                android:text="对「芝麻酥」抬高的高度再额外修正"
+                                android:text="对「{role}」抬高的高度再额外修正"
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/ime_lift_value" android:layout_width="72dp"

@@ -103,7 +103,7 @@
                                 android:text="大小" style="@style/SettingsOptionTitle"/>
                             <TextView android:id="@+id/note_scale" android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="「芝麻酥」可大可大可大"
+                                android:text="「{role}」可大可大可大"
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/scale_value" android:layout_width="72dp"
@@ -201,7 +201,7 @@
                             android:text="移动" style="@style/SettingsOptionTitle"/>
                         <TextView android:id="@+id/note_move" android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="「酥」的运动行为轨迹学"/>
+                            android:text="「{role}」的运动行为轨迹学"/>
                     </LinearLayout>
                     <TextView android:id="@+id/tv_move_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -245,7 +245,7 @@
                             android:text="吸附边缘" style="@style/SettingsOptionTitle"/>
                         <TextView android:id="@+id/note_snap" android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="贴边停靠时「芝麻酥」自动吸附到边缘"/>
+                            android:text="贴边停靠时「{role}」自动吸附到边缘"/>
                     </LinearLayout>
                     <TextView android:id="@+id/tv_snap_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -283,7 +283,7 @@
                             android:text="底部消息" style="@style/SettingsOptionTitle"/>
                         <TextView android:id="@+id/note_thinking" android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="屏幕底部显示「芝麻酥」的碎碎念"/>
+                            android:text="屏幕底部显示「{role}」的碎碎念"/>
                     </LinearLayout>
                     <TextView android:id="@+id/tv_thinking_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -320,7 +320,7 @@
                             android:text="投食" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="随机刷新掉落「支鱼」"/>
+                            android:text="随机刷新掉落「{food}」"/>
                     </LinearLayout>
                     <TextView android:id="@+id/tv_feeding_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -357,7 +357,7 @@
                             android:text="随机模式" style="@style/SettingsOptionTitle"/>
                         <TextView android:id="@+id/note_random" android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="「芝麻酥」的行为会偷偷改变"/>
+                            android:text="「{role}」的行为会偷偷改变"/>
                     </LinearLayout>
                     <TextView android:id="@+id/tv_random_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"

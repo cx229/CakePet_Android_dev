@@ -90,7 +90,7 @@
                             android:text="投食" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="随机刷新掉落「支鱼」，可拖动给「酥」"/>
+                            android:text="随机刷新掉落「{food}」，可拖动给「{role}」"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_feeding_enabled" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
@@ -107,7 +107,7 @@
                 android:text="大小" style="@style/SettingsOptionTitle"/>
             <TextView android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="「支鱼」的大小"
+                android:text="「{food}」的大小"
                 style="@style/SettingsOptionNote"/>
         </LinearLayout>
         <EditText android:id="@+id/fish_scale_value" android:layout_width="72dp"
@@ -139,7 +139,7 @@
                 android:text="透明度" style="@style/SettingsOptionTitle"/>
             <TextView android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="「支鱼」的可见程度"
+                android:text="「{food}」的可见程度"
                 style="@style/SettingsOptionNote"/>
         </LinearLayout>
         <EditText android:id="@+id/fish_alpha_value" android:layout_width="72dp"
@@ -184,7 +184,7 @@
                             android:text="全屏范围" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="关闭后「支鱼」仅在「酥」活动范围内刷新"/>
+                            android:text="关闭后「{food}」仅在「{role}」活动范围内刷新"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_full_screen" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
@@ -197,7 +197,7 @@
                             android:text="边缘刷新" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="开启后「支鱼」刷新在边缘"/>
+                            android:text="开启后「{food}」刷新在边缘"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_edge_refresh" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
@@ -222,7 +222,7 @@
                             android:text="投喂变大" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="投食成功后「酥」会变大"/>
+                            android:text="投食成功后「{role}」会变大"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_feed_grow" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
@@ -283,7 +283,7 @@
                 android:text="最大数量" style="@style/SettingsOptionTitle"/>
             <TextView android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="同屏「支鱼」的上限"
+                android:text="同屏「{food}」的上限"
                 style="@style/SettingsOptionNote"/>
         </LinearLayout>
         <EditText android:id="@+id/fish_max_value" android:layout_width="72dp"
@@ -317,7 +317,7 @@
                                 android:text="频率" style="@style/SettingsOptionTitle"/>
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                                 style="@style/SettingsOptionNote"
-                                android:text="「支鱼」的刷新间隔（秒）"/>
+                                android:text="「{food}」的刷新间隔（秒）"/>
                         </LinearLayout>
                         <LinearLayout android:layout_width="120dp" android:layout_height="wrap_content"
                             android:orientation="horizontal" android:gravity="center"
@@ -373,7 +373,7 @@
                             android:text="自动过期" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
-                            android:text="一段时间后「支鱼」会消失"/>
+                            android:text="一段时间后「{food}」会消失"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_auto_expire" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
@@ -389,7 +389,7 @@
                                 android:text="过期时间" style="@style/SettingsOptionTitle"/>
                             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                                 style="@style/SettingsOptionNote"
-                                android:text="「支鱼」消失的时间（秒）"/>
+                                android:text="「{food}」消失的时间（秒）"/>
                         </LinearLayout>
                         <EditText android:id="@+id/fish_expire_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"

@@ -170,6 +170,7 @@ class DisplayInteractionActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SettingsNames.refresh(this, roleId)
         if (config.getBlocking().interactionMode == "core-opaque" &&
             CakePetAccessibilityService.active == null) {
             runBlocking { config.update { it.copy(

@@ -87,14 +87,14 @@
                 android:dividerPadding="16dp"
                 android:paddingTop="8dp" android:paddingBottom="8dp">
 
-                <!-- 移动总开关：关闭后「酥」静止（不运动/不掉落） -->
+                <!-- 移动总开关：关闭后「{role}」静止（不运动/不掉落） -->
                 <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="移动" style="@style/SettingsOptionTitle"
                             android:textStyle="bold"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="关闭后，「酥」将会静悄悄地"
+                            android:text="关闭后，「{role}」将会静悄悄地"
                             style="@style/SettingsOptionNote"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_move_enabled" android:layout_width="wrap_content"
@@ -112,7 +112,7 @@
                                 android:text="最大速度" style="@style/SettingsOptionTitle"/>
                             <TextView android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="「酥」能跑多快"
+                                android:text="「{role}」能跑多快"
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/maxspeed_value" android:layout_width="72dp"
@@ -267,7 +267,7 @@
                             android:text="边缘反弹" style="@style/SettingsOptionTitle"
                             android:textStyle="bold"/>
                         <TextView android:id="@+id/note_rebound" android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="「芝麻酥」撞墙会反弹"
+                            android:text="「{role}」撞墙会反弹"
                             style="@style/SettingsOptionNote"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_rebound_enabled" android:layout_width="wrap_content"
@@ -381,7 +381,7 @@
                             android:text="抛掷" style="@style/SettingsOptionTitle"
                             android:textStyle="bold"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="拖动「酥」，抛出去！"
+                            android:text="拖动「{role}」，抛出去！"
                             style="@style/SettingsOptionNote"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_throw" android:layout_width="wrap_content"
@@ -447,7 +447,7 @@
                             android:text="自动觅食" style="@style/SettingsOptionTitle"
                             android:textStyle="bold"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="「酥」会沿着边缘自己找吃的"
+                            android:text="「{role}」会沿着边缘自己找吃的"
                             style="@style/SettingsOptionNote"/>
                     </LinearLayout>
                     <Switch android:id="@+id/sw_auto_forage" android:layout_width="wrap_content"
@@ -466,7 +466,7 @@
                             <TextView android:id="@+id/tv_forage_bonus_note"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="加成「酥」将飞速奔向小鱼干"
+                                android:text="「{role}」将飞速奔向「{food}」"
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/foragespeed_value" android:layout_width="72dp"

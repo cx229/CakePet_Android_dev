@@ -89,7 +89,7 @@
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="底部消息" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="屏幕底部显示「芝麻酥」的碎碎念" style="@style/SettingsOptionNote"/>
+                            android:text="屏幕底部显示「{role}」的碎碎念" style="@style/SettingsOptionNote"/>
                     </LinearLayout>
                     <androidx.appcompat.widget.SwitchCompat android:id="@+id/sw_thinking_enabled"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
