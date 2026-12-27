@@ -34,7 +34,8 @@ data class SpritePack(
     val functions: Map<List<String>, List<String>> = emptyMap(),
     val thinking: PackThinking = PackThinking(),
     val version: String = "",
-    val functionConfig: JSONObject? = null
+    val functionConfig: JSONObject? = null,
+    val sourceRes: Int = 1000
 )
 
 
@@ -185,7 +186,7 @@ class ImageModeManager(
      */
     private fun loadModesFromJson(path: String) {
         val text = openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
-        val root = parseJsonc(text)
+        val root = parseJsonc(text).also(PackSpace::normalize)
         // 包级元数据：全部来自 modes.jsonc 根节点（覆盖 currentPack/Skeleton 默认值，实现资产与程序解耦）。
         val decodeTarget = if (root.has("decodeTarget")) root.optInt("decodeTarget", currentPack.decodeTarget) else currentPack.decodeTarget
         val anchorRes = if (root.has("anchorRes")) root.optInt("anchorRes", currentPack.anchorRes) else currentPack.anchorRes
@@ -193,7 +194,8 @@ class ImageModeManager(
         val name = if (root.has("name")) root.optString("name", currentPack.name) else currentPack.name
         currentPack = currentPack.copy(
             id = id, decodeTarget = decodeTarget.coerceAtLeast(0), anchorRes = anchorRes.coerceAtLeast(1), name = name,
-            version = root.optString("version", currentPack.version)
+            version = root.optString("version", currentPack.version),
+            sourceRes = root.optInt("sourceRes", 1000).coerceAtLeast(1)
         )
         // 清空旧模式，按 JSON 重建
         modes.clear()
@@ -220,8 +222,8 @@ class ImageModeManager(
                     val f = framesArr.getJSONObject(i)
                     val res = f.getString("res")
                     val delay = parseDelay(f.get("delay"))
-                    val anchorX = if (f.has("anchorX")) f.getInt("anchorX") else -1
-                    val anchorY = if (f.has("anchorY")) f.getInt("anchorY") else null
+                    val anchorX = f.optInt("anchorX", -1)
+                    val anchorY = if (f.has("anchorY") && !f.isNull("anchorY")) f.getInt("anchorY") else null
                     val dx = if (f.has("dx")) f.getInt("dx") else 0
                     val dy = if (f.has("dy")) f.getInt("dy") else 0
                     val align = f.optString("verticalAlign", "bottom")
@@ -298,28 +300,9 @@ class ImageModeManager(
         modeVisualCache[key]?.let { return it }
         val source = modeFrameBitmaps(modeId)
         if (source.isEmpty()) return null
-        val frames = if (alphaTrimThreshold == null) {
-            source
-        } else {
-            var union: android.graphics.Rect? = null
-            for (bitmap in source.values) {
-                val tight = ModeImageProcessing.alphaBounds(bitmap, alphaTrimThreshold) ?: continue
-                if (union == null) union = android.graphics.Rect(tight) else union.union(tight)
-            }
-            val firstBitmap = source.values.first()
-            val bounds = union ?: android.graphics.Rect(0, 0, firstBitmap.width, firstBitmap.height)
-            source.mapValues { (_, bitmap) ->
-                Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width(), bounds.height())
-            }
-        }
-        val first = frames.values.first()
-        val full = source.values.first()
-        val (logicalW, logicalH) = currentBitmapSize()
-        // 裁剪只改变内容矩形，不改变物理像素到逻辑画布的比例。
-        return ModeVisual(frames, first,
-            first.width.toFloat() / full.width * logicalW,
-            first.height.toFloat() / full.height * logicalH
-        ).also { modeVisualCache[key] = it }
+        val first = source.values.first()
+        val (w, h) = bitmapLogicalSize(first)
+        return ModeVisual(source, first, w.toFloat(), h.toFloat()).also { modeVisualCache[key] = it }
     }
 
     inner class ModeClip internal constructor(startMode: String) {
@@ -400,6 +383,7 @@ class ImageModeManager(
         val currentAnchorX: Int get() = def.frames[frameIndex].anchorX
         val currentAnchorY: Int? get() = def.frames[frameIndex].anchorY
         fun currentBitmap(): Bitmap? = loadBitmap(currentResName, currentVerticalAlign, currentTransform)
+        fun currentBitmapSize(): Pair<Int, Int> = rawBitmapSize(currentResName, currentTransform)
         fun currentAnchor(): Pair<Int, Int> = frameAnchor(currentResName,
             currentAnchorX, currentAnchorY, currentVerticalAlign, currentTransform)
 
@@ -510,6 +494,7 @@ class ImageModeManager(
         if (!refresh && currentPack.id == pack.id && currentPack.base == pack.base) return
         currentPack = pack
         bitmapCache.clear()
+        bitmapSizes.clear()
         rawSizeCache.clear()
         modeVisualCache.clear()
         modes.clear()
@@ -575,14 +560,8 @@ class ImageModeManager(
     fun globalMaxSize(): Pair<Int, Int> =
         currentPack.anchorRes.coerceAtLeast(1).let { it to it }
 
-    /** 原图模式不做降采样；选最大原图边长作为本包统一物理画布。 */
-    private fun resolvePhysicalCanvasSide(): Int {
-        if (currentPack.decodeTarget > 0) return currentPack.decodeTarget
-        return modes.values.asSequence().flatMap { it.frames.asSequence() }
-            .map { sourceBitmapSize(it.resName) }
-            .map { (w, h) -> maxOf(w, h) }
-            .maxOrNull()?.takeIf { it > 0 } ?: currentPack.anchorRes.coerceAtLeast(1)
-    }
+    private fun resolvePhysicalCanvasSide(): Int = (if (currentPack.decodeTarget > 0)
+        currentPack.decodeTarget else 512).coerceIn(256, 2048)
 
     /**
      * 当前帧锚点（【转换器】内部使用，对外输入见各 frame.anchorX/Y 注释）。
@@ -610,20 +589,21 @@ class ImageModeManager(
     fun previewContentBounds(resName: String, alignment: String = "bottom",
                              transform: String = "none"): android.graphics.RectF {
         val (w, h) = rawBitmapSize(resName, transform)
-        val (left, top) = fillOffset(w, h,
-            currentPack.anchorRes, currentPack.anchorRes, alignment)
-        return android.graphics.RectF(left.toFloat(), top.toFloat(),
-            (left + w).toFloat(), (top + h).toFloat())
+        return android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
     }
 
+    /** Source-pixel anchors: X from left, Y from bottom, after frame transform. */
     fun frameAnchor(resName: String, anchorX: Int, anchorY: Int?,
                     alignment: String = "bottom", transform: String = "none"): Pair<Int, Int> {
-        val (rawW, rawH) = rawBitmapSize(resName, transform)
-        val axRaw = if (anchorX >= 0) anchorX else rawW / 2
-        val ayRaw = rawH - (anchorY ?: 0)
-        val (padX, padY) = padOf(resName, alignment, transform)
-        return (axRaw + padX) to (ayRaw + padY)
+        val (w, h) = rawBitmapSize(resName, transform)
+        val ratio = currentPack.anchorRes.toFloat() / currentPack.sourceRes.coerceAtLeast(1)
+        val ax = if (anchorX >= 0) (anchorX * ratio).roundToInt() else w / 2
+        val ay = h - ((anchorY ?: 0) * ratio).roundToInt()
+        return ax to ay
     }
+
+    private val bitmapSizes = mutableMapOf<Bitmap, Pair<Int, Int>>()
+    internal fun bitmapLogicalSize(bitmap: Bitmap): Pair<Int, Int> = bitmapSizes[bitmap] ?: globalMaxSize()
 
     private val bitmapCache = mutableMapOf<Triple<String, String, String>, Bitmap?>()
 
@@ -645,25 +625,7 @@ class ImageModeManager(
         physicalCanvasSide = resolvePhysicalCanvasSide()
     }
 
-    /** Vertical alignment runs after orientation correction, before animation. */
-    private fun fillOffset(bw: Int, bh: Int, canvasW: Int = globalW,
-                           canvasH: Int = globalH, alignment: String = "bottom"): Pair<Int, Int> {
-        if (bw <= 0 || bh <= 0) return 0 to 0
-        val x = (canvasW - bw).coerceAtLeast(0) / 2
-        val freeY = (canvasH - bh).coerceAtLeast(0)
-        val y = when (alignment) {
-            "top" -> 0
-            "center" -> freeY / 2
-            else -> freeY
-        }
-        return x to y
-    }
-
-    private fun padOf(resName: String, alignment: String, transform: String): Pair<Int, Int> {
-        val (w, h) = rawBitmapSize(resName, transform)
-        return fillOffset(w, h, alignment = alignment)
-    }
-
+    // No transparent padding: alignment is expressed by the frame anchor.
     private fun transformBitmap(bitmap: Bitmap, transform: String): Bitmap {
         if (transform == "none") return bitmap
         val matrix = android.graphics.Matrix()
@@ -698,21 +660,9 @@ class ImageModeManager(
         } catch (_: Exception) { null } ?: return null
         val transformed = transformBitmap(decoded, transform)
         if (transformed !== decoded) decoded.recycle()
-        val canvasRes = physicalCanvasSide
-        val (contentW, contentH) = scaledContentSize(transformed.width, transformed.height, canvasRes)
-        val bitmap = if (transformed.width == canvasRes && transformed.height == canvasRes) {
-            transformed
-        } else {
-            val (x, y) = fillOffset(contentW, contentH, canvasRes, canvasRes, alignment)
-            val out = Bitmap.createBitmap(canvasRes, canvasRes, Bitmap.Config.ARGB_8888)
-            val target = android.graphics.Rect(x, y, x + contentW, y + contentH)
-            val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
-            android.graphics.Canvas(out).drawBitmap(transformed, null, target, paint)
-            transformed.recycle()
-            out
-        }
-        bitmapCache[key] = bitmap
-        return bitmap
+        bitmapCache[key] = transformed
+        bitmapSizes[transformed] = rawBitmapSize(resName, transform)
+        return transformed
     }
 
     /**
@@ -728,9 +678,9 @@ class ImageModeManager(
         istr1?.close()
         val realW = bounds.outWidth.takeIf { it > 0 } ?: return null
         val realH = bounds.outHeight.takeIf { it > 0 } ?: return null
-        val (outW, outH) = scaledContentSize(realW, realH, target)   // 保比例：最长边 = target
-        val longSide = if (realW > realH) realW else realH
-        val inSample = ((longSide + target - 1) / target).coerceAtLeast(1)
+        val (outW, outH) = scaledContentSize(realW, realH, target)
+        val longSide = maxOf(realW, realH)
+        val inSample = (longSide / maxOf(outW, outH)).coerceAtLeast(1)
         val istr2 = try { openPackStream(path) } catch (_: Exception) { return null }
         val opts = BitmapFactory.Options().apply { inSampleSize = inSample }
         val base = BitmapFactory.decodeStream(istr2, null, opts) ?: return null
@@ -744,8 +694,7 @@ class ImageModeManager(
      */
     private fun scaledContentSize(realW: Int, realH: Int, target: Int): Pair<Int, Int> {
         if (realW <= 0 || realH <= 0) return 0 to 0
-        val longSide = if (realW > realH) realW else realH
-        val scale = target.toFloat() / longSide
+        val scale = target.toFloat() / currentPack.sourceRes.coerceAtLeast(1)
         val outW = (realW * scale).roundToInt().coerceAtLeast(1)
         val outH = (realH * scale).roundToInt().coerceAtLeast(1)
         return outW to outH
@@ -755,6 +704,7 @@ class ImageModeManager(
     fun clearCache() {
         modeVisualCache.clear()
         bitmapCache.clear()
+        bitmapSizes.clear()
         rawSizeCache.clear()
     }
 }

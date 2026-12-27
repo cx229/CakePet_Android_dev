@@ -48,7 +48,7 @@ object RolePackageContract {
     /** 必备顶层字段（v1.0）：模板默认提供，缺失即视为错误 */
     val REQUIRED_TOP_FIELDS = setOf(
         "version", "id", "name", "shortName",
-        "decodeTarget", "anchorRes",
+        "decodeTarget", "anchorRes", "sourceRes",
         "functions", "modes",
         "authors"
     )

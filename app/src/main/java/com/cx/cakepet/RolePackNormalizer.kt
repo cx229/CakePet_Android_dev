@@ -107,6 +107,7 @@ internal object RolePackNormalizer {
         return true
     }
     fun normalize(root: JSONObject): List<Issue> {
+        PackSpace.normalize(root)
         val issues = mutableListOf<Issue>()
         for ((field, default) in listOf(
             "functions" to { JSONObject() },
