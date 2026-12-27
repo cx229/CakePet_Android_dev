@@ -776,6 +776,7 @@ class PetService : Service() {
                         val y = fish.lp.y + fish.lp.height / 2f
                         val dx = x - cx; val dy = y - cy
                         mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
+                            "anchorX" to (fish.lp.x + fish.frameAnchorX), "anchorY" to (fish.lp.y + fish.frameAnchorY),
                             "gapWidths" to (kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))) / ownWidth),
                             "distancePx" to kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))),
                             "viewWidth" to fish.lp.width, "viewHeight" to fish.lp.height, "alpha" to (fish.lp.alpha * 100f),
@@ -795,12 +796,6 @@ class PetService : Service() {
                     v.autoForage = rc.autoForage     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
                     if (v.usesFunctionEngine) {
                         val area = roleActivityRect(inst.roleId)
-                        val available = fishLayers.any { fish ->
-                            val x = fish.lp.x + fish.lp.width / 2f
-                            val y = fish.lp.y + fish.lp.height / 2f
-                            x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
-                        }
-                        v.configuredFoodAvailable = available
                         val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
                         // PetView owns the session lifecycle. This service only checks
                         // live collision/consumption; never silently clears its target.

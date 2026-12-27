@@ -2244,6 +2244,64 @@
           "value": 1
         }
       ]
+    },
+    "f_food_unreachable": {
+      "name": "食物一直够不着",
+      "groups": [
+        "投食"
+      ],
+      "conditions": {
+        "signal": {
+          "event": "food.unreachable",
+          "filters": [
+            {
+              "compare": [
+                "[event.seconds]",
+                "==",
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "food.forageAbandon"
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "宕机"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t014": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
     }
   },
   "rules": {

@@ -29,6 +29,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     /** Engine may choose an automatic function at a natural action boundary. */
     var onAutomaticModeChoice: (() -> String?)? = null
     internal var onConfiguredSelection: (() -> Boolean)? = null
+    internal var onConfiguredLoopBoundary: (() -> Boolean)? = null
 
     fun setActiveStateFunction(path: List<String>?) {
         activeStateFunction = path
@@ -339,7 +340,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
         // Physical flight never pauses a Mode's own frame timer or nextMode chain.
         val previousCycle = current.debugCycleCount
         val step = current.advance(dtMs)
-        val queuedLoopBoundary = configuredQueue.isNotEmpty() && current.isInfiniteLoop && current.debugCycleCount != previousCycle
+        val loopBoundary = current.isInfiniteLoop && current.debugCycleCount != previousCycle
+        val queuedLoopBoundary = configuredQueue.isNotEmpty() && loopBoundary
         if (step.modeChanged) {
             // A Mode transition is internal to the same function, even when the
             // destination is also mapped by another function or loops forever.
@@ -386,6 +388,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
             }
             return ImageModeManager.FrameStep(true)
         }
+        if (loopBoundary && !queuedLoopBoundary && onConfiguredLoopBoundary?.invoke() == true)
+            return ImageModeManager.FrameStep(true)
         return ImageModeManager.FrameStep(step.changed)
     }
 

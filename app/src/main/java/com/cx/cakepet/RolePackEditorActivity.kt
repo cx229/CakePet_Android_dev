@@ -6426,6 +6426,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             "input.clicks" -> exactClickCount(signal)?.let(::clickCountLabel) ?: "点击角色"
             "physics.edgeEntered","physics.edgeLeft" -> title + " · " + edgeName(signalValue(signal,"edge")?.toString().orEmpty()) + " · " + (signalValue(signal,"threshold") ?: 100) + " " + signal.optString("unit","rw")
             "input.holdReached","input.holdReleased" -> title + " · " + (signalValue(signal,"seconds") ?: 0.5) + " 秒"
+            "food.unreachable" -> title + " · " + (signalValue(signal,"seconds") ?: 3) + " 秒"
             "time.minute" -> "到达 " + formatMinute((signalValue(signal,"minute") as? Number)?.toInt() ?: 0)
             "timer.ended" -> "倒计时「" + (signalValue(signal,"timer") ?: "") + "」结束"
             "environment.appEntered","environment.appLeft" -> title + " · " + (signalValue(signal,"package")?.toString()?.let(::appLabel) ?: "任意应用")
@@ -6596,6 +6597,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val input=entry(form,"连续点击次数",(signalValue(signal,"count") ?: 1).toString())
                     input.inputType=InputType.TYPE_CLASS_NUMBER
                     collect={ val n=input.text.toString().toIntOrNull() ?: error("请输入次数"); require(n in 1..99); filters.put(signalFilter("count",n)) }
+                }
+                "food.unreachable" -> {
+                    val input=entry(form,"持续时间（秒）",(signalValue(signal,"seconds") ?: 3).toString())
+                    input.inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    collect={ val n=input.text.toString().toDoubleOrNull() ?: error("请输入时长"); require(n in 0.1..3600.0) { "时长需在 0.1～3600 秒之间" }; filters.put(signalFilter("seconds",n)) }
                 }
                 "input.holdReached","input.holdReleased" -> {
                     val input=entry(form,if(event=="input.holdReached") "达到时长（秒）" else "至少按住（秒）",(signalValue(signal,"seconds") ?: 0.5).toString())
@@ -6816,7 +6822,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             else -> null
         }
         "食物交互" -> when(id) {
-            "food.forageRequested","food.forageStarted","self.forageTravelActive","self.forageAvailable" -> "觅食"
+            "food.forageRequested","food.forageStarted","food.unreachable","self.forageTravelActive","self.forageAvailable" -> "觅食"
             "food.lureStarted","food.lureLost","self.foodLureActive" -> "吸引"
             "query","self.foodCount" -> "食物查询"
             else -> null

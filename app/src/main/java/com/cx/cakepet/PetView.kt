@@ -40,7 +40,59 @@ class PetView @JvmOverloads constructor(
     private var configuredLureTarget: Any? = null
     internal var configuredForageTarget: Any? = null
         private set
+    private data class FoodPosition(val x: Float, val y: Float)
+    private val ignoredForageFoods = java.util.IdentityHashMap<Any, FoodPosition>()
+    private val unreachableThresholds = linkedSetOf<Double>()
+    private val reachedUnreachableThresholds = mutableSetOf<Double>()
+    private var unreachablePosition: FoodPosition? = null
+    private var unreachableSeconds = 0.0
+
+    private fun foodPosition(food: Map<String, Any?>): FoodPosition = FoodPosition(
+        ((food["anchorX"] ?: food["x"]) as Number).toFloat(),
+        ((food["anchorY"] ?: food["y"]) as Number).toFloat())
+    private fun sameFoodPosition(a: FoodPosition, b: FoodPosition): Boolean =
+        kotlin.math.hypot(a.x-b.x, a.y-b.y) <= 3f
+    private fun resetUnreachable() {
+        unreachablePosition = null
+        unreachableSeconds = 0.0
+        reachedUnreachableThresholds.clear()
+    }
+    private fun forageCandidates(): List<Map<String, Any?>> =
+        foodQueryObjects.filter { it["inActivityRange"] == true && !ignoredForageFoods.containsKey(it["object"]) }
+    private fun abandonConfiguredForage() {
+        val identity = configuredForageTarget ?: return
+        foodQueryObjects.firstOrNull { it["object"] === identity }?.let {
+            ignoredForageFoods[identity] = foodPosition(it)
+        }
+        clearConfiguredForage()
+        configuredFoodAvailable = forageCandidates().isNotEmpty()
+    }
+    private fun updateUnreachable(dt: Float) {
+        val identity = configuredForageTarget
+        val target = foodQueryObjects.firstOrNull { it["object"] === identity }
+        if (identity == null || target == null || !isForageNavigationDriving() ||
+            forageRemainingDistance > 0.5f || imageManager.isPlayingForced() ||
+            displayRect().contains((target["x"] as Number).toFloat(), (target["y"] as Number).toFloat())) {
+            resetUnreachable()
+            return
+        }
+        val position = foodPosition(target)
+        if (unreachablePosition?.let { sameFoodPosition(it, position) } != true) {
+            resetUnreachable()
+            unreachablePosition = position
+            return
+        }
+        unreachableSeconds += dt.coerceIn(0f, 0.25f).toDouble()
+        for (seconds in unreachableThresholds.sorted()) {
+            if (unreachableSeconds >= seconds && reachedUnreachableThresholds.add(seconds)) {
+                dispatchFunctionEvent("food.unreachable", mapOf("seconds" to seconds, "food" to target,
+                    "food.name" to target["name"], "food.ownerName" to target["ownerName"]))
+                if (configuredForageTarget !== identity) break
+            }
+        }
+    }
     internal fun clearConfiguredForage() {
+        resetUnreachable()
         configuredForageTarget = null
         forageActive = false
         imageManager.forageActive = false
@@ -49,7 +101,7 @@ class PetView @JvmOverloads constructor(
     }
     /** One decision per role and food snapshot. Physics/target state does not
      * depend on whether a pack has an animation or is playing a reaction. */
-    private fun updateDefaultFoodInteraction() {
+    private fun updateDefaultFoodInteraction(atAnimationBoundary: Boolean = false) {
         val available=configuredVisible && movementTarget==null && canTriggerInteraction()
         if(!available) {
             clearConfiguredForage()
@@ -59,21 +111,30 @@ class PetView @JvmOverloads constructor(
         val automatic=wallClimb && autoForage && !useStaticPool && !physics.isSnapped
         if(automatic) {
             endFoodLure(false)
-            val candidates=foodQueryObjects.filter { it["inActivityRange"]==true }
+            val candidates=forageCandidates()
             val previousTarget=configuredForageTarget
             if (previousTarget != null && candidates.none { it["object"] === previousTarget }) {
                 clearConfiguredForage()
                 dispatchFunctionEvent("food.lureLost")
                 return
             }
-            val target=candidates.firstOrNull { it["object"]===configuredForageTarget }
-                ?: candidates.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+            val current=candidates.firstOrNull { it["object"]===configuredForageTarget }
+            val manual=candidates.filter { it["held"]==true }.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+            val target=if (current?.get("held")==true) current else manual ?: current
+                ?: if (atAnimationBoundary || imageManager.needsConfiguredSelection()) {
+                    candidates.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
+                } else null
             if(target==null) { clearConfiguredForage(); return }
-            val started=configuredForageTarget==null || !forageActive
+            val started=configuredForageTarget!==target["object"] || !forageActive
+            if(started) resetUnreachable()
             configuredForageTarget=target["object"]
             setForage(true,(target["x"] as Number).toFloat(),(target["y"] as Number).toFloat())
             imageManager.forageSelected=true
-            if(started) dispatchFunctionEvent("food.forageStarted")
+            if(started) {
+                // A held food is a player interaction, not an automatic decision.
+                if(manual != null && target["held"]==true) imageManager.interruptConfiguredPlayback()
+                dispatchFunctionEvent("food.forageStarted")
+            }
             return
         }
         clearConfiguredForage()
@@ -292,10 +353,20 @@ class PetView @JvmOverloads constructor(
     internal var configuredVisible = true
     internal var configuredFoodAvailable = false
     internal val usesFunctionEngine: Boolean get() = configuredEngine != null
-    internal fun updateFoodQuery(objects: List<Map<String, Any?>>) { foodQueryObjects = objects }
+    internal fun updateFoodQuery(objects: List<Map<String, Any?>>) {
+        foodQueryObjects = objects
+        val iterator = ignoredForageFoods.entries.iterator()
+        while (iterator.hasNext()) {
+            val ignored = iterator.next()
+            val current = objects.firstOrNull { it["object"] === ignored.key }
+            if (current == null || !sameFoodPosition(ignored.value, foodPosition(current))) iterator.remove()
+        }
+        configuredFoodAvailable = forageCandidates().isNotEmpty()
+    }
     internal fun forgetFood(identity:Any) {
         foodQueryObjects=foodQueryObjects.filterNot { it["object"]===identity }
-        configuredFoodAvailable=foodQueryObjects.any { it["inActivityRange"]==true }
+        ignoredForageFoods.remove(identity)
+        configuredFoodAvailable=forageCandidates().isNotEmpty()
     }
     internal var configuredFaceFood: ((Float, Float) -> Unit)? = null
     internal var configuredGrowth: ((Float, Float) -> Unit)? = null
@@ -479,6 +550,12 @@ class PetView @JvmOverloads constructor(
             registry.event("food.lureLost")
             registry.event("food.forageRequested")
             registry.event("food.forageStarted")
+            registry.event("food.unreachable")
+            registry.action("food.forageAbandon") { _, c ->
+                val eventFood = c.payload["food"] as? Map<*, *>
+                if (c.event != "food.unreachable" || eventFood?.get("object") === configuredForageTarget)
+                    abandonConfiguredForage()
+            }
             registry.event("food.lureStarted")
             registry.event("physics.leapStarted")
             registry.variable("self.visible") { configuredVisible }
@@ -502,11 +579,12 @@ class PetView @JvmOverloads constructor(
             }
             registry.action("movement.forage") { a, c ->
                 val raw = c.value(a.opt("target")) as? Map<*, *> ?: return@action
-                val target = foodQueryObjects.firstOrNull { it["object"] === raw["object"] && it["inActivityRange"]==true }
+                val target = forageCandidates().firstOrNull { it["object"] === raw["object"] }
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
                 if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && !useStaticPool && wallClimb && autoForage) {
-                    val changed=configuredForageTarget==null || !forageActive
+                    val changed=configuredForageTarget!==target["object"] || !forageActive
+                    if(changed) resetUnreachable()
                     stopTargetMovement()
                     endFoodLure(false)
                     configuredForageTarget = target["object"]
@@ -604,9 +682,19 @@ class PetView @JvmOverloads constructor(
         }
         imageManager.onConfiguredSelection = if (configuredEngine == null) null else ({
             val before = imageManager.configuredPlaybackSerial
+            updateDefaultFoodInteraction(atAnimationBoundary = true)
             if (movementTarget == null && canStartLeap() && !(wallClimb && autoForage && !useStaticPool && configuredFoodAvailable) && kotlin.random.Random.nextFloat() < leapProbability) startLeapFlight("")
             else dispatchFunctionEvent("animation.selection")
             imageManager.configuredPlaybackSerial != before
+        })
+        imageManager.onConfiguredLoopBoundary = if (configuredEngine == null) null else ({
+            if (configuredForageTarget == null && wallClimb && autoForage && !useStaticPool &&
+                !physics.isSnapped && movementTarget == null && canTriggerInteraction() && configuredFoodAvailable) {
+                val before = imageManager.configuredPlaybackSerial
+                updateDefaultFoodInteraction(atAnimationBoundary = true)
+                if (configuredForageTarget != null) dispatchFunctionEvent("animation.selection")
+                imageManager.configuredPlaybackSerial != before
+            } else false
         })
     }
 
@@ -698,14 +786,22 @@ class PetView @JvmOverloads constructor(
     private fun configureGestures(authoredRoot: org.json.JSONObject) {
         val root=CompoundConditions.expandedRoot(authoredRoot)
         val taps=mutableSetOf<Int>(); holdThresholds.clear()
+        unreachableThresholds.clear(); resetUnreachable()
         var releaseThreshold: Double? = null
         watchedEdges.clear()
         fun scan(value:Any?) {
             when(value) {
                 is org.json.JSONObject -> {
                     if(value.optString("event")=="input.doubleTap") taps.add(2)
+                    if(value.optString("event")=="food.unreachable") unreachableThresholds.add(3.0)
                     value.optJSONObject("signal")?.let { signal ->
                         val event=signal.optString("event")
+                        if(event=="food.unreachable") {
+                            val duration = EngineRegistry.objects(signal.optJSONArray("filters"))
+                                .mapNotNull { it.optJSONArray("compare") }
+                                .firstOrNull { it.optString(0)=="[event.seconds]" }?.optDouble(2) ?: 3.0
+                            if(duration.isFinite() && duration in 0.1..3600.0) unreachableThresholds.add(duration)
+                        }
                         if(event in setOf("physics.edgeEntered","physics.edgeLeft")) {
                             val filters=EngineRegistry.objects(signal.optJSONArray("filters")).mapNotNull { it.optJSONArray("compare") }
                             val edge=filters.firstOrNull { it.optString(0)=="[event.edge]" }?.optString(2)
@@ -1392,6 +1488,8 @@ class PetView @JvmOverloads constructor(
         updateAnimByState()
         if (usesFunctionEngine) {
             updateDefaultFoodInteraction()
+            updateForageNavigation()
+            updateUnreachable(dt)
         }
         dispatchFunctionEvent("state.scan")
         // Treat the previous animation chain as finished and ask the existing
@@ -1399,7 +1497,9 @@ class PetView @JvmOverloads constructor(
         if (forageLurePending) {
             forageLurePending = false
             if (usesFunctionEngine) {
-                if (configuredVisible && canTriggerInteraction()) dispatchFunctionEvent("food.forageRequested")
+                if (configuredVisible && canTriggerInteraction() &&
+                    foodQueryObjects.any { it["held"]==true && !ignoredForageFoods.containsKey(it["object"]) })
+                    dispatchFunctionEvent("food.forageRequested")
             } else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()

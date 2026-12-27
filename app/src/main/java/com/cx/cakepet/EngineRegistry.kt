@@ -59,7 +59,7 @@ internal class EngineRegistry {
         }
         fun actionGroup(d: Capability, scope: String): String = when (d.id) {
             "animation.set", "thinking.set", "animation.reselect" -> "动画与碎碎念"
-            "movement.forage", "movement.forageStop", "facing.food" -> "食物交互"
+            "movement.forage", "movement.forageStop", "food.forageAbandon", "facing.food" -> "食物交互"
             "role.freeze","role.returnHome","menu.open" -> "角色操作"
             else -> when (d.category) {
                 "physics", "movement", "velocity" -> "移动与物理"
@@ -109,7 +109,7 @@ internal class EngineRegistry {
                 "input.holdReleased" -> setOf("seconds")
                 "physics.bounce" -> setOf("side","speed")
                 "physics.throwEnded" -> setOf("landingSide")
-                "food.consumed" -> setOf("food")
+                "food.consumed", "food.unreachable" -> setOf("food")
                 "movement.targetReached","movement.targetLost" -> setOf("target")
                 "config.changed" -> setOf("oldValue","newValue")
                 "environment.appChanged" -> setOf("oldPackage","package")
@@ -225,6 +225,8 @@ internal class EngineRegistry {
             "config.movementChanged" -> "角色移动相关设置发生变化时触发。"
             "food.consumed" -> "角色吃到食物时触发，可按食物名称筛选或保存本次食物信息。"
             "food.lureLost" -> "正在吸引角色或角色正在前往的食物目标消失、失效或结束吸引时触发。"
+            "food.unreachable" -> "角色到达距离当前食物最近的位置后，持续够不着食物达到设定时长时触发一次。"
+            "food.forageAbandon" -> "放弃当前觅食目标。在该食物位置改变前，不再主动前往该食物。"
             "food.forageRequested" -> "角色准备寻找觅食目标时触发。"
             "physics.throwEnded" -> "本次抛掷结束时触发。若在活动边缘结束，可读取对应边缘。"
             "physics.bounce" -> "角色在边界发生反弹时触发，可读取反弹边缘和速度。"
@@ -512,6 +514,7 @@ internal class EngineRegistry {
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStarted", "开始飞跃", listOf("role"), "physics"),
             Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
+            Capability("food.unreachable", "当前食物长期不可达", listOf("role"), "food", parameters = listOf(Parameter("seconds","number"), Parameter("food","object"), Parameter("food.name","string",false), Parameter("food.ownerName","string",false))),
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
             Capability("object.created", "食物出现时", listOf("food"), "object", "", listOf()),
@@ -612,6 +615,7 @@ internal class EngineRegistry {
             Capability("physics.climbExit", "退出攀岩", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
+            Capability("food.forageAbandon", "放弃当前觅食目标", listOf("role"), "food"),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
             Capability("size.subtract", "缩小角色", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
             Capability("size.set", "设置角色大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
