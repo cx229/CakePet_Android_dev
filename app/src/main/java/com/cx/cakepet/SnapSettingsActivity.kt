@@ -198,6 +198,7 @@ class SnapSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SettingsNames.refresh(this, roleId)
         SettingsMaterialLink.refresh(this, roleId)
         refreshUI()
         if (::swSnapEnabled.isInitialized) lifecycleScope.launch { applyConfigToUi(config.getBlocking()) }

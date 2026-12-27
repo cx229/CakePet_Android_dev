@@ -88,7 +88,7 @@ class PersonalizationSettingsActivity : AppCompatActivity() {
         val home = module("首页")
         selector(home, "召唤位置", listOf("底部中间", "随机位置"),
             if (PersonalizationPrefs.summonPosition(this) == PersonalizationPrefs.RANDOM) 1 else 0,
-            note = "每次召唤「酥」的初始位置") {
+            note = "每次召唤角色的初始位置") {
             PersonalizationPrefs.setSummonPosition(this, if (it == 1) PersonalizationPrefs.RANDOM
                 else PersonalizationPrefs.BOTTOM_CENTER)
         }

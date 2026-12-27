@@ -40,7 +40,7 @@ class FishMenu(
     // 与 FreezeMenu 同：手动把夜间模式（系统 + 用户强制）应用到 inflate 用的 Context，
     // 否则 Service 上下文 inflate 的浮窗不跟随夜间模式。
     private fun nightAwareContext(): Context {
-        val cfg = service.currentConfig()
+        val cfg = service.currentConfig(layer.roleId)
         val base = service
         val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -87,9 +87,9 @@ class FishMenu(
     private fun buildMenu(ctx: Context): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_fish, null)
         // 顶部：打开浮窗时宠物实时大小，格式「1.「酥」的大小 1.40x」
-        val scale = service.currentConfig().scale
+        val scale = service.currentConfig(layer.roleId).scale
         v.findViewById<TextView>(R.id.fish_scale).text =
-            "「酥」的大小 %.2fx".format(scale)
+            "「%s」的大小 %.2fx".format(RoleStore.resolveShortName(service, layer.roleId), scale)
         // 投食-清除：仅本鱼，然后退出浮窗
         v.findViewById<View>(R.id.fish_clear).setOnClickListener {
             service.removeFish(layer); dismiss()
@@ -100,15 +100,15 @@ class FishMenu(
         }
         // 重置大小：把宠物大小恢复为用户默认值（所有分身共享、即时生效），退出浮窗
         v.findViewById<View>(R.id.fish_reset_size).setOnClickListener {
-            service.resetPetScaleToDefault(); dismiss()
+            service.resetPetScaleToDefault(layer.roleId); dismiss()
         }
         // 投食-刷新：投食随机掉落开关（即时生效）
         val swFr = v.findViewById<android.widget.Switch>(R.id.sw_feedrefresh)
-        swFr.isChecked = service.currentConfig().feedingEnabled
+        swFr.isChecked = service.currentConfig(layer.roleId).feedingEnabled
         v.findViewById<View>(R.id.menu_switch_feedrefresh).setOnClickListener {
             val next = !swFr.isChecked
             swFr.isChecked = next
-            service.updateConfig { copy(feedingEnabled = next) }
+            service.updateConfig(layer.roleId) { copy(feedingEnabled = next) }
         }
         // 投食-设置：跳转投食设置页
         v.findViewById<View>(R.id.fish_settings).setOnClickListener {

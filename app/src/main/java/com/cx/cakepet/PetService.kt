@@ -1783,8 +1783,9 @@ class PetService : Service() {
     }
 
     /** 重置宠物大小为用户默认值（ConfigDefaults.SCALE，所有分身共享，即时生效）。 */
-    fun resetPetScaleToDefault() {
-        scope.launch { config.update { it.copy(scale = ConfigDefaults.SCALE) } }
+    fun resetPetScaleToDefault(roleId: String? = null) {
+        val target = roleId?.let { engines[it]?.config } ?: if (roleId == null) config else return
+        scope.launch { target.update { it.copy(scale = ConfigDefaults.SCALE) } }
     }
 
     // 按静态边界钳制静态资源（定格/食物）的竖向位置：仅钳 y，横向左右无系统栏保持原样。
@@ -4139,12 +4140,14 @@ class PetService : Service() {
     }
 
     /** 供浮窗菜单即时写入配置（如点击穿透 / 重力开关），写入即触发 applyConfig 生效 */
-    fun updateConfig(block: PetConfigData.() -> PetConfigData) {
-        scope.launch { (engines[currentRoleId]?.config ?: config).update(block) }
+    fun updateConfig(roleId: String? = null, block: PetConfigData.() -> PetConfigData) {
+        val target = if (roleId == null) engines[currentRoleId]?.config ?: config else engines[roleId]?.config ?: return
+        scope.launch { target.update(block) }
     }
 
     /** 供浮窗菜单读取当前配置（初始化开关状态） */
-    fun currentConfig(): PetConfigData = config.getBlocking()
+    fun currentConfig(roleId: String? = null): PetConfigData =
+        if (roleId == null) config.getBlocking() else (engines[roleId]?.config ?: PetConfig.forRole(this, roleId)).getBlocking()
 
     /** 取指定角色的实时配置（按角色独立），缺省回退到当前操作角色配置。供定格/拖拽等按归属角色取设置。 */
     private fun roleConfig(roleId: String?): PetConfigData =

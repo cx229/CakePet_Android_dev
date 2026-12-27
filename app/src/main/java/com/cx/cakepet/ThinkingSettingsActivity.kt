@@ -408,6 +408,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SettingsNames.refresh(this, roleId)
         refreshUI()
     }
 

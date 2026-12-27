@@ -55,8 +55,6 @@ class MovementSettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_movement_settings)
         // 标题下方小字灰色：当前页面所属角色名
         findViewById<android.widget.TextView>(R.id.tv_title_sub).text = RoleStore.resolveDisplayName(this, roleId)
-        findViewById<android.widget.TextView>(R.id.tv_forage_bonus_note).text =
-            "「${RoleStore.resolveShortName(this, roleId)}」将飞速奔向小鱼干"
         // 纯黑占位条填充状态栏高度，与标题栏黑底连成整体覆盖状态栏
         val spacer = findViewById<android.view.View>(R.id.status_bar_spacer)
         spacer.layoutParams.height = getStatusBarHeight()
@@ -285,6 +283,7 @@ class MovementSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        SettingsNames.refresh(this, roleId)
         refreshMovementStatus?.invoke()
         SettingsMaterialLink.refresh(this, roleId)
         // 从阈值页返回后重新读取阈值，使滑块行程与回写范围同步为新阈值

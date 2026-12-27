@@ -292,6 +292,7 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.note_snap).text = "贴边停靠时「${short}」自动吸附到边缘"
         findViewById<TextView>(R.id.note_thinking).text = "屏幕底部显示「${short}」的碎碎念"
         findViewById<TextView>(R.id.note_random).text = "「${short}」的行为会偷偷改变"
+        SettingsNames.refresh(this, roleId)
     }
 
     /** 删除当前角色：先弹确认框，确认后召回实时窗、清除该角色专属配置、从首页实例清单移除，并退出本页。 */
