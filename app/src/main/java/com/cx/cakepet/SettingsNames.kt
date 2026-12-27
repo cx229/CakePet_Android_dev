@@ -19,6 +19,7 @@ internal object SettingsNames {
     }
     fun refresh(activity: Activity, roleId: String) {
         val short = RoleStore.resolveShortName(activity, roleId)
+        activity.findViewById<TextView>(R.id.tv_title_sub)?.text = RoleStore.resolveDisplayName(activity, roleId)
         val food = foodNames(activity, roleId).randomOrNull() ?: "?"
         fun walk(view: View) {
             if (view is TextView && view !is EditText) {

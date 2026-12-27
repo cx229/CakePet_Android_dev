@@ -28,7 +28,11 @@ internal object FoodLifecycle {
     /** Convert only the editor's draft; do not overwrite installed player material automatically. */
     fun prepare(fn: JSONObject, preserveLegacyGrowth: Boolean = false): JSONObject {
         if (isLifecycle(fn)) {
-            stage(fn, CREATED); stage(fn, EATEN)
+            listOf(CREATED, EATEN).forEach { id ->
+                val section = stage(fn, id)
+                section.put("type", ActionTree.SEQUENCE).put("conditions", event(id))
+                if (section.optJSONArray("actions") == null) section.put("actions", JSONArray())
+            }
             return fn
         }
         val oldActions = fn.optJSONArray("actions") ?: JSONArray()

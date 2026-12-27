@@ -3345,6 +3345,29 @@ class PetService : Service() {
     private val guideOwners =
         java.util.Collections.newSetFromMap(java.util.WeakHashMap<Any, Boolean>())
     private val guideOwnerKinds = java.util.WeakHashMap<Any, GuideKind>()
+    private val guideOwnerRoles = java.util.WeakHashMap<Any, Pair<String, String>>()
+    private fun rememberGuideRole(owner: Any) {
+        if (guideOwnerRoles.containsKey(owner)) return
+        var context: android.content.Context? = when (owner) {
+            is android.app.Activity -> owner
+            is android.view.View -> owner.context
+            else -> null
+        }
+        while (context is android.content.ContextWrapper) {
+            if (context is android.app.Activity) {
+                val role = context.intent?.getStringExtra("role_id") ?: break
+                guideOwnerRoles[owner] = role to RoleStore.resolveShortName(this, role)
+                return
+            }
+            val base = context.baseContext
+            if (base === context) break
+            context = base
+        }
+    }
+    private fun guideRole(vararg kinds: GuideKind): Pair<String, String>? =
+        guideOwnerKinds.entries.firstNotNullOfOrNull { (owner, kind) ->
+            if (kind in kinds) guideOwnerRoles[owner] else null
+        }
     private enum class GuideKind { BOUND, TRAY, SNAP, IME, SIZE, REBOUND, SPEED, GRAVITY }
 
     /** 当前绘制中的辅助线即时参数（未提供的边回落到 PetService 中的配置字段）。 */
@@ -3448,6 +3471,7 @@ class PetService : Service() {
      * @param threshold 即时阈值（不传则用服务内缓存值）
      */
     fun showSnapGuide(owner: Any, threshold: Float? = null) {
+        rememberGuideRole(owner)
         guideOwners.add(owner)
         guideOwnerKinds[owner] = GuideKind.SNAP
         snapGuideOverride = threshold ?: snapGuideOverride ?: petView?.physics?.snapDist
@@ -3467,6 +3491,7 @@ class PetService : Service() {
      *            对外用字符串以屏蔽内部 GuideKind 可见性。
      */
     fun showPetParamGuide(owner: Any, kind: String) {
+        rememberGuideRole(owner)
         val k = when (kind) {
             "size" -> GuideKind.SIZE
             "rebound" -> GuideKind.REBOUND
@@ -3500,6 +3525,7 @@ class PetService : Service() {
     enum class SnapSide { TOP, BOTTOM, LEFT, RIGHT }
 
     fun showSnapPreviewOnce(owner: Any, side: SnapSide? = null, on: Boolean = false) {
+        rememberGuideRole(owner)
         guideOwners.add(owner)
         guideOwnerKinds[owner] = GuideKind.SNAP
         snapGuideOverride = snapGuideOverride ?: petView?.physics?.snapDist ?: DEFAULT_SNAP_DIST
@@ -3531,6 +3557,7 @@ class PetService : Service() {
     fun releaseGuide(owner: Any) {
         guideOwners.remove(owner)
         val kind = guideOwnerKinds.remove(owner)
+        guideOwnerRoles.remove(owner)
         if (kind == GuideKind.IME) imeLiftOverride = null
         // 边界滑块（含吸附 SNAP）松手即视为「本次拖动会话结束」：
         // 重置无范围振动标记，使下次再进入无范围能重新振动。
@@ -3562,6 +3589,7 @@ class PetService : Service() {
         snapPrevTop = null; snapPrevBottom = null; snapPrevLeft = null; snapPrevRight = null
         guideOwners.clear()
         guideOwnerKinds.clear()
+        guideOwnerRoles.clear()
         boundGuideOverride = null
         trayGuideOverride = null
         snapGuideOverride = null
@@ -3671,7 +3699,7 @@ class PetService : Service() {
             val snapMaster = phys?.snapEnabled ?: true
             val anyDirOn = topOn || botOn || leftOn || rightOn
             val rangeEmpty = rightX <= leftX || botY <= topY
-            val s = currentShortName
+            val s = guideRole(GuideKind.SNAP)?.second ?: currentShortName
             val snapWarn: Pair<String, String>? = when {
                 !snapMaster || !anyDirOn ->
                     "都不让贴边边！\n「${s}」怎么贴贴贴？" to "当前没有被打开的吸附方向"
@@ -3713,21 +3741,23 @@ class PetService : Service() {
         val hasRebound = GuideKind.REBOUND in activeKinds
         val hasSpeed = GuideKind.SPEED in activeKinds
         val hasGravity = GuideKind.GRAVITY in activeKinds
-        val cfg = config.getBlocking()
+        val warningRole = guideRole(GuideKind.SIZE, GuideKind.REBOUND, GuideKind.SPEED, GuideKind.GRAVITY)
+        val cfg = warningRole?.first?.let { currentConfig(it) } ?: config.getBlocking()
+        val warningName = warningRole?.second ?: currentShortName
         // 仅判定“当前正在调整的参数”是否越界；未拖动的参数不参与。
         val petWarn: Pair<String, String>? = when {
             hasSize && cfg.scale < 0.5f ->
-                "那么小的「${currentShortName}」？\n 还能找的到吗？" to "超迷你的「${currentShortName}」，很难被抓住的哦"
+                "那么小的「${warningName}」？\n 还能找的到吗？" to "超迷你的「${warningName}」，很难被抓住的哦"
             hasSize && cfg.scale > 5f ->
-                "那么大的「${currentShortName}」？\n手机重重的！重重的！" to "超巨大的「${currentShortName}」，手机不堪重负"
+                "那么大的「${warningName}」？\n手机重重的！重重的！" to "超巨大的「${warningName}」，手机不堪重负"
             hasRebound && cfg.reboundEnabled && cfg.reboundRatio > 1f ->
-                "每次反弹「${currentShortName}」都将踩下油门！\n冲冲冲！" to "每次反弹，速度都会变大，会超速的！"
+                "每次反弹「${warningName}」都将踩下油门！\n冲冲冲！" to "每次反弹，速度都会变大，会超速的！"
             hasSpeed && cfg.maxSpeed > 14000f ->
-                "「${currentShortName}」掌握了超速的技巧。\n会吊销驾照的！" to "「${currentShortName}」真的能达到那么快吗？"
+                "「${warningName}」掌握了超速的技巧。\n会吊销驾照的！" to "「${warningName}」真的能达到那么快吗？"
             hasSpeed && cfg.maxSpeed < 500f ->
                 "限速警告！" to "严禁超速！！！！！！！"
             hasGravity && cfg.gravity > 8000f ->
-                "被重力狠狠抓住？\n「${currentShortName}」将会狠狠的撞击手机" to "重力过大，每次弹起，都会迅速被拉会地面。"
+                "被重力狠狠抓住？\n「${warningName}」将会狠狠的撞击手机" to "重力过大，每次弹起，都会迅速被拉会地面。"
             else -> null
         }
         // 红框 ↔ 振动：跳变边沿触发一次（与 drawWarnBox 红框同步）。

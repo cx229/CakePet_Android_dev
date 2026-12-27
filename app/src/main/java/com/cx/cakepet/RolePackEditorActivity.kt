@@ -5645,8 +5645,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             if (group !in v2Expanded && v2Filters.isEmpty()) continue
             for ((key, fn) in members) {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
+                val lifecycle = FoodLifecycle.isLifecycle(fn)
+                val conditionText = if (lifecycle) "食物出现时 · 食物被吃时" else "条件：" + summary.ifBlank { "未配置" }
                 val card = functionItem(panel, fn.optString("name", key),
-                    "条件：" + summary.ifBlank { "未配置" }, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
+                    conditionText, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
                     disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null,
                     issues=reports[key].orEmpty()) { v2FunctionEditor(key) }
                 (card.getChildAt(0) as? LinearLayout)?.let { labels ->
