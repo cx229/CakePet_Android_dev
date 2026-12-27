@@ -194,7 +194,7 @@ object RolePackEditing {
 
     fun validationErrors(directory: File): List<String> {
         val file = File(directory, "modes.jsonc")
-        val json = try { parseJsonc(file.readText()) }
+        val json = try { parseJsonc(file.readText()).also { RolePackMigration.migrate(it) } }
         catch (e: Exception) { return listOf("modes.jsonc 解析失败：${e.message}") }
         return RolePackageContract.validate(json).errors + RolePackageContract.verifyAssets(directory, json)
     }
@@ -215,7 +215,7 @@ object RolePackEditing {
         val configFile = File(directory, "modes.jsonc")
         val original = if (configFile.isFile) configFile.readText() else ""
         if(runCatching { parseJsonc(original).optString("version")==RolePackMigration.SOURCE_VERSION }.getOrDefault(false) &&
-            json.optString("version")==RolePackageContract.VERSION) {
+            json.optString("version") in setOf(RolePackMigration.TARGET_VERSION, RolePackageContract.VERSION)) {
             backupMigration(directory,original)
             val migrationIssues=RolePackMigration.migrate(parseJsonc(original)).orEmpty()
             RolePackNormalizer.writeReport(directory,RolePackMigration.SOURCE_VERSION,migrationIssues)

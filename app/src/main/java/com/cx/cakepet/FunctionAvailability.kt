@@ -118,9 +118,9 @@ internal object FunctionAvailability {
             "climb/leap/leap" -> (action("physics.leap") || event("physics.leapStarted") || eq("self.flying",true))
             "climb/leap/landing" -> event("physics.leapLanded")
             "climb/forage/move" -> action("movement.forage") || event("food.forageStarted") || eq("self.forageTravelActive",true)
-            "preview/display", "menu/preview" -> f.scope=="preview" && animation && ref("self.previewStyle") && !event("input.tap")
+            "preview/display", "menu/preview" -> f.scope=="preview" && animation && ref("self.previewStyle","self.previewSource") && !event("input.tap")
             "preview/interaction" -> f.scope=="preview" && event("input.tap")
-            "menu/summoned" -> f.scope=="preview" && eq("self.previewStyle","summoned")
+            "menu/summoned" -> f.scope=="preview" && (eq("self.previewStyle","summoned") || eq("self.previewSource","summoned"))
             "menu/pool" -> f.scope=="role" && animation && containsEvent(f.condition,"menu.actionSelected")
             else -> if(path.startsWith("touch/lift_up/")) eq("self.dragging",true) && animation else when(path.substringBefore('/')) {
                 "standby" -> eq("self.idle",true) || event("role.initialized","role.reset","state.resume")

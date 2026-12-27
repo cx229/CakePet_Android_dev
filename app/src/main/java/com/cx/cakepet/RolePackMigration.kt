@@ -6,6 +6,7 @@ import org.json.JSONObject
 /** Published 1.12 -> 1.20 only. The mapping contains no character-specific resource IDs. */
 internal object RolePackMigration {
     const val SOURCE_VERSION = "1.12"
+    const val TARGET_VERSION = "1.20"
     const val UNMAPPED = "legacyUnmappedFunctions"
     private val paths = linkedMapOf(
         "f001" to "standby/pool",
@@ -1088,7 +1089,7 @@ internal object RolePackMigration {
         "all": [
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "==",
               "preview"
             ]
@@ -1112,7 +1113,7 @@ internal object RolePackMigration {
         "all": [
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "==",
               "summoned"
             ]
@@ -1136,7 +1137,7 @@ internal object RolePackMigration {
         "all": [
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "==",
               "standby"
             ]
@@ -1160,7 +1161,7 @@ internal object RolePackMigration {
         "all": [
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "==",
               "static_pool"
             ]
@@ -1194,7 +1195,7 @@ internal object RolePackMigration {
           },
           {
             "compare": [
-              "[self.previewSource]",
+              "[self.previewStyle]",
               "!=",
               "summoned"
             ]
@@ -1358,7 +1359,7 @@ internal object RolePackMigration {
         root.put("rules",rules)
         root.put("gestureSchema",1)
         if(unmapped.length()>0) root.put(UNMAPPED,unmapped)
-        root.put("version","1.20")
+        root.put("version",TARGET_VERSION)
         issues.add(0,RolePackNormalizer.Issue("已迁移","functions","1.12 功能映射已转换为 1.20 条件与行为；动画、文本及资源定义保留"))
         return issues
     }

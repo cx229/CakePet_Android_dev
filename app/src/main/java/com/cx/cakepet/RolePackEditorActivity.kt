@@ -5111,7 +5111,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private val v2PreviewSources = linkedMapOf("standby" to "普通", "static_pool" to "静止", "summoned" to "已召唤")
-    private fun v2PreviewSourceLabel(value: String): String = v2PreviewSources[value] ?: value
+    private fun v2PreviewSourceLabel(value: String): String = when (value) {
+        "preview" -> "旧版预览"
+        else -> v2PreviewSources[value] ?: value
+    }
 
     private fun v2ConditionLabel(node: JSONObject): String {
         if(node.has("compound")) return CompoundConditions.definition(root,node.optString("compound"))?.optString("name") ?: "未定义的复合条件 · "+node.optString("compound")
@@ -5139,7 +5142,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val value = when (val rawValue=a.opt(2)) {
                 is Boolean -> EngineRegistry.Catalog.booleanValueLabel(raw, rawValue)
                 else -> v2ComparisonOptions(raw).firstOrNull { (v,_) -> v.toString()==rawValue.toString() || (v is Number && rawValue is Number && v.toDouble()==rawValue.toDouble()) }?.second
-                    ?: if(raw=="self.previewStyle") v2PreviewSourceLabel(rawValue.toString()) else if(rawValue is Number) v2FormulaDisplay(rawValue.toDouble()*v2DisplayFactor(raw)) else v2DisplayValue(rawValue)
+                    ?: if(raw=="self.previewStyle" || raw=="self.previewSource") v2PreviewSourceLabel(rawValue.toString()) else if(rawValue is Number) v2FormulaDisplay(rawValue.toDouble()*v2DisplayFactor(raw)) else v2DisplayValue(rawValue)
             }
             val op=when(a.optString(1)) { "=="->"="; "!="->"≠"; ">="->"≥"; "<="->"≤"; else->a.optString(1) }
             if (a.opt(2) is Boolean && a.optString(1) in listOf("==", "!=")) {
@@ -7331,10 +7334,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                             drawOperator()
                             var refresh: () -> Unit = {}
-                            val right = if (lhs == "self.previewStyle" && !v2IsReference(previous)) {
+                            val right = if ((lhs == "self.previewStyle" || lhs == "self.previewSource") && !v2IsReference(previous)) {
                                 val view = v2FormulaColumn()
-                                val options = v2PreviewSources.entries.map { it.key to it.value }
-                                var selected = previous?.toString()?.takeIf { key -> options.any { it.first == key } } ?: options.first().first
+                                // Opening an old condition must not silently change its saved value to standby.
+                                val saved = previous as? String
+                                val options = v2PreviewSources.entries.map { it.key to it.value }.toMutableList()
+                                if (!saved.isNullOrBlank() && saved !in v2PreviewSources) {
+                                    options.add(saved to v2PreviewSourceLabel(saved))
+                                }
+                                var selected = saved?.takeIf { it.isNotBlank() } ?: options.first().first
                                 fun redraw() {
                                     view.removeAllViews()
                                     view.addView(v2FormulaLabel("首页展示方式"))
