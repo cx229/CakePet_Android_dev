@@ -708,139 +708,138 @@ class PetService : Service() {
             if (!running) return
             advancingPetFrame = true
             try {
-            val now = SystemClock.uptimeMillis()
-            var dt = (now - lastFrameTime) / 1000f
-            if (dt <= 0) dt = 1f / 60f
-            if (dt > 0.1f) dt = 0.1f   // 限制大跳变（如息屏恢复）
-            lastFrameTime = now
-            val dtMs = (dt * 1000f).toLong().coerceAtLeast(1)
+                val now = SystemClock.uptimeMillis()
+                var dt = (now - lastFrameTime) / 1000f
+                if (dt <= 0) dt = 1f / 60f
+                if (dt > 0.1f) dt = 0.1f   // 限制大跳变（如息屏恢复）
+                lastFrameTime = now
+                val dtMs = (dt * 1000f).toLong().coerceAtLeast(1)
 
-            // 检测输入法（软键盘）显隐（每 200ms 一次，开销极低）：唤起键盘则抬高宠物地面，
-            // 关闭则恢复。全局 currentWindowMetrics 的 ime inset 跨机型可靠，不依赖浮窗焦点。
-            if (now - lastImeCheck > 200) {
-                lastImeCheck = now
-                val imeH = getImeHeight().toFloat()
-                if (imeH != globalImeInset) {
-                    globalImeInset = imeH
-                    applyImeInset()
+                // 检测输入法（软键盘）显隐（每 200ms 一次，开销极低）：唤起键盘则抬高宠物地面，
+                // 关闭则恢复。全局 currentWindowMetrics 的 ime inset 跨机型可靠，不依赖浮窗焦点。
+                if (now - lastImeCheck > 200) {
+                    lastImeCheck = now
+                    val imeH = getImeHeight().toFloat()
+                    if (imeH != globalImeInset) {
+                        globalImeInset = imeH
+                        applyImeInset()
+                    }
                 }
-            }
 
-            // 物理推进：以固定步长（对齐 PC 3ms）累积，与显示帧率解耦，保证位移平滑连续。
-            // 多实例：每个实例独立推进物理（各自位置/速度/吸附/动画）。
-            physAccumulator += dtMs
-            var physGuard = 0
-            while (physAccumulator >= PHYS_STEP_MS && physGuard++ < 200) {
-                for (inst in pets) inst.view.stepPhysics(PHYS_STEP_MS / 1000f)
-                physAccumulator -= PHYS_STEP_MS
-            }
-            // Local lift is an event-based alignment, not a periodic physics correction.
-            // Do not re-snap a moving / climbing pet each 200ms into a fake fall.
+                // 物理推进：以固定步长（对齐 PC 3ms）累积，与显示帧率解耦，保证位移平滑连续。
+                // 多实例：每个实例独立推进物理（各自位置/速度/吸附/动画）。
+                physAccumulator += dtMs
+                var physGuard = 0
+                while (physAccumulator >= PHYS_STEP_MS && physGuard++ < 200) {
+                    for (inst in pets) inst.view.stepPhysics(PHYS_STEP_MS / 1000f)
+                    physAccumulator -= PHYS_STEP_MS
+                }
+                // Local lift is an event-based alignment, not a periodic physics correction.
+                // Do not re-snap a moving / climbing pet each 200ms into a fake fall.
 
-            // Publish a shared pre-dispatch snapshot of visible role instances.
-            refreshInteractionNames(now)
-            for (inst in pets) {
-                inst.view.configuredVisible = inst.displayAdded && inst.displayLp != null && rolePetVisible(inst.roleId)
-            }
-            val roleFacts = pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
-                val lp = inst.displayLp ?: return@mapNotNull null
-                Triple(inst, lp, inst.view.roleObjectFacts() + mapOf("x" to (lp.x + lp.width / 2f), "y" to (lp.y + lp.height / 2f)))
-            }
-            for (inst in pets) {
-                val v = inst.view
-                val lp = inst.displayLp
-                v.configuredVisible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId)
-                if (!v.usesFunctionEngine) continue
-                val cx = (lp?.x ?: 0) + (lp?.width ?: 0) / 2f
-                val cy = (lp?.y ?: 0) + (lp?.height ?: 0) / 2f
-                val area = roleActivityRect(inst.roleId)
-                val ownWidth = (lp?.width ?: 1).coerceAtLeast(1).toFloat()
-                val ownHeight = (lp?.height ?: 1).coerceAtLeast(1).toFloat()
-                v.updateRoleQuery(if (!v.configuredVisible) emptyList() else roleFacts.filter { it.first.view !== v }.map { (_, otherLp, facts) ->
-                    val x = (facts["x"] as Number).toFloat(); val y = (facts["y"] as Number).toFloat()
-                    val dx = x - cx; val dy = y - cy
-                    val gx = (kotlin.math.abs(dx) - (ownWidth + otherLp.width) / 2f).coerceAtLeast(0f)
-                    val gy = (kotlin.math.abs(dy) - (ownHeight + otherLp.height) / 2f).coerceAtLeast(0f)
-                    val gap = kotlin.math.hypot(gx, gy) / ownWidth
-                    facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap, "distancePx" to kotlin.math.hypot(gx,gy),
-                        "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
-                })
-                v.updateFoodQuery(fishLayers.map { fish ->
-                    val x = fish.lp.x + fish.lp.width / 2f
-                    val y = fish.lp.y + fish.lp.height / 2f
-                    val dx = x - cx; val dy = y - cy
-                    mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
-                        "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
-                        "distancePx" to kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)),
-                        "viewWidth" to fish.lp.width, "viewHeight" to fish.lp.height, "alpha" to (fish.lp.alpha * 100f),
-                        "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
-                        "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
-                        "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
-                })
-            }
-            for (inst in pets.toList()) inst.view.dispatchRoleProximity()
-            // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
-            // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
-            for (inst in pets) {
-                val v = inst.view
-                val rc = roleConfig(inst.roleId)
-                // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
-                v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
-                v.autoForage = rc.autoForage     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
-                if (v.usesFunctionEngine) {
+                // Publish a shared pre-dispatch snapshot of visible role instances.
+                refreshInteractionNames(now)
+                for (inst in pets) {
+                    inst.view.configuredVisible = inst.displayAdded && inst.displayLp != null && rolePetVisible(inst.roleId)
+                }
+                val roleFacts = pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
+                    val lp = inst.displayLp ?: return@mapNotNull null
+                    Triple(inst, lp, inst.view.roleObjectFacts() + mapOf("x" to (lp.x + lp.width / 2f), "y" to (lp.y + lp.height / 2f)))
+                }
+                for (inst in pets) {
+                    val v = inst.view
+                    val lp = inst.displayLp
+                    v.configuredVisible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId)
+                    if (!v.usesFunctionEngine) continue
+                    val cx = (lp?.x ?: 0) + (lp?.width ?: 0) / 2f
+                    val cy = (lp?.y ?: 0) + (lp?.height ?: 0) / 2f
                     val area = roleActivityRect(inst.roleId)
-                    val available = fishLayers.any { fish ->
+                    val ownWidth = (lp?.width ?: 1).coerceAtLeast(1).toFloat()
+                    val ownHeight = (lp?.height ?: 1).coerceAtLeast(1).toFloat()
+                    v.updateRoleQuery(if (!v.configuredVisible) emptyList() else roleFacts.filter { it.first.view !== v }.map { (_, otherLp, facts) ->
+                        val x = (facts["x"] as Number).toFloat(); val y = (facts["y"] as Number).toFloat()
+                        val dx = x - cx; val dy = y - cy
+                        val gx = (kotlin.math.abs(dx) - (ownWidth + otherLp.width) / 2f).coerceAtLeast(0f)
+                        val gy = (kotlin.math.abs(dy) - (ownHeight + otherLp.height) / 2f).coerceAtLeast(0f)
+                        val gap = kotlin.math.hypot(gx, gy) / ownWidth
+                        facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap, "distancePx" to kotlin.math.hypot(gx,gy),
+                            "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
+                    })
+                    v.updateFoodQuery(fishLayers.map { fish ->
                         val x = fish.lp.x + fish.lp.width / 2f
                         val y = fish.lp.y + fish.lp.height / 2f
-                        x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
-                    }
-                    v.configuredFoodAvailable = available
-                    val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
-                    // PetView owns the session lifecycle. This service only checks
-                    // live collision/consumption; never silently clears its target.
-                    val valid = target != null && rc.autoForage && v.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool && v.configuredVisible
-                    if (!valid || target == null) continue
-                    val x = target.lp.x + target.lp.width / 2f
-                    val y = target.lp.y + target.lp.height / 2f
-                    if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
-                    if (findPetAt(x, y) == inst && target.iv !in heldFish) {
-                        val lp = inst.displayLp
-                        triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
-                            y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId, food = target)
-                        if (!v.usesFunctionEngine) v.clearConfiguredForage()
-                    }
-                    continue
+                        val dx = x - cx; val dy = y - cy
+                        mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
+                            "gapWidths" to (kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)) / ownWidth),
+                            "distancePx" to kotlin.math.hypot((kotlin.math.abs(dx) - (ownWidth + fish.lp.width) / 2f).coerceAtLeast(0f), (kotlin.math.abs(dy) - (ownHeight + fish.lp.height) / 2f).coerceAtLeast(0f)),
+                            "viewWidth" to fish.lp.width, "viewHeight" to fish.lp.height, "alpha" to (fish.lp.alpha * 100f),
+                            "relativeX" to dx, "relativeY" to dy, "held" to (fish.iv in heldFish),
+                            "distance" to (dx * dx + dy * dy), "routeDistance" to v.foodRouteDistance(x, y),
+                            "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
+                    })
                 }
+                for (inst in pets.toList()) inst.view.dispatchRoleProximity()
+                // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
+                // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
+                for (inst in pets) {
+                    val v = inst.view
+                    val rc = roleConfig(inst.roleId)
+                    // 生效条件：攀岩已开(上级移动+攀岩) 且 本开关开 且 当前攀岩态 且 非吸附态（吸附态不喜乱动）。
+                    v.forageMultiplier = rc.forageMultiplier   // 自动觅食倍率：放大当前帧 dx/dy，不注入额外导航速度
+                    v.autoForage = rc.autoForage     // 自动觅食开关：供 PetView 落地决策判定是否插队进入攀岩态
+                    if (v.usesFunctionEngine) {
+                        val area = roleActivityRect(inst.roleId)
+                        val available = fishLayers.any { fish ->
+                            val x = fish.lp.x + fish.lp.width / 2f
+                            val y = fish.lp.y + fish.lp.height / 2f
+                            x >= area.left && x <= area.right && y >= area.top && y <= area.bottom
+                        }
+                        v.configuredFoodAvailable = available
+                        val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
+                        // PetView owns the session lifecycle. This service only checks
+                        // live collision/consumption; never silently clears its target.
+                        val valid = target != null && rc.autoForage && v.wallClimb && v.canTriggerInteraction() && !v.physics.isSnapped && !v.useStaticPool && v.configuredVisible
+                        if (!valid || target == null) continue
+                        val x = target.lp.x + target.lp.width / 2f
+                        val y = target.lp.y + target.lp.height / 2f
+                        if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
+                        if (findPetAt(x, y) == inst && target.iv !in heldFish) {
+                            val lp = inst.displayLp
+                            triggerFeedAction(inst, x - ((lp?.x ?: 0) + (lp?.width ?: 0) / 2f),
+                                y - ((lp?.y ?: 0) + (lp?.height ?: 0) / 2f), foodRoleId = target.roleId, food = target)
+                            if (!v.usesFunctionEngine) v.clearConfiguredForage()
+                        }
+                        continue
+                    }
 
-            }
-            // 动画推进：用真实 dt（时延精确），绝不控制位置。每实例独立。
-            for (inst in pets) inst.view.tick(dt)
-            tickFishModes(dtMs)
-            // 边界重算统一在本帧（tick 已刷新 currentFrameAnchor 快照之后）执行：
-            // 传感器线程置位的 boundsDirty 在此落到主线程，与下方窗口定位用同一份锚点快照，
-            // 避免脚方向变化时锚点/位置被跨线程改写后重算造成的跳变。
-            if (boundsDirty) {
-                boundsDirty = false
-                recalcBounds()
-            }
-            // 吸附态：snapRotation 由 updateAnimByState 按贴附边赋值，边界必须用同一旋转重算，
-            // 否则 snapTo 落点/钳制基于旧的重力态边界，浮窗与旋转后的图片错位。
-            // 仅吸附态每帧轻量重算（仅几次加减），非吸附态边界已随配置/缩放变化触发，无需每帧。
-            for (inst in pets) if (inst.view.physics.isSnapped) recalcBoundsFor(inst.view, getScreenBounds(), inst.roleId)
-            // All instances submit their final geometry once after physics and animation.
-            for (inst in pets) syncPetGeometry(inst)
+                }
+                // 动画推进：用真实 dt（时延精确），绝不控制位置。每实例独立。
+                for (inst in pets) inst.view.tick(dt)
+                tickFishModes(dtMs)
+                // 边界重算统一在本帧（tick 已刷新 currentFrameAnchor 快照之后）执行：
+                // 传感器线程置位的 boundsDirty 在此落到主线程，与下方窗口定位用同一份锚点快照，
+                // 避免脚方向变化时锚点/位置被跨线程改写后重算造成的跳变。
+                if (boundsDirty) {
+                    boundsDirty = false
+                    recalcBounds()
+                }
+                // 吸附态：snapRotation 由 updateAnimByState 按贴附边赋值，边界必须用同一旋转重算，
+                // 否则 snapTo 落点/钳制基于旧的重力态边界，浮窗与旋转后的图片错位。
+                // 仅吸附态每帧轻量重算（仅几次加减），非吸附态边界已随配置/缩放变化触发，无需每帧。
+                for (inst in pets) if (inst.view.physics.isSnapped) recalcBoundsFor(inst.view, getScreenBounds(), inst.roleId)
+                // All instances submit their final geometry once after physics and animation.
+                for (inst in pets) syncPetGeometry(inst)
 
-            // 吸附判定线：仅当【处于吸附态】且【吸附判定线开关(showSnapLine)开启】时显示。
-            // 虚拟地面 = 用户在设置页拖动时看到的边界偏移线（boundLines），直接复用其坐标，
-            // 位置与设置页偏移线完全一致；与宠物图片/帧锚点无关。
-            // 遍历【所有实例】各算一段（修复：旧实现只驱动主实例，多宠物时其它宠物不显示）。
-            if (debugWindows.isNotEmpty() || debugPageRoleId != null) updateDebugWindows(now)
-            else if (debugDocuments.isNotEmpty()) {
-                debugDocuments.clear()
-                debugLastRefresh = 0L
-                debugFrameCount = 0
-            }
-
+                // 吸附判定线：仅当【处于吸附态】且【吸附判定线开关(showSnapLine)开启】时显示。
+                // 虚拟地面 = 用户在设置页拖动时看到的边界偏移线（boundLines），直接复用其坐标，
+                // 位置与设置页偏移线完全一致；与宠物图片/帧锚点无关。
+                // 遍历【所有实例】各算一段（修复：旧实现只驱动主实例，多宠物时其它宠物不显示）。
+                if (debugWindows.isNotEmpty() || debugPageRoleId != null) updateDebugWindows(now)
+                else if (debugDocuments.isNotEmpty()) {
+                    debugDocuments.clear()
+                    debugLastRefresh = 0L
+                    debugFrameCount = 0
+                }
             } finally {
                 advancingPetFrame = false
             }
@@ -2534,8 +2533,6 @@ class PetService : Service() {
         }
     }
 
-    /** 创建并挂上画布窗口（NOT_TOUCHABLE 全屏）。 */
-    /** 同步单只宠物的显示窗位置/尺寸并刷新（每帧调用）。显示窗始终按整张位图矩形摆放，与控制窗命中模式无关。 */
     /** Resize around the existing contact point; publish only after bounds are final. */
     private fun applyPetScale(inst: PetInstance, scale: Float): Boolean {
         val v = inst.view
@@ -2575,9 +2572,9 @@ class PetService : Service() {
         val (w, h) = v.getBaseBitmapSize()
         val x = v.physics.x.toInt()
         val y = v.physics.y.toInt()
-        val control = v.controlWindowRect()
         val lp = inst.layoutParams
         val controlChanged = if (v.hitMode == ConfigDefaults.HIT_CORE) {
+            val control = v.controlWindowRect()
             setWindowGeometry(lp, control.left.toInt(), control.top.toInt(),
                 control.width().toInt(), control.height().toInt())
         } else setWindowGeometry(lp, x, y, w, h)

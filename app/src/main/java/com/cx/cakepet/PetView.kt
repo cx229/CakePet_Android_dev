@@ -1004,7 +1004,13 @@ class PetView @JvmOverloads constructor(
         if (rs.rotation != 0f) m.postRotate(rs.rotation, rs.cx, rs.cy) // R（绕中心）
         val inv = Matrix()
         if (!m.invert(inv)) return false
-        val pts = floatArrayOf(vx, vy)
+        // The input window may still have its previous layout during resize.
+        // Map its actual local coordinates into the current logical sprite.
+        val (frameW, frameH) = getBaseBitmapSize()
+        val pts = floatArrayOf(
+            if (width > 0) vx * frameW / width else vx,
+            if (height > 0) vy * frameH / height else vy
+        )
         inv.mapPoints(pts)
         val px = round(pts[0]).toInt()
         val py = round(pts[1]).toInt()
@@ -1224,7 +1230,7 @@ class PetView @JvmOverloads constructor(
 
     /** The new position and bounds are final; keep the next touch MOVE continuous. */
     fun finishScaleChange() {
-        if (hitDownConsumed) {
+        if (pressing && hitDownConsumed) {
             grabOffsetX = physics.x - lastMoveX
             grabOffsetY = physics.y - lastMoveY
         }
@@ -1625,15 +1631,6 @@ class PetView @JvmOverloads constructor(
         val (aox, aoy) = getBaseAnchorScaled()
         physics.anchorOffX = aox
         physics.anchorOffY = aoy
-        // 锚点变化才按新锚点重发浮窗位置：与位图同步在同一调用内完成 → 动作与位置严格同帧更新。
-        // 拖拽/抛掷期间由 touch 链路负责位置，此处跳过避免覆盖抓取偏移语义。
-        if (notifyPosition && !physics.isDragging && !physics.isThrowing) {
-            if (fax != lastEmittedAnchorX || fay != lastEmittedAnchorY) {
-                lastEmittedAnchorX = fax
-                lastEmittedAnchorY = fay
-                onPositionChanged?.invoke(physics.x, physics.y)
-            }
-        }
         // 帧锚点偏移或重力方向变化（非拖拽/非吸附）→ 旧边界盒可能不再适用（尤其吸附拉出后 SNAP_HEAD
         // 旋转帧切到 SIT/ROLL 0° 帧，anchorOff 剧变），通知外部按新帧重算并钳制边界，脚回到界内。
         // 用阈值避免正常动画亚像素抖动触发每帧重算；拖拽中不触发（由 touch 链路负责位置，不与之冲突）。
@@ -1647,6 +1644,15 @@ class PetView @JvmOverloads constructor(
         lastBoundsAnchorOffX = physics.anchorOffX
         lastBoundsAnchorOffY = physics.anchorOffY
         lastBoundsGravityDir = gravityDir
+
+        // Publish only after the frame's bounds and anchor are consistent.
+        // Dragging/throwing use their own position updates.
+        if (notifyPosition && !physics.isDragging && !physics.isThrowing &&
+            (fax != lastEmittedAnchorX || fay != lastEmittedAnchorY)) {
+            lastEmittedAnchorX = fax
+            lastEmittedAnchorY = fay
+            onPositionChanged?.invoke(physics.x, physics.y)
+        }
     }
 
     /**
@@ -2076,8 +2082,10 @@ class PetView @JvmOverloads constructor(
         val s = Math.abs(Math.sin(rad))
         val ahw = (hw / 2f) * c + (hh / 2f) * s
         val ahh = (hw / 2f) * s + (hh / 2f) * c
-        val dx = vx - ahw
-        val dy = vy - ahh
+        val boxW = (2 * ahw).toInt().coerceAtLeast(1)
+        val boxH = (2 * ahh).toInt().coerceAtLeast(1)
+        val dx = (if (width > 0) vx * boxW / width else vx) - ahw
+        val dy = (if (height > 0) vy * boxH / height else vy) - ahh
         val cos = Math.cos(rad).toFloat()
         val sin = Math.sin(rad).toFloat()
         // 逆变换 R(-θ)（与 render 的 canvas.rotate(θ) 一致），半长判定。
