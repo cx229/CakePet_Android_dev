@@ -213,7 +213,7 @@ internal class EngineRegistry {
             "state.resume" -> "角色恢复常规活动时触发。"
             "config.movementChanged" -> "角色移动相关设置发生变化时触发。"
             "food.consumed" -> "角色吃到食物时触发，可按食物名称筛选或保存本次食物信息。"
-            "food.lureLost" -> "原本吸引角色的食物目标消失或失效时触发。"
+            "food.lureLost" -> "正在吸引角色或角色正在前往的食物目标消失、失效或结束吸引时触发。"
             "food.forageRequested" -> "角色准备寻找觅食目标时触发。"
             "physics.throwEnded" -> "本次抛掷结束时触发。若在活动边缘结束，可读取对应边缘。"
             "physics.bounce" -> "角色在边界发生反弹时触发，可读取反弹边缘和速度。"

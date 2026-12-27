@@ -60,6 +60,12 @@ class PetView @JvmOverloads constructor(
         if(automatic) {
             endFoodLure(false)
             val candidates=foodQueryObjects.filter { it["inActivityRange"]==true }
+            val previousTarget=configuredForageTarget
+            if (previousTarget != null && candidates.none { it["object"] === previousTarget }) {
+                clearConfiguredForage()
+                dispatchFunctionEvent("food.lureLost")
+                return
+            }
             val target=candidates.firstOrNull { it["object"]===configuredForageTarget }
                 ?: candidates.minByOrNull { (it["routeDistance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
             if(target==null) { clearConfiguredForage(); return }
@@ -72,6 +78,11 @@ class PetView @JvmOverloads constructor(
         }
         clearConfiguredForage()
         val held=foodQueryObjects.filter { it["held"]==true }
+        val previousTarget=configuredLureTarget
+        if (previousTarget != null && held.none { it["object"] === previousTarget }) {
+            configuredLureSnap?.let { finishFoodLure(it) }
+            return
+        }
         val target=held.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
         if(target==null) {
             configuredLureSnap?.let { finishFoodLure(it) }
