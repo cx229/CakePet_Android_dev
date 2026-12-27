@@ -14,15 +14,10 @@ import kotlin.math.abs
  */
 class PetPhysics {
 
-    // 位置（窗口左上角坐标，像素）——唯一位置真值，移动/速度/拖拽/抛掷直接作用此处，与锚点解耦。
-    // 脚锚点(屏幕坐标) = (x + anchorOffX, y + anchorOffY)，仅在需要“脚语义”(贴边/吸附落点)时由 anchorOff 派生。
+    // World position: the role anchor in screen pixels, independent of the displayed frame.
     var x = 0f
     var y = 0f
 
-    // 脚锚点相对窗口左上角的像素偏移（= getBaseAnchorScaled），由 PetView 每帧写入。
-    // 旋转/缩放/帧切换只改此偏移，不再牵动 x/y → 锚点变化不会触发窗口跳变。
-    var anchorOffX = 0f
-    var anchorOffY = 0f
 
     // 速度（像素/秒）
     var vx = 0f
@@ -240,15 +235,11 @@ class PetPhysics {
         isThrowing = false
         vx = 0f
         vy = 0f
-        // snapMin/Max 为“脚贴边”屏幕吸附线；窗口坐标 = 脚线 - 锚点偏移。
-        // “基于锚点计算落点”：指定脚应到位置，反推窗口位置，移动与锚点解耦。
-        val ox = anchorOffX
-        val oy = anchorOffY
         when (side) {
-            0 -> y = snapMaxY - oy   // 贴底
-            3 -> y = snapMinY - oy   // 贴顶
-            1 -> x = snapMinX - ox   // 贴左
-            2 -> x = snapMaxX - ox   // 贴右
+            0 -> y = snapMaxY
+            3 -> y = snapMinY
+            1 -> x = snapMinX
+            2 -> x = snapMaxX
         }
     }
 

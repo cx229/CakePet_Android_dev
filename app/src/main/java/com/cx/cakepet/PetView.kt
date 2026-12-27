@@ -116,8 +116,8 @@ class PetView @JvmOverloads constructor(
 
     internal fun roleObjectFacts(): Map<String, Any?> = mapOf(
         "object" to this, "source" to "role", "name" to configuredRoleName, "packName" to configuredPackName,
-        "scale" to getScale(), "alpha" to (authoredConfig.alpha * 100f), "viewWidth" to width,
-        "viewHeight" to height, "vx" to physics.vx, "vy" to physics.vy, "facing" to if (stateFlip) "left" else "right", "snapped" to physics.isSnapped,
+        "scale" to getScale(), "alpha" to (authoredConfig.alpha * 100f), "viewWidth" to getBaseBitmapSize().first,
+        "viewHeight" to getBaseBitmapSize().second, "vx" to physics.vx, "vy" to physics.vy, "facing" to if (stateFlip) "left" else "right", "snapped" to physics.isSnapped,
         "dragging" to physics.isDragging, "throwing" to physics.isThrowing,
         "flying" to flying, "climbing" to physics.isClimbing)
 
@@ -221,9 +221,9 @@ class PetView @JvmOverloads constructor(
         val x=(physics.minX+(physics.maxX-physics.minX)*rx).toFloat()
         val y=(physics.minY+(physics.maxY-physics.minY)*ry).toFloat()
         val dx=x-physics.x; val dy=y-physics.y
-        val distance=kotlin.math.hypot(dx.toDouble(),dy.toDouble())/width.coerceAtLeast(1)
+        val distance=kotlin.math.hypot(dx.toDouble(),dy.toDouble())/referenceWidth()
         val (ax,ay)=getBaseAnchorScaled()
-        return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to (x+ax),"y" to (y+ay),"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"distancePx" to distance*width.coerceAtLeast(1),"inActivityRange" to true)
+        return mapOf("object" to positionIdentity,"source" to "position","name" to "指定位置","x" to x,"y" to y,"relativeX" to dx,"relativeY" to dy,"distance" to distance,"gapWidths" to distance,"distancePx" to distance*referenceWidth(),"inActivityRange" to true)
     }
     private fun startPositionMovement(x:Double,y:Double,speed:Double,speedUnit:String="rw/s") {
         if(!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || x !in 0.0..1.0 || y !in 0.0..1.0 || speed<=0 || !speed.isFinite()) return
@@ -246,7 +246,7 @@ class PetView @JvmOverloads constructor(
         val dx = (target["relativeX"] as? Number)?.toFloat() ?: return
         val dy = (target["relativeY"] as? Number)?.toFloat() ?: return
         val distance = (target[if(movementDistanceUnit=="px") "distancePx" else "gapWidths"] as? Number)?.toDouble() ?: return
-        val speedPx = if(movementSpeedUnit=="px/s") movementSpeed else width.coerceAtLeast(1)*movementSpeed
+        val speedPx = if(movementSpeedUnit=="px/s") movementSpeed else referenceWidth()*movementSpeed
         if ((!movementAway && distance <= movementDistance) || (movementAway && distance >= movementDistance)) { finishTargetMovement(true,target); return }
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val forward = mapLocalToScreen(1f, 0f, side)
@@ -256,7 +256,7 @@ class PetView @JvmOverloads constructor(
             val minY = physics.snapMinY; val maxY = physics.snapMaxY
             val w = (maxX - minX).coerceAtLeast(1f); val h = (maxY - minY).coerceAtLeast(1f)
             val (ax, ay) = getBaseAnchorScaled()
-            val coord = if (side == 1 || side == 2) physics.y + ay else physics.x + ax
+            val coord = if (side == 1 || side == 2) physics.y else physics.x
             val from = perimeterArc(side, coord, minX, maxX, minY, maxY, w, h)
             val x = (target["x"] as? Number)?.toFloat() ?: return
             val y = (target["y"] as? Number)?.toFloat() ?: return
@@ -273,7 +273,7 @@ class PetView @JvmOverloads constructor(
         }
         val direction = if ((projected < 0f) xor movementAway) -1f else 1f
         val step = (speedPx * dt).toFloat()
-        val remaining = (kotlin.math.abs(distance - movementDistance) * (if(movementDistanceUnit=="px") 1 else width.coerceAtLeast(1))).toFloat()
+        val remaining = (kotlin.math.abs(distance - movementDistance) * (if(movementDistanceUnit=="px") 1 else referenceWidth())).toFloat()
         val amount = minOf(step, remaining.coerceAtLeast(0.5f), if (movementAway) step else kotlin.math.abs(projected))
         val (mx,my) = mapLocalToScreen(amount * direction, 0f, side)
         if (physics.isClimbing) climbFlipX = direction < 0 else flipX = direction < 0
@@ -383,10 +383,10 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.edgeRightPx") { physics.maxX-physics.x }
             registry.variable("self.edgeTopPx") { physics.y-physics.minY }
             registry.variable("self.edgeBottomPx") { physics.maxY-physics.y }
-            registry.variable("self.edgeLeft") { (physics.x-physics.minX)/width.coerceAtLeast(1) }
-            registry.variable("self.edgeRight") { (physics.maxX-physics.x)/width.coerceAtLeast(1) }
-            registry.variable("self.edgeTop") { (physics.y-physics.minY)/width.coerceAtLeast(1) }
-            registry.variable("self.edgeBottom") { (physics.maxY-physics.y)/width.coerceAtLeast(1) }
+            registry.variable("self.edgeLeft") { (physics.x-physics.minX)/referenceWidth() }
+            registry.variable("self.edgeRight") { (physics.maxX-physics.x)/referenceWidth() }
+            registry.variable("self.edgeTop") { (physics.y-physics.minY)/referenceWidth() }
+            registry.variable("self.edgeBottom") { (physics.maxY-physics.y)/referenceWidth() }
             registry.variable("self.animation") { imageManager.getMode() }
             registry.variable("self.target") { currentTargetObject() }
             registry.variable("self.targetDistance") { currentTargetObject()?.get("distance") }
@@ -514,15 +514,15 @@ class PetView @JvmOverloads constructor(
                     if(changed) dispatchFunctionEvent("food.forageStarted")
                 }
             }
-            registry.variable("self.relativeVx") { if (width > 0) physics.vx.toDouble() / width else 0.0 }
-            registry.variable("self.relativeVy") { physics.vy.toDouble() / height.coerceAtLeast(1) }
-            registry.variable("self.viewHeight") { height }
+            registry.variable("self.relativeVx") { physics.vx.toDouble() / referenceWidth() }
+            registry.variable("self.relativeVy") { physics.vy.toDouble() / referenceWidth() }
+            registry.variable("self.viewHeight") { getBaseBitmapSize().second }
             registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
             registry.variable("self.config.forageEnabled") { wallClimb && autoForage && !useStaticPool }
             registry.variable("self.vx") { physics.vx }
-            registry.variable("self.viewWidth") { width }
+            registry.variable("self.viewWidth") { getBaseBitmapSize().first }
             registry.variable("self.foodLureActive") { configuredLureSnap != null }
             registry.variable("self.forageTravelActive") { forageActive && imageManager.forageSelected }
             registry.variable("self.forageAvailable") { configuredFoodAvailable }
@@ -623,13 +623,13 @@ class PetView @JvmOverloads constructor(
      *  杜绝“显示切到帧 N+1、位置还在用帧 N 锚点”的异步错位（动作与位置不适配）。 */
     private var currentFrameAnchor: Pair<Int, Int>? = null
     // 上次已发出位置的锚点值：仅当锚点真正变化时才重发浮窗位置（避免每帧无谓 updateViewLayout）。
-    private var lastEmittedAnchorX = -1
-    private var lastEmittedAnchorY = -1
+
+
     // 用于检测“帧锚点偏移/重力方向”是否变化以触发边界重算：吸附拉出后 SNAP_HEAD 旋转帧切到 SIT/ROLL 0°
     // 帧时 anchorOff 剧变，旧边界盒不再适用 → 触发 onBoundsMaybeDirty 重算并钳制，脚回到界内。
-    private var lastBoundsAnchorOffX = 0f
-    private var lastBoundsAnchorOffY = 0f
-    private var lastBoundsGravityDir = -1
+
+
+
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     // 触摸拖动状态
@@ -658,7 +658,7 @@ class PetView @JvmOverloads constructor(
         val distances=mapOf("left" to (physics.x-physics.minX),"right" to (physics.maxX-physics.x),"top" to (physics.y-physics.minY),"bottom" to (physics.maxY-physics.y))
         watchedEdges.toList().forEach { key ->
             val px=distances[key.first]?.toDouble() ?: return@forEach
-            val distance=if(key.third=="px") px else px/width.coerceAtLeast(1)
+            val distance=if(key.third=="px") px else px/referenceWidth()
             val now=distance<=key.second
             val before=edgeStates.put(key,now)
             if(before!=null && before!=now) dispatchFunctionEvent(if(now) "physics.edgeEntered" else "physics.edgeLeft",mapOf("edge" to key.first,"threshold" to key.second,"unit" to key.third))
@@ -948,29 +948,14 @@ class PetView @JvmOverloads constructor(
     /** 由 currentBitmap + scaleFactor + 当前吸附/朝向状态计算渲染参数。
      *  注意：非吸附态不使用 snapRotation，故这里不读取 snapRotation（旧 onDraw 非吸附态会
      *  顺手写 snapRotation=0f，属于副作用，已移除，避免与命中判定读到不同中间状态）。 */
-    private fun computeRenderState(frameSize: Pair<Int, Int> = getBaseBitmapSize()): RenderState? {
+    private fun computeRenderState(): RenderState? {
         val bmp = currentBitmap ?: return null
-        if (bmp.width <= 0 || bmp.height <= 0) return null
-        // 逻辑画布尺寸（恒 128 基准；新包解码 256 超采样但画布逻辑仍为 128）。dw/dh 用逻辑尺寸，
-        // 而非 bmp 像素（256），否则新包会被放大 2x。
-        val (cw, ch) = if (lastFrameW > 0 && lastFrameH > 0) lastFrameW to lastFrameH else imageManager.currentBitmapSize()
-        val (fw, fh) = frameSize
-        val s = geometryScale(fw)
-        val dw = cw * s
-        val dh = ch * s
-        if (dw <= 0 || dh <= 0) return null
-        // 渲染坐标系必须用固定整帧尺寸（与 stageView 的 getBaseAnchorScaled 同源），
-        // 不可用控制窗实时尺寸：CORE 模式下控制窗被缩成脚底盒，用 width/height 会把位图算偏。
-        val left = (fw - dw) / 2f
-        val top = fh - dh
-        val cx = fw / 2f
-        val cy = fh / 2f
-        // 绘制缩放：把【实际 bitmap 像素】映射为【屏幕逻辑矩形】。新包 bmp=256、dw=128*s ⇒ s/2（GPU 降采样，清晰）；
-        // 旧包 bmp=128、dw=128*s ⇒ s（与原行为一致）。isHitOnPet 用同一 scale 反算，命中与显示严格对齐。
-        val drawScale = if (bmp.width > 0) dw / bmp.width else s
-        val rotation = stateRotation
-        val flip = renderFlipX
-        return RenderState(bmp, dw, dh, left, top, cx, cy, rotation, flip, drawScale)
+        val (w, h) = unrotatedImageSize()
+        val (fw, fh) = getBaseBitmapSize()
+        val dw = w.toFloat()
+        val dh = h.toFloat()
+        return RenderState(bmp, dw, dh, (fw - dw) / 2f, (fh - dh) / 2f,
+            fw / 2f, fh / 2f, stateRotation, renderFlipX, dw / bmp.width.coerceAtLeast(1))
     }
 
     /**
@@ -998,7 +983,7 @@ class PetView @JvmOverloads constructor(
         // post* 为右乘（后调用先作用于点），故按"从右到左"顺序构造：
         //   postScale(s) → postTranslate(left,top) → postScale(-1,F) → postRotate(R)
         val m = Matrix()
-        m.postScale(rs.scale, rs.scale)          // S
+        m.postScale(rs.dw / w, rs.dh / h)          // S
         m.postTranslate(rs.left, rs.top)          // T
         if (rs.flip) m.postScale(-1f, 1f, rs.cx, rs.cy)  // F（绕中心）
         if (rs.rotation != 0f) m.postRotate(rs.rotation, rs.cx, rs.cy) // R（绕中心）
@@ -1047,16 +1032,8 @@ class PetView @JvmOverloads constructor(
     private var scaleFactor = 1.0f
     // 边界计算用的固定基准：取首次初始化时的静止帧尺寸/锚点（与动画帧无关），
     // 保证边界不随 所有动作 每帧尺寸变化而抖动，位置不被反复 clamp。
-    private var baseFrameW = 0
-    private var baseFrameH = 0
-    private var baseAnchorX = 0
-    private var baseAnchorY = 0
-    // 记录上一帧位图尺寸，用于检测帧大小变化（不同动画帧尺寸不同）
     private var lastFrameW = 0
     private var lastFrameH = 0
-    // 记录上一帧锚点，用于检测锚点变化（不同帧锚点不同，影响贴边范围）
-    private var lastAnchorX = -1
-    private var lastAnchorY = -1
     // 动画帧推进节流：让“位图切帧”与“物理位置刷新”解耦（对齐 error/show）。
     // 位置每帧高频更新，位图按固定间隔推进，避免每帧推进序列造成主线程过载。
     private var frameAccumulator = 0f
@@ -1124,19 +1101,20 @@ class PetView @JvmOverloads constructor(
         currentBitmap = imageManager.currentBitmap()
         val (fw, fh) = imageManager.currentBitmapSize()
         val (fax, fay) = imageManager.currentAnchor()
+        currentFrameAnchor = fax to fay
         lastFrameW = fw
         lastFrameH = fh
-        lastAnchorX = fax
-        lastAnchorY = fay
+
+
         // 固定基准：取【全局最大帧尺寸】作为窗口基准，进程生命周期内恒定不变（仅随用户缩放 scale 变化）。
         // 这样任何模式（SIT/LIFT/ROLL/其他动画…）切换都只是“换图 + 居中重绘”，绝不改系统窗口尺寸 → 不重排 → 流畅；
         // 且抛掷/滚动过程中绝不再重算边界、绝不 clamp 物理位置，避免初始帧被尺寸跳变篡改导致轨迹歪掉。
         // 用户选择大小（scale）时，getBaseBitmapSize 按 scaleFactor 缩放，窗口随之变化（一次，非每帧）。
-        val (gw, gh) = imageManager.globalMaxSize()
-        baseFrameW = gw
-        baseFrameH = gh
-        baseAnchorX = fax
-        baseAnchorY = fay
+
+
+
+
+
         isClickable = true
         isFocusable = true
         // 输入法（软键盘）显隐监听：键盘弹出时把键盘高度回传给外部，用于抬高宠物地面。
@@ -1203,50 +1181,30 @@ class PetView @JvmOverloads constructor(
         physics.throwCoeff = throwCoeff
     }
 
-    /** Change physical size around the current anchor, without publishing a half-updated window.
-     * The service computes the new bounds, then calls finishScaleChange before layout.
-     */
+    /** Size changes preserve the world anchor, or the grabbed point during drag. */
     fun setPetScale(scale: Float): Boolean {
         if (!scale.isFinite() || scale <= 0f || scale == scaleFactor) return false
-        val (oldAx, oldAy) = getBaseAnchorScaled()
-        val (oldW, oldH) = getBaseBitmapSize()
-        val oldX = physics.x
-        val oldY = physics.y
-        scaleFactor = scale
-        val (newAx, newAy) = getBaseAnchorScaled()
-        val (newW, newH) = getBaseBitmapSize()
+        val ratio = scale / scaleFactor
         if (dragging || physics.isDragging) {
-            // Preserve the grabbed point under the finger rather than pinning the feet.
-            physics.x = lastMoveX + (oldX - lastMoveX) * newW / oldW.coerceAtLeast(1)
-            physics.y = lastMoveY + (oldY - lastMoveY) * newH / oldH.coerceAtLeast(1)
-        } else {
-            physics.x = oldX + oldAx - newAx
-            physics.y = oldY + oldAy - newAy
+            physics.x = lastMoveX + (physics.x - lastMoveX) * ratio
+            physics.y = lastMoveY + (physics.y - lastMoveY) * ratio
         }
-        physics.anchorOffX = newAx
-        physics.anchorOffY = newAy
+        scaleFactor = scale
         return true
     }
 
-    /** The new position and bounds are final; keep the next touch MOVE continuous. */
     fun finishScaleChange() {
         if (pressing && hitDownConsumed) {
             grabOffsetX = physics.x - lastMoveX
             grabOffsetY = physics.y - lastMoveY
         }
-        lastBoundsAnchorOffX = physics.anchorOffX
-        lastBoundsAnchorOffY = physics.anchorOffY
-        lastBoundsGravityDir = gravityDir
     }
 
     fun getScale(): Float = scaleFactor
 
-    /** Pack canvas is square; its decoded resolution is independent of role size. */
     internal fun displayBufferSide(): Int = imageManager.displayCanvasSide.coerceIn(256, 2048)
-
-    /** Map logical pack units to a particular canvas (screen or fixed backing). */
-    private fun geometryScale(canvasWidth: Int = getBaseBitmapSize().first): Float =
-        canvasWidth.toFloat() / (if (baseFrameW > 0) baseFrameW else imageManager.globalW).coerceAtLeast(1)
+    private fun geometryScale(): Float = scaleFactor
+    internal fun referenceWidth(): Float = (imageManager.globalW * scaleFactor).coerceAtLeast(1f)
 
     /** 吸附态渲染旋转角（度），与 onDraw 中应用的 snapRotation 一致。 */
     fun getSnapRotation(): Float = snapRotation
@@ -1295,7 +1253,7 @@ class PetView @JvmOverloads constructor(
         val perimeter = 2f * (w + h)
         val (ax, ay) = getBaseAnchorScaled()
         val side = if (physics.isClimbing) physics.climbSide else landingWall().coerceIn(0, 3)
-        val coord = if (side == 1 || side == 2) physics.y + ay else physics.x + ax
+        val coord = if (side == 1 || side == 2) physics.y else physics.x
         val from = perimeterArc(side, coord, minX, maxX, minY, maxY, w, h)
         val target = nearestPerimeterPoint(x, y, minX, maxX, minY, maxY)
         val to = perimeterArc(target.first, target.second, minX, maxX, minY, maxY, w, h)
@@ -1319,7 +1277,7 @@ class PetView @JvmOverloads constructor(
                 val (winW, winH) = getBaseBitmapSize()
                 val s = physics.climbSide
                 // 脚在内壁上的坐标（左/右墙用 y+ay，上/下墙用 x+ax），基准为静态活动矩形
-                val pcCoord = if (s == 1 || s == 2) physics.y + ay else physics.x + ax
+                val pcCoord = if (s == 1 || s == 2) physics.y else physics.x
                 val pcArc = perimeterArc(s, pcCoord, fMinX, fMaxX, fMinY, fMaxY, W, H)
                 // ===== 选目标：与“转方向”同帧、同度量 =====
                 // 度量不再是直线距离，而是【沿墙真实要走的最短弧长】：
@@ -1565,8 +1523,8 @@ class PetView @JvmOverloads constructor(
                     leapFreeX = physics.minX + kotlin.random.Random.nextFloat() * (physics.maxX - physics.minX)
                     leapFreeY = physics.minY + kotlin.random.Random.nextFloat() * (physics.maxY - physics.minY)
                     directedLeapPoint?.let { (x,y) ->
-                        leapFreeX = (x - width / 2f).coerceIn(physics.minX, physics.maxX)
-                        leapFreeY = (y - height / 2f).coerceIn(physics.minY, physics.maxY)
+                        leapFreeX = x.coerceIn(physics.minX, physics.maxX)
+                        leapFreeY = y.coerceIn(physics.minY, physics.maxY)
                     }
                     val (tx0, ty0) = leapTargetPos(leapTargetWall)
                     leapTargetX = tx0; leapTargetY = ty0
@@ -1617,48 +1575,17 @@ class PetView @JvmOverloads constructor(
         }
     }
 
-    /**
-     * 把 ImageModeManager 的当前帧同步到 currentBitmap（含尺寸/锚点快照）。
-     * 不触发任何边界重算 / 窗口尺寸变更（窗口恒定）。
-     */
+    /** Snapshot the current frame and its geometry before publishing it. */
     private fun syncCurrentBitmap(notifyPosition: Boolean = true) {
+        val oldSize = getBaseBitmapSize()
+        val oldAnchor = getBaseAnchorScaled()
         val (fw, fh) = imageManager.currentBitmapSize()
-        val (fax, fay) = imageManager.currentAnchor()
         currentBitmap = imageManager.currentBitmap()
         lastFrameW = fw
         lastFrameH = fh
-        lastAnchorX = fax
-        lastAnchorY = fay
-        // 锚点快照：与上面的 currentBitmap 同一次、同帧写入，是“显示位图”与“定位锚点”的唯一真相源。
-        // 之后所有位置计算(getAnchorScaled/getAnchorRaw)只读此快照，不再回头 currentAnchor() 实时读，
-        // 杜绝“显示切到帧 N+1、位置还在用帧 N 锚点”的异步错位。
-        currentFrameAnchor = fax to fay
-        // Frame changes update the local anchor; scale changes preserve its screen
-        // position synchronously in setPetScale, not during window placement.
-        val (aox, aoy) = getBaseAnchorScaled()
-        physics.anchorOffX = aox
-        physics.anchorOffY = aoy
-        // 帧锚点偏移或重力方向变化（非拖拽/非吸附）→ 旧边界盒可能不再适用（尤其吸附拉出后 SNAP_HEAD
-        // 旋转帧切到 SIT/ROLL 0° 帧，anchorOff 剧变），通知外部按新帧重算并钳制边界，脚回到界内。
-        // 用阈值避免正常动画亚像素抖动触发每帧重算；拖拽中不触发（由 touch 链路负责位置，不与之冲突）。
-        if (notifyPosition && !physics.isDragging && !physics.isSnapped) {
-            val dx = kotlin.math.abs(physics.anchorOffX - lastBoundsAnchorOffX)
-            val dy = kotlin.math.abs(physics.anchorOffY - lastBoundsAnchorOffY)
-            if (dx > 0.5f || dy > 0.5f || gravityDir != lastBoundsGravityDir) {
-                onBoundsMaybeDirty?.invoke()
-            }
-        }
-        lastBoundsAnchorOffX = physics.anchorOffX
-        lastBoundsAnchorOffY = physics.anchorOffY
-        lastBoundsGravityDir = gravityDir
-
-        // Publish only after the frame's bounds and anchor are consistent.
-        // Dragging/throwing use their own position updates.
-        if (notifyPosition && !physics.isDragging && !physics.isThrowing &&
-            (fax != lastEmittedAnchorX || fay != lastEmittedAnchorY)) {
-            lastEmittedAnchorX = fax
-            lastEmittedAnchorY = fay
-            onPositionChanged?.invoke(physics.x, physics.y)
+        currentFrameAnchor = imageManager.currentAnchor()
+        if (notifyPosition && (oldSize != getBaseBitmapSize() || oldAnchor != getBaseAnchorScaled())) {
+            onBoundsMaybeDirty?.invoke()
         }
     }
 
@@ -1678,8 +1605,8 @@ class PetView @JvmOverloads constructor(
                 if (imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
-                val (gw, gh) = imageManager.globalMaxSize()
-                baseFrameW = gw; baseFrameH = gh
+
+
                 syncCurrentBitmap()
                 return
             }
@@ -1699,9 +1626,9 @@ class PetView @JvmOverloads constructor(
         if (usesFunctionEngine && imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
         val (thinking, texts) = imageManager.currentThinkingConfig()
         onThinkingModeEntered?.invoke(thinking, texts)
-        val (gw, gh) = imageManager.globalMaxSize()
-        baseFrameW = gw
-        baseFrameH = gh
+
+
+
         syncCurrentBitmap()
     }
 
@@ -1747,177 +1674,58 @@ class PetView @JvmOverloads constructor(
      * 居中偏移 (w-dw)/2 恒为 0，锚点经 pad 补偿后跨模式连续 → 不错位。
      * 边界 clamp 用 getBaseBitmapSize（同基准）保持一致。
      */
-    fun getBitmapSize(): Pair<Int, Int> {
-        return ((imageManager.globalW * scaleFactor).toInt().coerceAtLeast(1)) to
-               ((imageManager.globalH * scaleFactor).toInt().coerceAtLeast(1))
-    }
+    fun getBitmapSize(): Pair<Int, Int> = getBaseBitmapSize()
 
-    /**
-     * 当前帧锚点【在浮窗窗口内的偏移】× 缩放（对齐 PC image_meta）。
-     * 统一画布为【顶部填充、底部补透明】填充（非 roll 时图片置顶、透明在下方），
-     * currentAnchor() 返回的 fay 已按该规则含 padY（脚离窗口顶距离），窗口内偏移 Y = fay*scale；
-     * 不再叠加 (h-dh)/2 居中偏移（否则锚点被多下移半张图高，宠物悬空/出界）。
-     * 水平方向图居中填充，偏移 X = (窗口宽-图宽)/2 + 锚点X*scale。
-     * 注：physics.x/y 现已为【窗口左上角】真值，脚锚点 = physics ∓ 此偏移（见 getBaseAnchorScaled）。
-     */
-    fun getAnchorScaled(): Pair<Float, Float> {
-        val (w, h) = getBitmapSize()          // 当前模式最大帧×scale（窗口尺寸）
-        // 锚点取自【同帧快照】currentFrameAnchor，与 onDraw 显示的 currentBitmap 严格同帧，
-        // 不再实时读 currentAnchor()（否则会与显示帧错位，导致动作/位置不适配）。
-        val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
-        // 绘制宽度 = 窗口宽 w（逻辑 128*s，render 把 256 超采样源缩进此矩形铺满），
-        // 不再用 bmp.width（新包=256 物理像素），否则横向偏移偏 64*s。
-        val dw = w
-        // 镜像：吸附态用专属 snapFlipX（与 onDraw 渲染一致），非吸附态用全局 flipX。
-        // 镜像时图片以窗口中心翻转，图片像素 x 映射到 dw - x，
-        // 故锚点在窗口内的偏移需对称翻转：offX = (w+dw)/2 - fax*scale（扒鱼等左右朝向正确）。
-        val useFlip = renderFlipX
-        val offX = if (useFlip) {
-            (w + dw) / 2f - fax * geometryScale()
-        } else {
-            (w - dw) / 2f + fax * geometryScale()
-        }
-        // 统一画布顶部填充、底部补透明，currentAnchor() 已按填充规则含 padY ⇒ 脚离窗口顶 = fay，直接乘 scale，
-        // 不再叠加 (h-dh)/2 居中偏移（否则锚点被多下移半张图高，宠物悬空/出界）。
-        val offY = fay * geometryScale()
-        // 锚点偏移需随【渲染旋转】旋转，否则旋转 90/180/270 后脚没落在 physics 坐标上
-        // （表现为悬浮高度/贴边错位）。吸附态渲染用 snapRotation（脚朝贴附边），
-        // 非吸附态用 gravityRotation；必须用与 onDraw 完全相同的旋转角与旋转中心，否则定位与显示错位。
-        // 所有动作（含 ROLL）绕【窗口/矩形框中心】旋转，锚点(脚)随朝向旋转后定位浮窗，
-        // 与 onDraw 的 canvas.rotate(gravityRotation) 完全一致（球状对称的 roll 绕窗口中心自转=绕自身中心，
-        // 视觉静止、浮窗不抖）。
-        // 旧实现曾对 ROLL 强置 effRot=0（锚点豁免旋转）以“避免浮窗跳变”，但那会让球沿墙/顶滚动
-        // （gravityDir 改变）时接触边不随脚方向转动、贴边/碰撞与显示错位、且『显示边框』锚点十字不转。
-        // 现统一用 rot：gravityRotation=0（地面滚动）时 effRot=rot 与 effRot=0 等价（无跳变），
-        // 仅在 ROLL 脚方向改变（沿墙/顶）时才让锚点随重力旋转，与碰撞修复一致、贴近边正确。
-        val rot = stateRotation
-        val effRot = rot
-        return rotateOffsetWith(offX, offY, w, h, effRot)
-    }
+    private fun unrotatedImageSize(): Pair<Int, Int> =
+        (lastFrameW.coerceAtLeast(1) * scaleFactor).let { kotlin.math.round(it).toInt().coerceAtLeast(1) } to
+        (lastFrameH.coerceAtLeast(1) * scaleFactor).let { kotlin.math.round(it).toInt().coerceAtLeast(1) }
 
-    /**
-     * 当前帧锚点【在浮窗窗口内的偏移】× 缩放，但【未随重力朝向旋转】（= getAnchorScaled 的旋转前值）。
-     * 供吸附线浮层在「与 PetView 完全相同的局部坐标系」中重放同样的 rotate/scale 变换，
-     * 避免双重旋转导致线段错位。返回的是相对浮窗左上角的偏移 (offX, offY)。
-     */
-    /**
-     * 当前帧锚点【在浮窗窗口内的偏移】× 缩放，但【未随重力朝向旋转】（= getAnchorScaled 的旋转前值）。
-     * 供吸附线浮层在「与 PetView 完全相同的局部坐标系」中重放同样的 rotate/scale 变换，
-     * 避免双重旋转导致线段错位。返回的是相对浮窗左上角的偏移 (offX, offY)。
-     *
-     * 关键：必须复用 imageManager.currentAnchor() 的【已含 pad 补偿】的锚点值，
-     * 而非帧原始 anchorY 自己手算居中偏移——统一画布是【顶部填充、底部补透明】（非 roll 时 padY=0），
-     * currentAnchor() 已按填充规则把 padY 加进锚点（ay=frame.anchorY+padY），手算 (h-dh)/2 会得到
-     * 「居中」补偿（与顶部填充不符），使地面线偏低、偏离宠物真实脚底（贴墙接触线）。
-     * 位图在窗口内由 onDraw 居中绘制到 (left,top)，故锚点窗口坐标 = left + ax*scale / top + ay*scale。
-     */
-    fun getAnchorRaw(): Pair<Float, Float> {
-        val (w, h) = getBitmapSize()
-        val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()  // 已含 pad 补偿的统一画布坐标（未乘 scale）
-        // 绘制宽/高 = 窗口宽/高（逻辑 128*s，render 把 256 超采样源缩进此矩形铺满），
-        // 不再用 bmp 物理像素（新包=256），否则 left/top 横纵各偏 64*s。
-        val dw = w
-        val dh = h
-        val left = (w - dw) / 2f
-        // 统一画布顶部填充、底部补透明（与 onDraw 一致）：位图在窗口内按 (left,top) 对齐绘制，
-        // 图片在画布内（顶部），脚由 currentAnchor 的 fay 给出；若 dh≠h 则 top=h-dh 兜底对齐。
-        val top = (h - dh)
-        // 镜像时图片以窗口中心翻转，锚点 X 对称：offX = w - (left + fax*scale)。
-        // 与 onDraw 的 scale(-1,1,center) 完全一致，使吸附线 X 与宠物脚底/接触点对齐。
-        // 吸附态用专属 snapFlipX（与 getAnchorScaled/onDraw 一致），否则吸附线会与脚位错开。
-        val useFlip = renderFlipX
-        val offX = if (useFlip) {
-            w - (left + fax * geometryScale())
-        } else {
-            left + fax * geometryScale()
-        }
-        val offY = top + fay * geometryScale()
-        return offX to offY
-    }
-
-    /**
-     * 边界计算用的固定基准尺寸（全局最大帧尺寸 × scale），与动画帧无关。
-     * 所有模式共用同一张统一画布（globalMaxSize），sit 与 SNAP_HEAD 尺寸相同，故恒定返回此值即可；
-     * 使用它能避免每帧尺寸变化导致边界抖动、位置被反复 clamp。
-     */
     fun getBaseBitmapSize(): Pair<Int, Int> {
-        if (baseFrameW <= 0 || baseFrameH <= 0) return getBitmapSize()
-        return (baseFrameW * scaleFactor).toInt().coerceAtLeast(1) to (baseFrameH * scaleFactor).toInt().coerceAtLeast(1)
+        val (w, h) = unrotatedImageSize()
+        val (hw, hh) = getRotatedHalfExtents(w, h, stateRotation)
+        return kotlin.math.round(hw * 2).toInt().coerceAtLeast(1) to
+            kotlin.math.round(hh * 2).toInt().coerceAtLeast(1)
     }
 
-    /**
-     * 给定窗口尺寸 (w,h) 与旋转角 rotDeg，返回图片绕中心旋转后【水平半跨度, 垂直半跨度】
-     * （即旋转后图片在 x/y 方向占用的半尺寸）。rotDeg=0 时 = (w/2, h/2)。
-     * 供 recalcBounds 在吸附/重力旋转态下按“旋转后包围盒”内缩，使图片边缘精确贴偏移线。
-     */
     fun getRotatedHalfExtents(w: Int, h: Int, rotDeg: Float): Pair<Float, Float> {
-        // 图片绕中心旋转 rotDeg（顺时针，与 onDraw 的 canvas.rotate 一致）后的 AABB 半跨度。
-        // 标准公式：halfW = |w/2*cos| + |h/2*sin|，halfH = |w/2*sin| + |h/2*cos|。rotDeg=0 时=(w/2,h/2)。
         val rad = Math.toRadians(rotDeg.toDouble())
-        val cos = abs(kotlin.math.cos(rad).toFloat())
-        val sin = abs(kotlin.math.sin(rad).toFloat())
-        val hw = (w / 2f) * cos + (h / 2f) * sin
-        val hh = (w / 2f) * sin + (h / 2f) * cos
-        return hw to hh
+        val c = abs(kotlin.math.cos(rad).toFloat())
+        val s = abs(kotlin.math.sin(rad).toFloat())
+        return (w * c + h * s) / 2f to (w * s + h * c) / 2f
     }
 
-    /**
-     * 边界计算用的固定基准锚点（居中绘制下的窗口内偏移 × scale）。
-     *
-     * 与历史版本一致：吸附态也用 sit 基准 baseAnchorX/Y（=81），【不】改用 SNAP_HEAD 的
-     * currentAnchor()(=66)。原因：recalcBounds 与浮窗定位都用此方法算"锚点→浮窗左上"，
-     * 二者必须同源。若吸附态改用 66，则探头"虚拟地面"变成脚锚点(66)而非 png 底，
-     * 图片整体下坠 15px、超出偏移线，且与其他动作(均用 81)不一致 → 只有探头错位。
-     * 旋转：吸附态用 snapRotation（脚朝贴附边，与 onDraw 一致）、非吸附态用 gravityRotation，
-     * 保证朝向正确（仅旋转图片，不改变"地面=基准锚点"的约定）。
-     */
-    /**
-     * 边界/贴边计算用的锚点（居中绘制下的窗口内偏移 × scale）。
-     *
-     * 必须与渲染层 getAnchorScaled 同源：一律用 currentAnchor()（当前帧真实锚点，
-     * sit=81 / SNAP_HEAD=66 / 其它动作各自值），吸附态/非吸附态都不切换。
-     * 这样 recalcBounds 的 maxY 与浮窗定位 layoutParams=physics-ay 用【同一个 ay】，
-     * 锚点(脚)才能精确落在 physics 坐标上。
-     *
-     * 探头/越界模型（见 recalcBounds）：边界只约束“脚朝向那一侧的锚点不超可见区”，
-     * 其余三侧约束 PNG 四边不超界。故 SNAP(66) 脚的锚点贴边、图底自然下垂到屏幕外
-     * （被裁切=探头），sit(81) 同理脚贴边、图底透明区垂下；各动作按各自脚锚点贴边，
-     * 互不干扰。边界与渲染同源是探头成立的前提（之前改 66/81 来回抵消=同源被误删）。
-     *
-     * 旋转：吸附态 snapRotation、非吸附态 gravityRotation，保证朝向与 onDraw 一致。
-     */
+    fun getAnchorRaw(): Pair<Float, Float> {
+        val (ax, ay) = currentFrameAnchor ?: imageManager.currentAnchor()
+        val (w, h) = unrotatedImageSize()
+        val x = ax * w.toFloat() / lastFrameW.coerceAtLeast(1)
+        val y = ay * h.toFloat() / lastFrameH.coerceAtLeast(1)
+        return (if (renderFlipX) w - x else x) to y
+    }
+
+    fun getAnchorScaled(): Pair<Float, Float> = getBaseAnchorScaled()
+
     fun getBaseAnchorScaled(): Pair<Float, Float> {
-        val (w, h) = getBaseBitmapSize()
-        return baseAnchorAtSize(w, h)
+        val (w, h) = unrotatedImageSize()
+        val (fw, fh) = getBaseBitmapSize()
+        val (x, y) = getAnchorRaw()
+        return rotateOffsetWith(x + (fw - w) / 2f, y + (fh - h) / 2f, fw, fh, stateRotation)
     }
 
-    private fun baseAnchorAtSize(w: Int, h: Int): Pair<Float, Float> {
-        // 与 getAnchorScaled（渲染定位）【完全同源】：用【同帧快照】currentFrameAnchor 锚点、
-        // 且吸附态用专属 snapFlipX 翻转，确保写入 physics.anchorOffX/Y 的“脚偏移”与图像实际脚位严格一致。
-        // 这是吸附拉出后错位/出界的根因：旧实现此处用 imageManager.currentAnchor()（实时）且【不做翻转】，
-        // 而渲染用 currentFrameAnchor 快照 + snapFlipX 翻转 → 吸附瞬间的窗口落点与真实脚位错开半个身位，
-        // 拉出后 ROLL 带着这个错位位置被钳到屏幕外。
-        val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
-        val s = geometryScale(w)
-        // 位图在窗口内铺满（render 把 256 物理超采样源缩进 128×s 逻辑矩形），绘制宽度 = 窗口宽 w，
-        // 不再用 bmp.width（新包=256 物理像素），否则 offX 横向偏 64*s、所有动作浮窗整体右移。
-        val dw = w
-        // 镜像：吸附态用专属 snapFlipX（与 onDraw/getAnchorScaled 一致），非吸附态用全局 flipX。
-        // 必须复用同一翻转分支，否则 snapFlipX=true 时“窗口定位锚点”与“渲染脚位”差 (dw-2·fax·s)，
-        // 脚的真实屏幕位置与物理/bounds 假定位置错开（吸附态翻转复位后又跳变）。
-        val useFlip = renderFlipX
-        val offX = if (useFlip) {
-            (w + dw) / 2f - fax * s
-        } else {
-            (w - dw) / 2f + fax * s
-        }
-        // 顶部填充、底部补透明：currentFrameAnchor 已按填充规则含 padY ⇒ 脚离窗口顶 = fay，直接乘 scale，不加 (h-dh)/2。
-        val offY = fay * s
-        val rot = stateRotation
-        // 与 getAnchorScaled 同源：ROLL 同样用 rot（脚方向变化时接触边随重力旋转，
-        // 保证边界/贴边计算与浮窗定位一致；不再豁免 effRot=0）。
-        val effRot = rot
-        return rotateOffsetWith(offX, offY, w, h, effRot)
+    internal fun displayRect(): android.graphics.RectF {
+        val (w, h) = getBaseBitmapSize()
+        val (ax, ay) = getBaseAnchorScaled()
+        val x = physics.x - ax
+        val y = physics.y - ay
+        return android.graphics.RectF(x, y, x + w, y + h)
+    }
+
+    /** Stable body reference for role-distance queries, independent of current artwork. */
+    internal fun interactionRect(): android.graphics.RectF {
+        val side = referenceWidth()
+        val rad = Math.toRadians(stateRotation.toDouble())
+        val cx = physics.x + (kotlin.math.sin(rad) * side / 2f).toFloat()
+        val cy = physics.y - (kotlin.math.cos(rad) * side / 2f).toFloat()
+        return android.graphics.RectF(cx - side/2, cy - side/2, cx + side/2, cy + side/2)
     }
 
     /**
@@ -1974,8 +1782,8 @@ class PetView @JvmOverloads constructor(
         }
         return FreezeSnapshot(
             cropBmp,
-            physics.x.toInt() + offX,
-            physics.y.toInt() + offY,
+            displayRect().left.toInt() + offX,
+            displayRect().top.toInt() + offY,
             cropBmp.width,
             cropBmp.height,
             System.currentTimeMillis()
@@ -1990,8 +1798,9 @@ class PetView @JvmOverloads constructor(
      */
     fun controlWindowRect(): android.graphics.RectF {
         // physics.x/y 已是窗口左上角（屏幕坐标），直接使用，无需再做锚点减法。
-        val dispX = physics.x
-        val dispY = physics.y
+        val display = displayRect()
+        val dispX = display.left
+        val dispY = display.top
         return when (hitMode) {
             ConfigDefaults.HIT_CORE -> {
                 val (bcx, bcy) = coreBoxCenterDisplayLocal()
@@ -2028,8 +1837,9 @@ class PetView @JvmOverloads constructor(
     data class ControlWindowOBB(val cx: Float, val cy: Float, val hw: Float, val hh: Float, val rot: Float)
 
     fun getControlWindowOBB(): ControlWindowOBB? {
-        val dispX = physics.x
-        val dispY = physics.y
+        val display = displayRect()
+        val dispX = display.left
+        val dispY = display.top
         return when (hitMode) {
             ConfigDefaults.HIT_CORE -> {
                 // coreBoxCenterDisplayLocal 返回显示窗本地坐标，转绝对需 + dispX/dispY。
@@ -2054,32 +1864,12 @@ class PetView @JvmOverloads constructor(
      *  脚底盒以“可见脚 X”为身体中轴居中，故盒子中心 X 必须随 flip 取镜像值（snapFlipX/flipX）。
      *  注意：定位仍用非镜像 getBaseAnchorScaled（与全屏画布窗口同源），仅此处盒子中心 X 镜像感知。 */
     private fun coreBoxCenterDisplayLocal(): Pair<Float, Float> {
-        // ctrlBox 为 128 逻辑基数，× scaleFactor（宠物大小）转屏幕像素，与脚锚点 fay*scaleFactor 同坐标系。
-        val hh = ctrlBoxHeight * geometryScale()
-        val vo = ctrlBoxVOffset * geometryScale()
-        val (w, h) = getBaseBitmapSize()
-        val (fax, fay) = currentFrameAnchor ?: imageManager.currentAnchor()
-        val dw = w
-        // 镜像感知的脚锚点（与 getAnchorScaled 的翻转公式一致，但绕 getBaseBitmapSize 窗口中心）。
-        val useFlip = renderFlipX
-        val offX = if (useFlip) {
-            (w + dw) / 2f - fax * geometryScale()
-        } else {
-            (w - dw) / 2f + fax * geometryScale()
-        }
-        val offY = fay * geometryScale()
-        val rot = stateRotation
-        val effRot = rot
-        // 探头/吸附类动作（吸附探头、吸附摸摸头、吸附投食）：脚底盒【中心与脚锚点对齐】（水平+垂直），
-        // 即盒子以脚锚点为对称中心，而非非探头动作那种“盒底贴脚、向上抬”。这样方向无关——
-        // 从任意边探头（脚朝上/下/左/右），盒子都向身体一侧延伸并覆盖整只宠物，保证摸摸头/投食/探头可命中。
-        if (physics.isSnapped) {
-            return rotateOffsetWith(offX, offY, w, h, effRot)
-        }
-        // 其它动作：盒底贴脚（盒中心在脚上方 hh/2+vo 处），仅水平以脚锚点为对称。
-        val bcxLocal = offX
-        val bcyLocal = offY - (hh / 2f + vo)
-        return rotateOffsetWith(bcxLocal, bcyLocal, w, h, effRot)
+        val (ax, ay) = getBaseAnchorScaled()
+        if (physics.isSnapped) return ax to ay
+        val offset = (ctrlBoxHeight / 2f + ctrlBoxVOffset) * geometryScale()
+        val rad = Math.toRadians(stateRotation.toDouble())
+        return (ax + kotlin.math.sin(rad).toFloat() * offset) to
+            (ay - kotlin.math.cos(rad).toFloat() * offset)
     }
 
     /** 核心模式命中判定：view 本地坐标 (vx,vy) 是否在脚底盒 OBB 内（与控制窗/可视化严格同源）。 */
@@ -2581,17 +2371,7 @@ class PetView @JvmOverloads constructor(
     // 调用方负责 canvas.translate 到本宠物窗口左上角；本方法在本地 (0,0)-(width,height) 空间内绘制。
     fun render(canvas: Canvas) {
         val (fw, fh) = getBaseBitmapSize()
-        renderAtSize(canvas, fw, fh)
-    }
-
-    /** Live display paints directly in stable backing coordinates. No user-size transform is
-     * baked into the frame; WMS scales the whole display to the target screen rectangle. */
-    internal fun renderDisplay(canvas: Canvas, width: Int, height: Int) {
-        renderAtSize(canvas, width, height)
-    }
-
-    private fun renderAtSize(canvas: Canvas, fw: Int, fh: Int) {
-        val rs = computeRenderState(fw to fh) ?: return
+        val rs = computeRenderState() ?: return
         val dw = rs.dw
         val dh = rs.dh
         val left = rs.left
@@ -2633,7 +2413,7 @@ class PetView @JvmOverloads constructor(
             canvas.drawRect(1.5f, 1.5f, fw - 1.5f, fh - 1.5f, bp)
             // 脚锚点（图片窗口内坐标）：横线同宽、纵线同高，交叉于锚点。
             // 用红白黑白红交替细线（由外到内 5 层叠绘）突出十字，便于在任意底色上辨识锚点。
-            val (ax, ay) = baseAnchorAtSize(fw, fh)
+            val (ax, ay) = getBaseAnchorScaled()
             val anchorPaints = listOf(
                 0xFFFF0000.toInt() to 5f,   // 红(外)
                 0xFFFFFFFF.toInt() to 4f,   // 白
