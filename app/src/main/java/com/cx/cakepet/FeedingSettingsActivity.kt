@@ -289,6 +289,31 @@ class FeedingSettingsActivity : AppCompatActivity() {
 
     private var folding: SettingsFoldController? = null
 
+    private fun openFoodEditor(command: String, id: String? = null) {
+        startActivity(Intent(this, RolePackLinkedActivity::class.java).apply {
+            putExtra("source_instance_id", roleId)
+            putExtra("linked_title", "食物")
+            putExtra("linked_food", true)
+            putExtra("linked_food_command", command)
+            id?.let { putExtra("linked_food_id", it) }
+        })
+    }
+
+    private fun refreshFoodCards() {
+        val material = MaterialFunctionSupport.read(this, roleId)
+        val pack = RoleStore.descriptorForInstance(this, roleId)
+        val list = findViewById<android.widget.LinearLayout>(R.id.food_function_cards)
+        FoodFunctionCards.render(this, list, material, pack, config.getBlocking(),
+            edit = { openFoodEditor("edit", it) }, menu = { openFoodEditor("menu", it) },
+            add = { openFoodEditor("new") }, setWeight = { id, value ->
+                if (pack != null) lifecycleScope.launch {
+                    config.update { c -> c.copy(feedingFoodWeights = c.feedingFoodWeights + (FoodLifecycle.weightKey(pack.id,id) to value)) }
+                    refreshFoodCards()
+                }
+            })
+        folding?.setChildHidden(R.id.group_feed_growth, material == null || !FoodLifecycle.needsLegacyGrowth(material))
+    }
+
     private fun applyConfigToUi(c: PetConfigData) {
         suppressSwitches = true
 
@@ -363,6 +388,7 @@ class FeedingSettingsActivity : AppCompatActivity() {
         // 从阈值页返回时，重读最新上下界并回填当前配置值（按新界钳制），即时热更新。
         bindBounds()
         refreshUI()
+        refreshFoodCards()
     }
 
     private fun resumePending() {

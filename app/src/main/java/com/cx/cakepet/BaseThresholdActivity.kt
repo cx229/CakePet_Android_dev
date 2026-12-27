@@ -102,11 +102,19 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
         get() = page == SettingsPage.RANGE && intent.getBooleanExtra("adapt_page", false)
 
     /** Only the active visual page participates in its reset, despite shared legacy RANGE storage. */
-    private fun displayedKeys(): Set<String>? = if (page != SettingsPage.RANGE) null else
+    private fun displayedKeys(): Set<String>? {
+        if (page == SettingsPage.FEEDING) {
+            val material = if (habitMode) null else MaterialFunctionSupport.read(this, roleId)
+            if (material == null || !FoodLifecycle.needsLegacyGrowth(material)) {
+                return (current.sliders.map { it.key } + current.duals.map { it.key } + current.switches.map { it.key }).toSet() - setOf("feedGrowEnabled", "feedGrow")
+            }
+        }
+        return if (page != SettingsPage.RANGE) null else
         if (displayAdaptPage)
             setOf("imeMode", "imeLiftOffset", "rotationAdaptMode", "landscapeRangeMode")
         else setOf("interactionMode", "alpha", "coreHeight", "coreWidth",
             "rangeFullScreen", "offsetTop", "offsetBottom", "offsetLeft", "offsetRight")
+    }
 
     // UI hierarchy follows the existing role settings pages. Fold state is
     // presentation-only and must never modify saved default switches.

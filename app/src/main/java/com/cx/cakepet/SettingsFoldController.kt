@@ -31,6 +31,12 @@ class SettingsFoldController(private val host: Activity) {
         var onLockedClick: (() -> Unit)? = null
     )
 
+    private val hiddenChildren = mutableSetOf<Int>()
+    fun setChildHidden(id: Int, hidden: Boolean) {
+        if (hidden) hiddenChildren.add(id) else hiddenChildren.remove(id)
+        refresh()
+    }
+
     private val sections = mutableListOf<Section>()
     private val paddings = java.util.IdentityHashMap<View, Int>()
     private var config: PetConfigData? = null
@@ -174,7 +180,7 @@ class SettingsFoldController(private val host: Activity) {
             // Gray out ineffective parameters but keep the original saved selections readable.
             for (childId in section.children) {
                 val child = row(childId) ?: continue
-                val visible = section.expanded && !section.forceOff && ancestorsExpanded
+                val visible = section.expanded && !section.forceOff && ancestorsExpanded && childId !in hiddenChildren
                 child.visibility = if (visible) View.VISIBLE else View.GONE
                 child.alpha = if (effective) 1f else 0.48f
                 // Existing card headings must follow their card, without matching a

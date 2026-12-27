@@ -237,12 +237,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun showLinkedFunctions() {
         val missingOnly = intent.getBooleanExtra("missing_only", false)
         val count = RoleStore.getHomeRoles(this).count { it.templateId == id }
-        if (intent.getBooleanExtra("linked_food", false) && intent.hasExtra("linked_food_id")) {
-            val key = intent.getStringExtra("linked_food_id")
-            if (key != null && root.optJSONObject("functions")?.has(key) == true) {
-                // Keep the overview behind the detail so deletion and edits remain navigable.
-            }
-        }
         val dialog = editor("${linkedTitle} · 功能/动画", compact = true,
             readOnly = true, subtitle = "素材包：${linkedPackName}",
             readOnlyActionLabel = "编辑全部功能 ›",
@@ -264,6 +258,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             navigationDialogs.remove(dialog)
             detailDialogs.remove(dialog)
             if (!isFinishing && !isDestroyed) finish()
+        }
+        if (intent.getBooleanExtra("linked_food", false)) {
+            val key = intent.getStringExtra("linked_food_id")
+            val valid = key != null && root.optJSONObject("functions")?.optJSONObject(key)?.optString("scope") == "food"
+            when (intent.getStringExtra("linked_food_command")) {
+                "new" -> if (!linkedReadOnly) linkedConsent { v2FunctionEditor(null, "食物") }
+                "edit" -> if (valid && key != null) {
+                    if (linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
+                }
+                "menu" -> if (valid && key != null && !linkedReadOnly) v2FoodOptions(key)
+            }
         }
     }
 
@@ -5663,23 +5668,40 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             0 -> v2FunctionEditor(key)
                             3 -> v2ToggleFunction(key)
                             1 -> { change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name", fn.optString("name") + " 副本")) } }
-                            2 -> showConfirmDialog(title = "删除功能", bodyHtml = "删除该功能及规则中的引用？", positiveText = "删除") {
-                                change { j -> j.getJSONObject("functions").remove(key)
-                                    v2Entries(j, "rules").forEach { (_, rule) ->
-                                        for (field in listOf("exclude", "order")) rule.optJSONArray(field)?.let { rule.put(field, v2Array(jsonStrings(it).filter { id -> id != key })) }
-                                        EngineRegistry.objects(rule.optJSONArray("selection")).forEach { group ->
-                                            group.optJSONArray("functions")?.let { a -> group.put("functions", v2Array(EngineRegistry.items(a).filter { item ->
-                                                (if (item is JSONObject) item.optString("id") else item) != key })) }
-                                        }
-                                    }
-                                }
-                            }
+                            2 -> v2DeleteFunction(key)
                         }
                     }
                 } }, LinearLayout.LayoutParams(px(38), px(52)))
             }
         }
         scroll.post { if(screen=="functions") scroll.scrollTo(0,previousScroll) }
+    }
+    private fun v2FoodOptions(key: String) {
+        val fn = root.optJSONObject("functions")?.optJSONObject(key) ?: return
+        optionsDialog(fn.optString("name",key), listOf("编辑", "复制", "删除", if(FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")) { i ->
+            linkedConsent {
+                when(i) {
+                    0 -> v2FunctionEditor(key)
+                    1 -> change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name", fn.optString("name") + " 副本")) }
+                    2 -> v2DeleteFunction(key)
+                    3 -> v2ToggleFunction(key)
+                }
+            }
+        }
+    }
+    private fun v2DeleteFunction(key: String) {
+        showConfirmDialog(title = "删除功能", bodyHtml = "删除该功能及规则中的引用？", positiveText = "删除") {
+            change { j ->
+                j.getJSONObject("functions").remove(key)
+                v2Entries(j, "rules").forEach { (_, rule) ->
+                    for (field in listOf("exclude", "order")) rule.optJSONArray(field)?.let { rule.put(field, v2Array(jsonStrings(it).filter { id -> id != key })) }
+                    EngineRegistry.objects(rule.optJSONArray("selection")).forEach { group ->
+                        group.optJSONArray("functions")?.let { a -> group.put("functions", v2Array(EngineRegistry.items(a).filter { item ->
+                            (if (item is JSONObject) item.optString("id") else item) != key })) }
+                    }
+                }
+            }
+        }
     }
     private fun renderV2LinkedCards(container: LinearLayout) {
         val foodOnly = intent.getBooleanExtra("linked_food", false)
@@ -5688,10 +5710,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (foodOnly && !linkedReadOnly) container.addView(button("＋ 食物") { linkedConsent { v2FunctionEditor(null, "食物") } })
         if(members.isEmpty()) container.addView(v2Text("暂无关联功能，可在素材包中创建。",12f))
         members.forEach { (key,fn) ->
-            functionItem(container,fn.optString("name",key),if (foodOnly) "食物功能" else fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),0,
+            val card = functionItem(container,fn.optString("name",key),if (foodOnly) "食物功能" else fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),0,
                 description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel),issues=diagnostics().function(fn).all) {
                 if(linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
             }
+            if (foodOnly && !linkedReadOnly) card.addView(v2Text("⋮",23f).apply {
+                gravity = Gravity.CENTER; setOnClickListener { v2FoodOptions(key) }
+            }, LinearLayout.LayoutParams(px(38),px(52)))
         }
     }
     private fun v2ReadonlyFunction(key: String) {
@@ -5699,8 +5724,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor(fn.optString("name",key),readOnly=true) { form ->
             val c=v2Section(); c.addView(v2Text("条件",15f))
             c.addView(v2Text(fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),12f))
-            v2AddSection(form,c)
-            val a=v2Section(); a.addView(v2Text("行为",15f))
+            if (!FoodLifecycle.isLifecycle(fn)) v2AddSection(form,c)
+            val a=v2Section(); if (!FoodLifecycle.isLifecycle(fn)) a.addView(v2Text("行为",15f))
             fun display(parent: LinearLayout, array: JSONArray?, depth: Int) {
                 if(depth>48) return
                 EngineRegistry.objects(array).forEach { action ->
@@ -5719,8 +5744,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     parent.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(5) })
                 }
             }
-            display(a,fn.optJSONArray("actions"),0)
-            v2AddSection(form,a)
+            if (FoodLifecycle.isLifecycle(fn)) {
+                listOf(FoodLifecycle.CREATED, FoodLifecycle.EATEN).forEach { event ->
+                    val stage = v2Section(); stage.addView(v2Text(FoodLifecycle.stageLabel(event),15f))
+                    display(stage,FoodLifecycle.stageOrNull(fn,event)?.optJSONArray("actions"),0)
+                    v2AddSection(form,stage)
+                }
+            } else { display(a,fn.optJSONArray("actions"),0); v2AddSection(form,a) }
             ({})
         }
     }
@@ -6099,6 +6129,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     actionOpenByScope[currentScope] = actionsOpen
                     currentScope = next
                     fn = drafts.getOrPut(next) { emptyDraft(next) }
+                    if (next == "food" && groups.isEmpty()) { groups = listOf("食物"); redrawGroups(); redrawStatus(groups) }
                     probability = fn.opt("probability") ?: 1.0
                     conditionsOpen = openByScope[next] ?: true
                     actionsOpen = actionOpenByScope[next] ?: true
@@ -7385,6 +7416,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             if(entries.isNotEmpty()) add("系统变量",category,v2PickerBranch(entries))
+        }
+        if (scope == "food" && FoodLifecycle.EATEN in v2EventIds(context)) {
+            catalog.eventDefinitions[FoodLifecycle.EATEN]?.parameters.orEmpty().filter { compatible(it.type) }.forEach { p ->
+                if (p.id in setOf("role.name", "role.packName", "role.scale")) add("事件参数", "吃者" + catalog.parameterLabel(p.id.removePrefix("role.")), ref("event."+p.id))
+            }
         }
         // Keep already-authored local aliases usable when editing older query conditions.
         locals.forEach { id -> objectEntry("当前条件对象",if(id.startsWith("role")) "查询角色" else "查询食物",id,if(id.startsWith("role")) "role" else "food") }
