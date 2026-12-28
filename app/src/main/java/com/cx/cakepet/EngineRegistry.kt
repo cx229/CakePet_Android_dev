@@ -714,6 +714,8 @@ internal class EngineRegistry {
     }
     // The animation owner decides whether its current reaction chain is protected.
     internal var isPresentationProtected: (() -> Boolean)? = null
+    // Engine-owned completion is independent of the authored interrupt option.
+    internal var isEngineReactionActive: (() -> Boolean)? = null
     internal var animationSerial: (() -> Long)? = null
     internal var releaseAnimation: (() -> Unit)? = null
     internal var releaseThinking: (() -> Unit)? = null

@@ -4672,6 +4672,146 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     // V2 editor: dialog drafts are JSON only, never runtime instances.
     private val v2Expanded = mutableSetOf<String>()
+    private val v2AllGroup = "@all-functions"
+    private data class V2FunctionDrag(val group: String, val key: String? = null)
+
+    private fun v2MoveFunctionCard(source: V2FunctionDrag, target: V2FunctionDrag, after: Boolean) {
+        if (source == target) return
+        if (source.key == null) {
+            if (target.key != null || source.group in setOf(v2AllGroup,"未分组") ||
+                target.group in setOf(v2AllGroup,"未分组")) return
+            val groups = v2Groups().toMutableList()
+            if (!groups.remove(source.group) || target.group !in groups) return
+            groups.add(groups.indexOf(target.group) + if(after) 1 else 0, source.group)
+            change(silent=true) { it.put("functionGroups",v2Array(groups)) }
+            return
+        }
+        val key = source.key
+        if(root.optJSONObject("functions")?.has(key)!=true) return
+        change(silent=true) { j ->
+            val fn = j.getJSONObject("functions").getJSONObject(key)
+            val memberships = jsonStrings(fn.optJSONArray("groups")).toMutableList()
+            if(source.group != target.group && target.group != v2AllGroup) {
+                if(source.group !in setOf(v2AllGroup,"未分组")) memberships.remove(source.group)
+                if(target.group=="未分组") {
+                    // Removing a real membership preserves all other memberships.
+                    // In the all view, there is no single source group to remove.
+                    if(source.group==v2AllGroup) memberships.clear()
+                } else if(target.group !in memberships) memberships.add(target.group)
+                fn.put("groups",v2Array(memberships.distinct()))
+            }
+            val order = v2Entries(j).map { it.first }.toMutableList()
+            order.remove(key)
+            val targetKey=target.key
+            val index=when {
+                targetKey!=null && targetKey in order -> order.indexOf(targetKey)+(if(after) 1 else 0)
+                target.group==v2AllGroup -> order.size
+                else -> {
+                    val members=v2Entries(j).filter { (id, other) ->
+                        val gs=jsonStrings(other.optJSONArray("groups"))
+                        id!=key && (if(target.group=="未分组") gs.isEmpty() else target.group in gs)
+                    }.map { it.first }.toSet()
+                    order.indexOfLast { it in members }.let { if(it<0) order.size else it+1 }
+                }
+            }
+            order.add(index.coerceIn(0,order.size),key)
+            j.put("functionOrder",v2Array(order))
+            if(target.group!=v2AllGroup) v2Expanded.add(target.group)
+        }
+    }
+
+    private fun attachV2FunctionDrag(view: View, item: V2FunctionDrag) {
+        view.setOnLongClickListener {
+            if(screen!="functions" || v2Filters.isNotEmpty()) false
+            else view.startDragAndDrop(android.content.ClipData.newPlainText("function",item.key ?: item.group),
+                View.DragShadowBuilder(view),item,0)
+        }
+    }
+
+    /** Same long-press, hover expansion and edge scrolling as the image library.
+     * A drop changes JSON metadata only; no resource file is moved. */
+    private fun installV2FunctionDrag(targets: Map<View,V2FunctionDrag>, expanders: Map<View,()->Unit>) {
+        var source: V2FunctionDrag? = null
+        var hover: View? = null
+        var hoverSince=0L
+        var oldForeground: android.graphics.drawable.Drawable? = null
+        var pointerX=0f; var pointerY=0f; var inside=false
+        fun clearHover() {
+            hover?.foreground=oldForeground
+            hover=null; oldForeground=null
+        }
+        fun targetAt(): View? {
+            val src=source ?: return null
+            val loc=IntArray(2); scroll.getLocationOnScreen(loc)
+            val x=loc[0]+pointerX; val y=loc[1]+pointerY
+            return targets.entries.firstOrNull { (view,dest) ->
+                if(!view.isShown || src==dest ||
+                    (src.key==null && (dest.key!=null || dest.group in setOf(v2AllGroup,"未分组")))) false
+                else {
+                    val rect=android.graphics.Rect()
+                    if(!view.getLocalVisibleRect(rect)) false else {
+                        val p=IntArray(2); view.getLocationOnScreen(p)
+                        rect.offset(p[0],p[1])
+                        rect.contains(x.toInt(),y.toInt())
+                    }
+                }
+            }?.key
+        }
+        fun updateHover() {
+            val target=targetAt()
+            if(target!==hover) {
+                clearHover(); hover=target; hoverSince=android.os.SystemClock.uptimeMillis()
+                if(target!=null) {
+                    oldForeground=target.foreground
+                    target.foreground=android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius=px(12).toFloat(); setColor(0x1833AA66); setStroke(px(2),0xFF32965D.toInt())
+                    }
+                }
+            } else if(target!=null && source?.key!=null &&
+                android.os.SystemClock.uptimeMillis()-hoverSince>=550) expanders[target]?.invoke()
+        }
+        val ticker=object:Runnable {
+            override fun run() {
+                if(source==null || screen!="functions" || !scroll.isAttachedToWindow) { clearHover(); return }
+                if(inside) {
+                    val edge=px(64)
+                    if(pointerY<edge) scroll.scrollBy(0,-px(12))
+                    else if(pointerY>scroll.height-edge) scroll.scrollBy(0,px(12))
+                    updateHover()
+                }
+                scroll.postDelayed(this,50)
+            }
+        }
+        scroll.setOnDragListener { _, event ->
+            when(event.action) {
+                android.view.DragEvent.ACTION_DRAG_STARTED -> {
+                    val drag=event.localState as? V2FunctionDrag
+                    if(drag==null || screen!="functions" || v2Filters.isNotEmpty()) false else {
+                        source=drag; scroll.removeCallbacks(ticker); scroll.post(ticker); true
+                    }
+                }
+                android.view.DragEvent.ACTION_DRAG_ENTERED,android.view.DragEvent.ACTION_DRAG_LOCATION -> {
+                    inside=true; pointerX=event.x; pointerY=event.y; updateHover(); true
+                }
+                android.view.DragEvent.ACTION_DRAG_EXITED -> { inside=false; clearHover(); true }
+                android.view.DragEvent.ACTION_DROP -> {
+                    pointerX=event.x; pointerY=event.y
+                    val view=targetAt(); val dest=targets[view]; val src=source
+                    val pos=IntArray(2); scroll.getLocationOnScreen(pos)
+                    val loc=IntArray(2); view?.getLocationOnScreen(loc)
+                    val after=view!=null && pos[1]+pointerY>=loc[1]+view.height/2f
+                    clearHover(); inside=false; source=null; scroll.removeCallbacks(ticker)
+                    if(src!=null && dest!=null) {
+                        scroll.post { attempt { v2MoveFunctionCard(src,dest,after) } }; true
+                    } else false
+                }
+                android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                    source=null; inside=false; clearHover(); scroll.removeCallbacks(ticker); true
+                }
+                else -> true
+            }
+        }
+    }
     private val v2Filters = linkedSetOf<String>()
     private fun v2Facts(node: JSONObject): List<JSONObject> {
         for (kind in listOf("all","any")) node.optJSONArray(kind)?.let {
@@ -4841,7 +4981,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private fun v2Entries(json: JSONObject = root, field: String = "functions"): List<Pair<String, JSONObject>> {
         val obj = json.optJSONObject(field) ?: return emptyList()
-        return obj.keys().asSequence().mapNotNull { key -> obj.optJSONObject(key)?.let { key to it } }.toList()
+        val keys = obj.keys().asSequence().toList()
+        // Display order is not a condition-combination rule or runtime priority.
+        val ordered = if (field=="functions") (jsonStrings(json.optJSONArray("functionOrder")) + keys).distinct() else keys
+        return ordered.mapNotNull { key -> obj.optJSONObject(key)?.let { key to it } }
     }
     private fun v2Id(prefix: String) = prefix + UUID.randomUUID().toString().replace("-", "").take(12)
     private fun v2Actions(fn: JSONObject) = ActionTree.leaves(fn.optJSONArray("actions"))
@@ -5206,14 +5349,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
     }
-    private fun v2GroupMenu(group: String) {
-        optionsDialog(group,listOf("新建功能","重命名分组","删除分组",if(group in FunctionSwitches.disabledGroups(root)) "启用" else "禁用")) { index ->
-            when(index) {
-                0 -> v2FunctionEditor(null,group)
-                1 -> editor("重命名分组",compact=true) { form ->
+    private fun v2GroupMenu(anchor: View, group: String) {
+        UnifiedOptionMenu.show(anchor,listOf("重命名分组",if(group in FunctionSwitches.disabledGroups(root)) "启用" else "禁用","删除分组"),setOf("删除分组")) { choice ->
+            when(choice) {
+                "重命名分组" -> editor("重命名分组",compact=true) { form ->
                     val input=entry(form,"分组名称",group)
                     ({ val name=input.text.toString().trim()
-                        require(name.isNotBlank() && name!="未分组" && (name==group || name !in v2Groups())) { "分组名称无效或已存在" }
+                        require(name.isNotBlank() && name !in setOf("未分组","全部") && (name==group || name !in v2Groups())) { "分组名称无效或已存在" }
                         v2Expanded.remove(group); v2Expanded.add(name)
                         change { j ->
                             j.put("functionGroups",v2Array(v2Groups().map { if(it==group) name else it }.distinct()))
@@ -5222,7 +5364,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         }
                     })
                 }
-                2 -> showConfirmDialog(title="删除分组",bodyHtml="仅删除分组，保留其中的全部功能。",positiveText="删除") {
+                "删除分组" -> showConfirmDialog(title="删除分组",bodyHtml="仅删除分组，保留其中的全部功能。",positiveText="删除") {
                     v2Expanded.remove(group)
                     change { j ->
                         j.put("functionGroups",v2Array(v2Groups().filter { it!=group }))
@@ -5230,7 +5372,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         v2Entries(j).forEach { (_,fn) -> fn.put("groups",v2Array(jsonStrings(fn.optJSONArray("groups")).filter { it!=group })) }
                     }
                 }
-                3 -> v2ToggleGroup(group)
+                "启用","禁用" -> v2ToggleGroup(group)
             }
         }
     }
@@ -5400,7 +5542,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2NewGroup() {
             editor("新建分组", compact = true) { form ->
                 val name = entry(form, "分组名称", "")
-                ({ val value = name.text.toString().trim(); require(value.isNotBlank() && value!="未分组" && value !in v2Groups()) { "分组名称无效或已存在" }
+                ({ val value = name.text.toString().trim(); require(value.isNotBlank() && value !in setOf("未分组","全部") && value !in v2Groups()) { "分组名称无效或已存在" }
                     change { j -> val a = jsonStrings(j.optJSONArray("functionGroups"))
                         j.put("functionGroups", v2Array((a + value).distinct())) }
                     v2Expanded.add(value); v2Functions() })
@@ -5648,30 +5790,30 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         val reports=diagnostics().functions()
-        val groups = (jsonStrings(root.optJSONArray("functionGroups")) +
-            entries.flatMap { jsonStrings(it.second.optJSONArray("groups")) } + "未分组").distinct()
+        val groups = (listOf(v2AllGroup) + v2Groups() + "未分组").distinct()
+        val targets=linkedMapOf<View,V2FunctionDrag>()
+        val expanders=linkedMapOf<View,()->Unit>()
         for (group in groups) {
+            val all = group==v2AllGroup
             val members = entries.filter { (_, fn) ->
                 val gs = jsonStrings(fn.optJSONArray("groups"))
-                if (group == "未分组") gs.isEmpty() else group in gs
+                all || if (group == "未分组") gs.isEmpty() else group in gs
             }
-            if(v2Filters.isNotEmpty() && members.isEmpty()) continue
-            val folderCard=functionItem(panel, group, "", 0, immediate = true, folderCount = "${members.size}项",
-                folderOpened = group in v2Expanded || v2Filters.isNotEmpty(),
-                disabledClick = if(group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null,
-                issues=v2Entries().filter { (_,fn) ->
-                    val gs=jsonStrings(fn.optJSONArray("groups"))
-                    if(group=="未分组") gs.isEmpty() else group in gs
-                }.flatMap { reports[it.first].orEmpty() }.distinct()) {
-                if(v2Filters.isEmpty()) { if (!v2Expanded.add(group)) v2Expanded.remove(group); v2Functions() }
-            }
-            if(group!="未分组") folderCard.addView(v2Text("⋮",23f).apply { gravity=Gravity.CENTER; setOnClickListener { v2GroupMenu(group) } },LinearLayout.LayoutParams(px(38),px(42)))
-            if (group !in v2Expanded && v2Filters.isEmpty()) continue
+            if(!all && v2Filters.isNotEmpty() && members.isEmpty()) continue
+            val section = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            panel.addView(section,LinearLayout.LayoutParams(-1,-2))
+            val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+            var populated=false
+            lateinit var folderCard: LinearLayout
+            fun isOpen() = group in v2Expanded || (!all && v2Filters.isNotEmpty())
+            fun populate() {
+                if(populated) return
+                populated=true
             for ((key, fn) in members) {
                 val summary=fn.optJSONObject("conditions")?.let(::v2ConditionSummary).orEmpty()
                 val lifecycle = FoodLifecycle.isLifecycle(fn)
                 val conditionText = if (lifecycle) "食物出现时 · 食物被吃时" else "条件：" + summary.ifBlank { "未配置" }
-                val card = functionItem(panel, fn.optString("name", key),
+                val card = functionItem(children, fn.optString("name", key),
                     conditionText, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
                     disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null,
                     issues=reports[key].orEmpty()) { v2FunctionEditor(key) }
@@ -5688,31 +5830,65 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }, 0, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(7) })
-                card.addView(v2Text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener {
-                    optionsDialog("功能 · ${fn.optString("name")}", listOf("编辑", "复制", "删除", if(FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")) { i ->
-                        when (i) {
-                            0 -> v2FunctionEditor(key)
-                            3 -> v2ToggleFunction(key)
-                            1 -> { change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name", fn.optString("name") + " 副本")) } }
-                            2 -> v2DeleteFunction(key)
-                        }
-                    }
+                val drag = V2FunctionDrag(group,key)
+                targets[card]=drag
+                attachV2FunctionDrag(card,drag)
+                card.addView(v2Text("⋮", 23f).apply { gravity = Gravity.CENTER; setOnClickListener { anchor ->
+                    v2CardOptions(anchor,key)
                 } }, LinearLayout.LayoutParams(px(38), px(52)))
             }
-        }
-        scroll.post { if(screen=="functions") scroll.scrollTo(0,previousScroll) }
-    }
-    private fun v2FoodOptions(key: String) {
-        val fn = root.optJSONObject("functions")?.optJSONObject(key) ?: return
-        optionsDialog(fn.optString("name",key), listOf("编辑", "复制", "删除", if(FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")) { i ->
-            linkedConsent {
-                when(i) {
-                    0 -> v2FunctionEditor(key)
-                    1 -> change { j -> j.getJSONObject("functions").put(v2Id("f"), JSONObject(fn.toString()).put("name", fn.optString("name") + " 副本")) }
-                    2 -> v2DeleteFunction(key)
-                    3 -> v2ToggleFunction(key)
+
+            }
+            fun refreshFolder() {
+                val open=isOpen()
+                (folderCard.getChildAt(0) as? TextView)?.text=if(open) "▾ 📂" else "▸ 📁"
+                if(open) populate()
+                children.visibility=if(open) View.VISIBLE else View.GONE
+            }
+            folderCard=functionItem(section, if(all) "全部" else group, "", 0, immediate = true,
+                folderCount = "${members.size}项", folderOpened=isOpen(),
+                disabledClick = if(!all && group in FunctionSwitches.disabledGroups(root)) ({ v2ToggleGroup(group) }) else null,
+                issues=members.flatMap { reports[it.first].orEmpty() }.distinct()) {
+                if(all || v2Filters.isEmpty()) {
+                    if(!v2Expanded.add(group)) v2Expanded.remove(group)
+                    refreshFolder()
                 }
             }
+            val drag=V2FunctionDrag(group)
+            targets[folderCard]=drag
+            expanders[folderCard]={ if(v2Expanded.add(group)) refreshFolder() }
+            if(!all && group!="未分组") attachV2FunctionDrag(folderCard,drag)
+            folderCard.addView(v2Text("+",22f).apply {
+                gravity=Gravity.CENTER
+                contentDescription="新建功能"
+                setOnClickListener {
+                    v2Expanded.add(group)
+                    v2FunctionEditor(null,group.takeUnless { it in setOf(v2AllGroup,"未分组") })
+                }
+            },LinearLayout.LayoutParams(px(36),px(42)))
+            if(!all && group!="未分组") folderCard.addView(v2Text("⋮",23f).apply {
+                gravity=Gravity.CENTER
+                setOnClickListener { anchor -> v2GroupMenu(anchor,group) }
+            },LinearLayout.LayoutParams(px(38),px(42)))
+            section.addView(children,LinearLayout.LayoutParams(-1,-2))
+            refreshFolder()
+        }
+        installV2FunctionDrag(targets,expanders)
+        scroll.post { if(screen=="functions") scroll.scrollTo(0,previousScroll) }
+    }
+    private fun v2CardOptions(anchor: View, key: String) {
+        val fn = root.optJSONObject("functions")?.optJSONObject(key) ?: return
+        UnifiedOptionMenu.show(anchor,listOf("编辑","复制",if(FunctionSwitches.ownEnabled(fn)) "禁用" else "启用","删除"),setOf("删除")) { choice ->
+            val action = {
+                when(choice) {
+                    "编辑" -> v2FunctionEditor(key)
+                    "复制" -> change { j -> j.getJSONObject("functions").put(v2Id("f"),JSONObject(fn.toString()).put("name",fn.optString("name")+" 副本")) }
+                    "删除" -> v2DeleteFunction(key)
+                    "禁用","启用" -> v2ToggleFunction(key)
+                }
+                Unit
+            }
+            if(linkedMode) linkedConsent { action() } else action()
         }
     }
     private fun v2DeleteFunction(key: String) {
@@ -5721,6 +5897,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun deleteFunction(key: String) {
             change { j ->
                 j.getJSONObject("functions").remove(key)
+                if(j.has("functionOrder")) j.put("functionOrder",v2Array(jsonStrings(j.optJSONArray("functionOrder")).filter { it!=key }))
                 v2Entries(j, "rules").forEach { (_, rule) ->
                     for (field in listOf("exclude", "order")) rule.optJSONArray(field)?.let { rule.put(field, v2Array(jsonStrings(it).filter { id -> id != key })) }
                     EngineRegistry.objects(rule.optJSONArray("selection")).forEach { group ->
@@ -5742,7 +5919,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
             }
             if (foodOnly && !linkedReadOnly) card.addView(v2Text("⋮",23f).apply {
-                gravity = Gravity.CENTER; setOnClickListener { v2FoodOptions(key) }
+                gravity = Gravity.CENTER; setOnClickListener { anchor -> v2CardOptions(anchor,key) }
             }, LinearLayout.LayoutParams(px(38),px(52)))
         }
     }

@@ -54,6 +54,25 @@ class PetView @JvmOverloads constructor(
     private val deferredForageFoodReactions = mutableListOf<() -> Unit>()
     private var forageSweepStart: android.graphics.RectF? = null
 
+    /** The engine owns the completion phase, not a mode name or an authored
+     * condition. Target cleanup and physical-state release are distinct. */
+    private data class EngineReaction(val keepTrackingPolicy: Boolean)
+    private var engineReaction: EngineReaction? = null
+    private var physicalTakeoverSerial = 0L
+    internal fun hasEngineReaction() = engineReaction != null
+    private fun finishEngineReaction() {
+        if (engineReaction == null) return
+        engineReaction = null
+        physics.vx = 0f; physics.vy = 0f
+    }
+    private fun takeOverEngineReaction() {
+        physicalTakeoverSerial++
+        if (engineReaction != null) {
+            finishEngineReaction()
+            imageManager.interruptConfiguredPlayback()
+        }
+    }
+
     private fun trackingForage() = usesFunctionEngine && foragePathSetting == "track" &&
         automaticForageAllowed() && forageActive && !flying &&
         canTriggerInteraction() && configuredVisible && movementTarget == null
@@ -73,7 +92,7 @@ class PetView @JvmOverloads constructor(
         forageSweepStart = if (forageFlight && flying) displayRect() else null
     }
     internal fun canConsumeForageFood(x: Float, y: Float): Boolean {
-        if (!configuredVisible || !automaticForageAllowed() || configuredForageTarget == null ||
+        if (hasEngineReaction() || !configuredVisible || !automaticForageAllowed() || configuredForageTarget == null ||
             (!canTriggerInteraction() && !(forageFlight && flying))) return false
         val end = displayRect()
         if (end.contains(x,y)) return true
@@ -197,7 +216,7 @@ class PetView @JvmOverloads constructor(
     /** One decision per role and food snapshot. Physics/target state does not
      * depend on whether a pack has an animation or is playing a reaction. */
     private fun updateDefaultFoodInteraction(atAnimationBoundary: Boolean = false) {
-        if (forageFlight && flying) return
+        if (hasEngineReaction() || (forageFlight && flying)) return
         val available=configuredVisible && movementTarget==null && canTriggerInteraction()
         if(!available) {
             clearConfiguredForage()
@@ -371,6 +390,7 @@ class PetView @JvmOverloads constructor(
             movementDistanceUnit==distanceUnit && movementSpeedUnit==speedUnit) return
         clearConfiguredForage()
         if (configuredLureSnap != null) endFoodLure(false)
+        takeOverEngineReaction()
         physics.vx = 0f; physics.vy = 0f
         movementPosition=null; lastMovementTarget=target
         movementTarget = id; movementSource = source; movementAway = away
@@ -397,6 +417,7 @@ class PetView @JvmOverloads constructor(
         if(!configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || x !in 0.0..1.0 || y !in 0.0..1.0 || speed<=0 || !speed.isFinite()) return
         val boundedSpeed=speed.coerceAtMost(if(speedUnit=="px/s") 10000.0 else 10.0)
         if(movementSource=="position" && movementPosition==(x to y) && movementTarget===positionIdentity && movementSpeed==boundedSpeed && movementSpeedUnit==speedUnit) return
+        takeOverEngineReaction()
         clearConfiguredForage(); if(configuredLureSnap!=null) endFoodLure(false)
         physics.vx=0f; physics.vy=0f
         movementPosition=x to y; movementTarget=positionIdentity; movementSource="position"; movementAway=false; movementDistance=0.025; movementSpeed=boundedSpeed; movementDistanceUnit="rw"; movementSpeedUnit=speedUnit
@@ -481,6 +502,12 @@ class PetView @JvmOverloads constructor(
     internal var configuredScaleMax: (() -> Float)? = null
     internal fun dispatchFoodConsumed(x: Float, y: Float, growEnabled: Boolean, growFactor: Float, food: Any?, consume: (() -> Unit)?, applyLegacyGrowth: Boolean = true): Boolean {
         if (configuredEngine == null) return false
+        val keepTrackingPolicy = physics.inForageTracking || trackingForage() || engineReaction?.keepTrackingPolicy == true
+        if (hasEngineReaction()) takeOverEngineReaction()
+        val beforePlayback = imageManager.configuredPlaybackSerial
+        val beforeTakeover = physicalTakeoverSerial
+        stopTargetMovement()
+        pendingLeapMode = null
         val identity = (food as? Map<*, *>)?.get("object") ?: food
         val eaten = (foodQueryObjects.firstOrNull { it["object"] === identity }.orEmpty() + (food as? Map<*, *>).orEmpty())
         consume?.invoke()
@@ -490,6 +517,15 @@ class PetView @JvmOverloads constructor(
         configuredFaceFood?.invoke(x, y)
         if (applyLegacyGrowth && growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
         dispatchFunctionEvent("food.consumed", mapOf("food" to eaten.takeIf { it.isNotEmpty() }, "food.name" to eaten["name"], "food.ownerName" to eaten["ownerName"], "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        // No effective reaction animation means no completion wait. A physical
+        // action executed by that same event already owns the new state.
+        if (imageManager.configuredPlaybackSerial != beforePlayback &&
+            physicalTakeoverSerial == beforeTakeover && canTriggerInteraction() &&
+            !imageManager.needsConfiguredSelection()) {
+            engineReaction = EngineReaction(keepTrackingPolicy)
+            physics.vx = 0f; physics.vy = 0f
+            imageManager.observeConfiguredChainEnd(::finishEngineReaction)
+        }
         return true
     }
     private val automation = RoleAutomation { event, payload -> dispatchFunctionEvent(event,payload) }
@@ -580,7 +616,7 @@ class PetView @JvmOverloads constructor(
                 val x=c.number(a.opt("xRatio")) ?: return@action; val y=c.number(a.opt("yRatio")) ?: return@action
                 startPositionMovement(x,y,c.number(a.opt("speed")) ?: 1.0,a.optString("speedUnit","rw/s"))
             }
-            registry.action("movement.stop") { _,_ -> stopTargetMovement(); clearConfiguredForage(); if(canTriggerInteraction()) { physics.vx=0f; physics.vy=0f } }
+            registry.action("movement.stop") { _,_ -> takeOverEngineReaction(); stopTargetMovement(); clearConfiguredForage(); if(canTriggerInteraction()) { physics.vx=0f; physics.vy=0f } }
             RoleSettingCapabilities.bindReads(registry) { authoredConfig }
             registry.action("config.set") { a,c ->
                 val chain = (c.payload["_settingChain"] as? Set<*>)?.filterIsInstance<String>()?.toSet().orEmpty()
@@ -608,8 +644,8 @@ class PetView @JvmOverloads constructor(
             registry.event("input.doubleTap")
             registry.event("menu.actionSelected")
             registry.event("input.dragStart")
-            registry.action("physics.detach") { _, _ -> detachForDrag() }
-            registry.action("physics.climbExit") { _, _ -> restoreBaseGravity() }
+            registry.action("physics.detach") { _, _ -> takeOverEngineReaction(); detachForDrag() }
+            registry.action("physics.climbExit") { _, _ -> takeOverEngineReaction(); restoreBaseGravity() }
             registry.action("physics.leapStop") { _, _ -> stopLeapFlightToIdle() }
             registry.action("movement.forageStop") { _, _ -> clearConfiguredForage() }
             registry.action("movement.drag") { a, _ ->
@@ -692,6 +728,7 @@ class PetView @JvmOverloads constructor(
                 val x = (target?.get("x") as? Number)?.toFloat()
                 val y = (target?.get("y") as? Number)?.toFloat()
                 if (x != null && y != null && target?.get("object") != null && target["source"] == "food" && canTriggerInteraction() && !physics.isSnapped && automaticForageAllowed()) {
+                    takeOverEngineReaction()
                     val changed=configuredForageTarget!==target["object"] || !forageActive
                     if(changed) resetUnreachable()
                     stopTargetMovement()
@@ -738,6 +775,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.throwing") { physics.isThrowing }
             registry.variable("self.flying") { flying }
             registry.isPresentationProtected = imageManager::isPlayingForced
+            registry.isEngineReactionActive = ::hasEngineReaction
             registry.animationSerial = { imageManager.configuredPlaybackSerial }
             registry.releaseAnimation = imageManager::releaseConfiguredPresentation
             registry.releaseThinking = {
@@ -771,15 +809,22 @@ class PetView @JvmOverloads constructor(
                 }
             }
             registry.action("physics.roll") { _, _ -> enterTiltRoll(force = true) }
-            registry.action("animation.reselect") { _, c -> if(c.event!="animation.selection") dispatchFunctionEvent("animation.selection") }
+            registry.action("animation.reselect") { _, c -> if(c.event!="animation.selection") {
+                takeOverEngineReaction()
+                dispatchFunctionEvent("animation.selection")
+            } }
             registry.action("velocity.set") { a, c ->
                 stopTargetMovement()
                 val x = c.number(a.opt("x"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
                 val y = c.number(a.opt("y"))?.toFloat()?.takeIf { it.isFinite() } ?: return@action
+                takeOverEngineReaction()
                 physics.vx = x; physics.vy = y
             }
             registry.action("physics.climb") { a, c ->
-                c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(::setClimb)
+                c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let {
+                    takeOverEngineReaction()
+                    setClimb(it)
+                }
             }
             registry.action("facing.randomize") { _, _ ->
                 val left = kotlin.random.Random.nextBoolean()
@@ -1435,6 +1480,12 @@ class PetView @JvmOverloads constructor(
      * 与屏幕刷新率解耦，保证位移平滑连续（不随显示帧率波动）。
      */
     fun stepPhysics(fixedDt: Float) {
+        // Gravity, boundary collisions and autonomous motion cannot replace
+        // a completion phase. Explicit physical takeover releases it first.
+        if (hasEngineReaction()) {
+            physics.vx=0f; physics.vy=0f
+            return
+        }
         if (trackingForage()) {
             if (physics.isClimbing) restoreBaseGravity()
             physics.inForageTracking = true
@@ -1601,7 +1652,7 @@ class PetView @JvmOverloads constructor(
     private fun applyFrameMotion() {
         val (dx, dy) = imageManager.consumeFrameDisplacement() ?: return
         if (dx == 0 && dy == 0) return
-        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick || trackingForage() || (forageFlight && flying)) return
+        if (physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick || trackingForage() || engineReaction?.keepTrackingPolicy == true || (forageFlight && flying)) return
         val navigating = isForageNavigationDriving() && !imageManager.isPlayingForced()
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val multiplier = if (navigating) forageMultiplier.coerceAtLeast(0f) else 1f
@@ -1679,8 +1730,11 @@ class PetView @JvmOverloads constructor(
             forageLurePending = false
             if (usesFunctionEngine) {
                 if (configuredVisible && canTriggerInteraction() &&
-                    foodQueryObjects.any { it["held"]==true && !ignoredForageFoods.containsKey(it["object"]) })
+                    foodQueryObjects.any { it["held"]==true && !ignoredForageFoods.containsKey(it["object"]) }) {
+                    // A real manual lure may interrupt an existing completion.
+                    takeOverEngineReaction()
                     dispatchFunctionEvent("food.forageRequested")
+                }
             } else if (canTriggerInteraction() && !physics.isSnapped) imageManager.tryRestartForageFromNormalChoice()
         }
         updateForageNavigation()
@@ -2579,6 +2633,7 @@ class PetView @JvmOverloads constructor(
         }
         val choices = listOf(0, 1, 2, 3) - launchTouched
         if(choices.isEmpty() || (requestedWall!=null && requestedWall !in choices)) return
+        takeOverEngineReaction()
         forageFlight=forForage
         forageFlightSpeed=if(forForage) LEAP_FLY_SPEED*forageMultiplier else 0f
         directedLeapPoint = target
@@ -2620,6 +2675,7 @@ class PetView @JvmOverloads constructor(
 
     /** 强制复位（召回）：清除所有动画并切回静坐 sit_clam */
     fun forceReset() {
+        takeOverEngineReaction()
         stopTargetMovement(); proximityInside.clear(); previousRoleFacts.clear(); directedLeapPoint = null
         pendingLeapMode = null
         endFoodLure(resume = false)
@@ -2775,6 +2831,7 @@ class PetView @JvmOverloads constructor(
         val y = physics.y
         val side = if (requested == -1) physics.nearestEnabledSnapSide(x,y) else requested
         if (side !in 0..3) return
+        takeOverEngineReaction()
         stopTargetMovement()
         endFoodLure(false)
         if (flying) stopLeapFlightToIdle()
@@ -2811,6 +2868,7 @@ class PetView @JvmOverloads constructor(
 
     /** Physical input is complete even when the pack contains no input functions. */
     private fun beginPhysicalDrag() {
+        takeOverEngineReaction()
         imageManager.interruptConfiguredPlayback()
         detachForDrag()
         snapStateEntered = false
@@ -3031,6 +3089,8 @@ class PetView @JvmOverloads constructor(
         // 否则体感重力改变脚朝向会误触发 ROLL 把贴墙宠物扯下墙。
         if (physics.isSnapped || physics.isClimbing) return
         if (physics.isDragging || (physics.isThrowing && !force)) return
+        if (hasEngineReaction() && !force) return
+        if (force) takeOverEngineReaction()
         if (usesFunctionEngine) imageManager.interruptConfiguredPlayback()
         physics.beginTiltRoll()
         endFoodLure(resume = false)

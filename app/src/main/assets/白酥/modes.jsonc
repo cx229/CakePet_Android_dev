@@ -134,21 +134,21 @@
     }
   },
   "functionGroups": [
-    "待机",
+    "待机与移动",
     "拖动与抛掷",
-    "摸摸头",
-    "投食",
-    "食物",
-    "攀岩及移动",
-    "角色展示",
+    "觅食与投喂",
+    "玩家交互",
     "角色互动",
-    "其他"
+    "角色状态",
+    "环境适应",
+    "首页展示",
+    "食物"
   ],
   "functions": {
     "f001": {
       "name": "待机",
       "groups": [
-        "待机"
+        "待机与移动"
       ],
       "conditions": {
         "compound": "c_idle"
@@ -397,7 +397,7 @@
     "f010": {
       "name": "探头中",
       "groups": [
-        "待机"
+        "待机与移动"
       ],
       "conditions": {
         "event": "physics.snapEntered"
@@ -966,7 +966,7 @@
     "f019": {
       "name": "摸摸头－复杂",
       "groups": [
-        "摸摸头"
+        "玩家交互"
       ],
       "conditions": {
         "all": [
@@ -1315,7 +1315,7 @@
     "f_pat_simple": {
       "name": "摸摸头－简单",
       "groups": [
-        "摸摸头"
+        "玩家交互"
       ],
       "enabled": false,
       "conditions": {
@@ -1403,7 +1403,7 @@
     "f020": {
       "name": "吸引",
       "groups": [
-        "投食"
+        "觅食与投喂"
       ],
       "conditions": {
         "compare": [
@@ -1480,7 +1480,7 @@
     "f021": {
       "name": "吸引落空",
       "groups": [
-        "投食"
+        "觅食与投喂"
       ],
       "conditions": {
         "all": [
@@ -1574,7 +1574,7 @@
     "f023": {
       "name": "吃到食物",
       "groups": [
-        "投食"
+        "觅食与投喂"
       ],
       "conditions": {
         "event": "food.consumed"
@@ -1702,7 +1702,7 @@
     "f016": {
       "name": "飞跃",
       "groups": [
-        "攀岩及移动"
+        "待机与移动"
       ],
       "conditions": {
         "compare": [
@@ -1758,7 +1758,7 @@
     "f017": {
       "name": "飞跃落地",
       "groups": [
-        "攀岩及移动"
+        "待机与移动"
       ],
       "conditions": {
         "event": "physics.leapLanded"
@@ -1810,7 +1810,7 @@
     "f018": {
       "name": "觅食移动",
       "groups": [
-        "攀岩及移动"
+        "觅食与投喂"
       ],
       "conditions": {
         "all": [
@@ -1865,7 +1865,7 @@
     "f024": {
       "name": "首页展示",
       "groups": [
-        "角色展示"
+        "首页展示"
       ],
       "scope": "preview",
       "conditions": {
@@ -1926,7 +1926,7 @@
     "f028": {
       "name": "首页点击反应",
       "groups": [
-        "角色展示"
+        "首页展示"
       ],
       "scope": "preview",
       "conditions": {
@@ -1964,7 +1964,7 @@
       "name": "打开菜单",
       "scope": "role",
       "groups": [
-        "其他"
+        "玩家交互"
       ],
       "conditions": {
         "any": [
@@ -2039,7 +2039,7 @@
     "f040": {
       "name": "菜单动作",
       "groups": [
-        "其他"
+        "玩家交互"
       ],
       "conditions": {
         "all": [
@@ -2076,27 +2076,31 @@
     "f_mood_recovery": {
       "name": "心情恢复",
       "groups": [
-        "其他"
+        "角色状态"
       ],
       "scope": "role",
       "conditions": {
-        "any": [
+        "all": [
           {
-            "event": "role.initialized"
-          },
-          {
-            "signal": {
-              "event": "timer.ended",
-              "filters": [
-                {
-                  "compare": [
-                    "[event.timer]",
-                    "==",
-                    "心情恢复"
+            "any": [
+              {
+                "event": "role.initialized"
+              },
+              {
+                "signal": {
+                  "event": "timer.ended",
+                  "filters": [
+                    {
+                      "compare": [
+                        "[event.timer]",
+                        "==",
+                        "心情恢复"
+                      ]
+                    }
                   ]
                 }
-              ]
-            }
+              }
+            ]
           }
         ]
       },
@@ -2156,7 +2160,7 @@
     "f_size_reset_four": {
       "name": "四击恢复大小",
       "groups": [
-        "其他"
+        "玩家交互"
       ],
       "conditions": {
         "signal": {
@@ -2181,7 +2185,7 @@
     "f_instance_init": {
       "name": "初始化角色",
       "groups": [
-        "其他"
+        "角色状态"
       ],
       "conditions": {
         "event": "role.instanceCreated"
@@ -2248,7 +2252,7 @@
     "f_food_unreachable": {
       "name": "食物一直够不着",
       "groups": [
-        "投食"
+        "觅食与投喂"
       ],
       "conditions": {
         "signal": {
@@ -2331,7 +2335,7 @@
         }
       ],
       "groups": [
-        "其他"
+        "环境适应"
       ]
     },
     "f_landscape_quiet": {
@@ -2353,7 +2357,34 @@
         }
       ],
       "groups": [
-        "其他"
+        "环境适应"
+      ]
+    },
+    "f_food_create_three": {
+      "name": "三击刷新食物",
+      "scope": "role",
+      "enabled": true,
+      "conditions": {
+        "signal": {
+          "event": "input.clicks",
+          "filters": [
+            {
+              "compare": [
+                "[event.count]",
+                "==",
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "food.create"
+        }
+      ],
+      "groups": [
+        "玩家交互"
       ]
     }
   },
@@ -4246,5 +4277,35 @@
     "探头宕机": {},
     "探头投食吸引": {},
     "投食吸引": {}
-  }
+  },
+  "functionOrder": [
+    "f001",
+    "f010",
+    "f016",
+    "f017",
+    "f003",
+    "f008",
+    "f_roll_wind",
+    "f_roll_speed",
+    "f009",
+    "f020",
+    "f021",
+    "f018",
+    "f023",
+    "f_food_unreachable",
+    "f019",
+    "f_pat_simple",
+    "f_food_create_three",
+    "f_size_reset_four",
+    "f_menu_open",
+    "f040",
+    "f_role_encounter",
+    "f_instance_init",
+    "f_mood_recovery",
+    "f_landscape_home",
+    "f_landscape_quiet",
+    "f024",
+    "f028",
+    "f022"
+  ]
 }

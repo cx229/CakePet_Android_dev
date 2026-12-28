@@ -413,6 +413,9 @@ internal class FunctionEngine(
                             return
                         }
                         val presentation=registry.isPresentation(type)
+                        // Ambient state selection must not steal an unfinished engine
+                        // reaction. An explicit event/action may still take over.
+                        if(type=="animation.set" && !explicit && registry.isEngineReactionActive?.invoke()==true) return
                         if(presentation && !explicit && (explicitAnimationStarted || protectNewReaction || (!selectPresentation && function !in rising))) return
                         // State animation refresh must not repeat entry effects.
                         if(!presentation && !explicit && (function !in rising || function in continuing)) return
@@ -461,7 +464,7 @@ internal class FunctionEngine(
                 if(updateRestrictions) restrictions = nextRestrictions.toSet()
                 if(expiredAnimation && !animationStarted) {
                     animationOwners.clear()
-                    registry.releaseAnimation?.invoke()
+                    if(registry.isEngineReactionActive?.invoke()!=true) registry.releaseAnimation?.invoke()
                 }
                 if(expiredThinking && !thinkingStarted) {
                     thinkingOwners.clear()

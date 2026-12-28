@@ -1143,10 +1143,7 @@ class PetService : Service() {
                 "role.returnHome" -> mainHandler.post { pets.firstOrNull { it.view === view }?.let { inst ->
                     inst.view.forceReset(); recalcBounds(); placeAtHome(inst); alignPetWindows(inst)
                 } }
-                "food.create" -> {
-                    val c=roleConfig(roleId)
-                    if(c.feedingEnabled && fishLayers.count { it.roleId==roleId }<c.feedingMaxCount) spawnFish(c,roleId)
-                }
+                "food.create" -> feedNow(roleId)
             }
         }
         // 交互前先切到本实例所属角色（长按不拖动也会触发，确保菜单/双击等都落在正确角色配置上）。
@@ -2808,7 +2805,7 @@ class PetService : Service() {
 
     private fun updateTiltGravityDirFor(view: PetView, k: Float) {
         // 吸附态/攀岩态：忽略体感重力方向变化（不滚、不重算边界），等待用户手动拉出/召回才退出对应态。
-        if (view.physics.isSnapped || view.physics.isClimbing) return
+        if (view.physics.isSnapped || view.physics.isClimbing || view.hasEngineReaction()) return
         // 重力·抛掷关闭时强制脚朝正下(0)，不随体感量化改朝向（onEach 已设 0）。
         if (!view.physics.gravityEnabled) return
         // 仅本角色开启体感才按设备方向量化脚朝向；未开启体感的角色脚方向保持自身设置（四边/固定），

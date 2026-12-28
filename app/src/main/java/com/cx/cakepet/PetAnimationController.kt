@@ -31,6 +31,18 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal var onConfiguredSelection: (() -> Boolean)? = null
     internal var onConfiguredLoopBoundary: (() -> Boolean)? = null
 
+    // A single playback task includes its nextMode transitions and all queued
+    // animation actions. Its owner never needs to inspect animation names.
+    private var observedChainEnd: (() -> Unit)? = null
+    internal fun observeConfiguredChainEnd(end: () -> Unit) {
+        observedChainEnd = end
+    }
+    private fun closeObservedChain() {
+        val end = observedChainEnd
+        observedChainEnd = null
+        end?.invoke()
+    }
+
     fun setActiveStateFunction(path: List<String>?) {
         activeStateFunction = path
     }
@@ -144,6 +156,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (modes.any { assets.isPlayableMode(it) }) configuredQueue.addLast(QueuedAnimation(modes.toList(), forced, avoid))
     }
     internal fun playConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false): Boolean {
+        if (modes.none { assets.isPlayableMode(it) }) return false
+        closeObservedChain()
         configuredQueue.clear()
         return startConfiguredMode(modes, forcedPlayback, avoidCurrent)
     }
@@ -256,6 +270,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     /** A real physical takeover cancels the reaction and any queued presentation. */
     /** Stop a state-owned loop without inventing a fallback animation. */
     internal fun releaseConfiguredPresentation() {
+        closeObservedChain()
         configuredQueue.clear()
         forced=false; forcedReturn=null; forcedStart=null
         frozenDisplay=true
@@ -263,6 +278,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     }
 
     internal fun interruptConfiguredPlayback() {
+        closeObservedChain()
         configuredQueue.clear()
         cancelForced()
     }
@@ -281,6 +297,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     }
 
     fun forceReset() {
+        closeObservedChain()
         configuredQueue.clear()
         activeStateFunction = null
         forageSelected = false
@@ -293,6 +310,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     fun samePack(pack: SpritePack): Boolean = assets.currentPack.id == pack.id && assets.currentPack.base == pack.base
 
     fun setPack(pack: SpritePack, refresh: Boolean = false) {
+        closeObservedChain()
         configuredQueue.clear()
         val previousMode = getMode()
         assets.setPack(pack, refresh)
@@ -355,7 +373,10 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (step.changed) {
             frameMotionPending = true
         }
-        if (step.ended || step.timerRequested || queuedLoopBoundary) {
+        // An unbounded tail still has a natural cycle boundary. An engine
+        // reaction must be able to finish there even when no nextMode exists.
+        val observedLoopBoundary = observedChainEnd != null && loopBoundary && !step.modeChanged
+        if (step.ended || step.timerRequested || queuedLoopBoundary || observedLoopBoundary) {
             val endMode = if (forced) forcedReturn else null
             forced = false
             forcedReturn = null
@@ -369,6 +390,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
                     if (startConfiguredMode(queued.modes, queued.forced, queued.avoid)) return ImageModeManager.FrameStep(true)
                 }
             }
+            closeObservedChain()
             if (endMode == null && onConfiguredSelection != null) {
                 val selected = onConfiguredSelection?.invoke() == true
                 if (!selected) { frozenDisplay = true; frameMotionPending = false }
