@@ -79,26 +79,25 @@ jobs:
           BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
           case "$BRANCH" in
             dev/*)
-              echo "APK_VARIANT=dev" >> "$GITHUB_ENV"
-              echo "APK_TASK=assembleDev" >> "$GITHUB_ENV"
-              echo "EXPECTED_APP_ID=com.cx.cakepet.dev" >> "$GITHUB_ENV"
+              VARIANT=dev; TASK=assembleDev; APP_ID=com.cx.cakepet.dev
               ;;
             unstable)
-              echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
-              echo "APK_TASK=assembleDebug" >> "$GITHUB_ENV"
-              echo "EXPECTED_APP_ID=com.cx.cakepet.debug" >> "$GITHUB_ENV"
+              VARIANT=debug; TASK=assembleDebug; APP_ID=com.cx.cakepet.debug
               ;;
             main)
-              echo "APK_VARIANT=release" >> "$GITHUB_ENV"
-              echo "APK_TASK=assembleRelease" >> "$GITHUB_ENV"
-              echo "EXPECTED_APP_ID=com.cx.cakepet" >> "$GITHUB_ENV"
+              VARIANT=release; TASK=assembleRelease; APP_ID=com.cx.cakepet
               ;;
             *)
               echo "::error::No APK channel is defined for branch '$BRANCH'. Expected dev/*, unstable, or main."
               exit 1
               ;;
           esac
-          echo "Selected $APK_TASK for branch $BRANCH"
+          {
+            echo "APK_VARIANT=$VARIANT"
+            echo "APK_TASK=$TASK"
+            echo "EXPECTED_APP_ID=$APP_ID"
+          } >> "$GITHUB_ENV"
+          echo "Selected $TASK for branch $BRANCH"
 
       - name: Build selected APK
         run: |
