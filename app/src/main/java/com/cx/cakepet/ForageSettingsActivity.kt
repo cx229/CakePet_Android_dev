@@ -23,7 +23,9 @@ class ForageSettingsActivity : AppCompatActivity() {
     private lateinit var path: Spinner
     private lateinit var bar: Slider
     private lateinit var probability: Slider
-    private lateinit var probabilityLabel: TextView
+    private lateinit var probabilityLabel: EditText
+    private lateinit var probabilityBound: SliderBound
+    private var pendingProbability: Int? = null
     private lateinit var value: EditText
     private lateinit var folds: SettingsFoldController
     private lateinit var bound: SliderBound
@@ -56,7 +58,7 @@ class ForageSettingsActivity : AppCompatActivity() {
         master.isChecked = initial.autoForage
         leap.isChecked = initial.forageLeap
         folds = SettingsFoldController(this).apply {
-            add(R.id.sw_auto_forage, listOf(R.id.group_forage_path, R.id.sw_forage_leap, R.id.group_forage_probability, R.id.foragespeed_bar),
+            add(R.id.sw_auto_forage, listOf(R.id.group_forage_path, R.id.sw_forage_leap, R.id.group_forage_probability, R.id.group_forage_speed),
                 dependency = { it.moveEnabled }, unavailableText = "移动总开关已关闭，此功能暂不生效")
         }
         SettingsMaterialLink.attach(this, roleId, R.id.sw_auto_forage, "自动觅食", "自动觅食", "climb/forage")
@@ -74,20 +76,26 @@ class ForageSettingsActivity : AppCompatActivity() {
         leap.setOnCheckedChangeListener { _, checked ->
             if (!suppress) lifecycleScope.launch { config.update { it.copy(forageLeap = checked) } }
         }
-        probability.addOnChangeListener { _, raw, fromUser ->
-            probabilityLabel.text = "${raw.toInt()}%"
-            if (fromUser && !suppress) lifecycleScope.launch { config.update { it.copy(forageLeapProbability = raw / 100f) } }
-        }
         bindRange(initial)
         lifecycleScope.launch { config.configFlow.collect { applyConfig(it) } }
     }
 
     private fun bindRange(c: PetConfigData) {
-        probability.valueFrom = 0f
-        probability.valueTo = 100f
-        probability.stepSize = 1f
-        probability.value = kotlin.math.round(c.forageLeapProbability * 100f).coerceIn(0f,100f)
-        probabilityLabel.text = "${probability.value.toInt()}%"
+        probabilityBound = bounds.getBlocking(SettingsPage.FORAGE).sliders.first { it.key == "forageLeapProbability" }
+        pendingProbability = null
+        probability.applyBlackStyle()
+        probability.applyBizRange(probabilityBound.from, probabilityBound.to, c.forageLeapProbability, { "%.2f".format(it) }) { raw ->
+            val v = raw.coerceIn(probabilityBound.from, probabilityBound.to)
+            pendingProbability = bizToSliderValue(v, probabilityBound.from, probabilityBound.to).toInt()
+            EditSync.setText(probabilityLabel, "%.2f".format(v))
+            lifecycleScope.launch { config.update { it.copy(forageLeapProbability = v) } }
+        }
+        EditSync.bind(probabilityLabel, parse = { it.toFloatOrNull() }, format = { "%.2f".format(it) },
+            clamp = { it.coerceIn(probabilityBound.from, probabilityBound.to) }, defaultValue = probabilityBound.default) { v ->
+            pendingProbability = bizToSliderValue(v, probabilityBound.from, probabilityBound.to).toInt()
+            probability.value = bizToSliderValue(v, probabilityBound.from, probabilityBound.to)
+            lifecycleScope.launch { config.update { it.copy(forageLeapProbability = v) } }
+        }
         bound = bounds.getBlocking(SettingsPage.FORAGE).sliders.first { it.key == "forageMultiplier" }
         pending = null
         bar.applyBizRange(bound.from, bound.to, c.forageMultiplier, { "%.2f".format(it) }) { raw ->
@@ -111,17 +119,26 @@ class ForageSettingsActivity : AppCompatActivity() {
             pendingPath = null
             path.setSelection(if (c.foragePath == "track") 1 else 0)
         }
-        folds.setChildHidden(R.id.sw_forage_leap, (pendingPath ?: c.foragePath) != "edge" || !c.autoForage)
-        folds.setChildHidden(R.id.group_forage_probability, !c.autoForage || !c.forageLeap || (pendingPath ?: c.foragePath) != "edge")
-        probability.value = kotlin.math.round(c.forageLeapProbability * 100f).coerceIn(0f,100f)
-        probabilityLabel.text = "${probability.value.toInt()}%"
-        folds.setChildHidden(R.id.group_forage_path, !c.autoForage)
-        folds.setChildHidden(R.id.foragespeed_bar, !c.autoForage)
+        val edge = (pendingPath ?: c.foragePath) == "edge"
+        folds.setChildHidden(R.id.sw_forage_leap, !edge)
+        folds.setChildHidden(R.id.group_forage_probability, !edge)
+        if (probability.setValueFromConfig(bizToSliderValue(c.forageLeapProbability, probabilityBound.from, probabilityBound.to), pendingProbability)) {
+            pendingProbability = null
+            EditSync.setText(probabilityLabel, "%.2f".format(c.forageLeapProbability))
+        }
         if (bar.setValueFromConfig(bizToSliderValue(c.forageMultiplier, bound.from, bound.to), pending)) {
             pending = null
             EditSync.setText(value, "%.2f".format(c.forageMultiplier))
         }
         folds.refresh(c)
+        val effective = c.autoForage && c.moveEnabled
+        path.isEnabled = effective
+        leap.isEnabled = effective
+        bar.isEnabled = effective
+        value.isEnabled = effective
+        probability.isEnabled = effective && c.forageLeap && edge
+        probabilityLabel.isEnabled = probability.isEnabled
+        findViewById<View>(R.id.group_forage_probability).alpha = if (probability.isEnabled) 1f else 0.48f
         suppress = false
     }
 
