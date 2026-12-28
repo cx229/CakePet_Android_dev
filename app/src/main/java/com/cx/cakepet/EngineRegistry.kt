@@ -8,6 +8,7 @@ import org.json.JSONArray
  */
 internal class EngineRegistry {
     fun isPresentation(id: String): Boolean = id in Catalog.presentationActions
+    fun isRestriction(id: String): Boolean = id in Catalog.restrictionActions
 
     data class Parameter(val id: String, val type: String, val required: Boolean = true,
                          val choices: List<String> = emptyList(), val defaultValue: String? = null)
@@ -125,6 +126,8 @@ internal class EngineRegistry {
             } else if (value) "是" else "否"
 
         val presentationActions = setOf("animation.set", "thinking.set")
+        // These state-owned actions suspend capabilities, never write settings.
+        val restrictionActions = setOf("food.forageSuppress", "food.refreshSuppress")
         val resourceLabels = linkedMapOf("animation" to "动画", "thinking" to "碎碎念",
             "system:size" to "角色大小", "system:velocity" to "移动速度", "system:facing" to "朝向")
         fun resource(action: JSONObject): String? = when (action.optString("type")) {
@@ -227,6 +230,8 @@ internal class EngineRegistry {
             "food.lureLost" -> "正在吸引角色或角色正在前往的食物目标消失、失效或结束吸引时触发。"
             "food.unreachable" -> "角色到达距离当前食物最近的位置后，持续够不着食物达到设定时长时触发一次。"
             "food.forageAbandon" -> "放弃当前觅食目标。在该食物位置改变前，不再主动前往该食物。"
+            "food.forageSuppress" -> "条件满足期间禁用自动觅食，不修改自动觅食开关。"
+            "food.refreshSuppress" -> "条件满足期间停止自动刷新食物，不修改投食开关。已有食物和主动投食不受影响。"
             "food.forageRequested" -> "角色准备寻找觅食目标时触发。"
             "physics.throwEnded" -> "本次抛掷结束时触发。若在活动边缘结束，可读取对应边缘。"
             "physics.bounce" -> "角色在边界发生反弹时触发，可读取反弹边缘和速度。"
@@ -291,7 +296,7 @@ internal class EngineRegistry {
             "facing.food" -> "根据提供的食物位置调整角色朝向。"
             "animation.set" -> "从所选动画中选择播放，可设置是否打断当前动画和避免重复。"
             "thinking.set" -> "设置碎碎念内容和播放策略，支持轮播、持续或不播放。"
-            "physics.attach" -> "让角色吸附到指定边缘。"
+            "physics.attach" -> "让角色吸附到指定边缘。选择最近可吸附边时，从角色设置允许吸附的边缘中选择最近位置。"
             "physics.throw" -> "根据指定速度及系数启动抛掷。"
             "physics.roll" -> "让角色进入翻滚状态。"
             "animation.reselect" -> "重新选择角色接下来播放的动画。"
@@ -618,6 +623,8 @@ internal class EngineRegistry {
             Capability("physics.leapStop", "停止飞跃", listOf("role"), "physics", "", listOf()),
             Capability("movement.forageStop", "停止觅食", listOf("role"), "movement", "", listOf()),
             Capability("food.forageAbandon", "放弃当前觅食目标", listOf("role"), "food"),
+            Capability("food.forageSuppress", "禁用自动觅食", listOf("role"), "food"),
+            Capability("food.refreshSuppress", "禁用食物自动刷新", listOf("role"), "food"),
             Capability("movement.drag", "拖动", listOf("role"), "movement", "", listOf(Parameter("enabled", "boolean", true, listOf(), null))),
             Capability("size.subtract", "缩小角色", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
             Capability("size.set", "设置角色大小", listOf("role"), "size", parameters = listOf(Parameter("value", "number"))),
@@ -633,7 +640,7 @@ internal class EngineRegistry {
             Capability("facing.food", "朝向食物", listOf("role"), "facing", "", listOf(Parameter("x", "number", true, listOf(), null), Parameter("y", "number", true, listOf(), null))),
             Capability("animation.set", "设置动画", listOf("role", "preview", "food"), "animation", "", listOf(Parameter("modes", "animationPool", true, listOf(), null), Parameter("interrupt", "boolean", false, listOf(), "false"), Parameter("avoidCurrent", "boolean", false, listOf(), "false"))),
             Capability("thinking.set", "设置碎碎念", listOf("role"), "thinking", "", listOf(Parameter("policy", "enum", false, listOf("cycle", "hold", "off"), "cycle"), Parameter("pool", "thinkingPool", false, listOf(), null))),
-            Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), null))),
+            Capability("physics.attach", "吸附", listOf("role"), "physics", "", listOf(Parameter("side", "edge", true, listOf(), "-1"))),
             Capability("physics.throw", "抛掷", listOf("role"), "physics", "", listOf(Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null), Parameter("coefficient", "number", false, listOf(), "1"))),
             Capability("physics.roll", "翻滚", listOf("role"), "physics", "", listOf()),
             Capability("animation.reselect", "重新选择动画", listOf("role"), "animation", "", listOf()),

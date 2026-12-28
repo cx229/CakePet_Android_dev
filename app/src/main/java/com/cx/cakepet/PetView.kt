@@ -55,10 +55,12 @@ class PetView @JvmOverloads constructor(
     private var forageSweepStart: android.graphics.RectF? = null
 
     private fun trackingForage() = usesFunctionEngine && foragePathSetting == "track" &&
-        autoForage && forageActive && !useStaticPool && !flying && !physics.isSnapped &&
+        automaticForageAllowed() && forageActive && !flying &&
         canTriggerInteraction() && configuredVisible && movementTarget == null
 
-    private fun automaticForageAllowed() = autoForage && !useStaticPool && !physics.isSnapped
+    internal fun isFoodRefreshSuppressed() = configuredEngine?.isRestricted("food.refreshSuppress") == true
+    private fun isAutoForageSuppressed() = configuredEngine?.isRestricted("food.forageSuppress") == true
+    private fun automaticForageAllowed() = autoForage && !isAutoForageSuppressed() && !useStaticPool && !physics.isSnapped
     private fun atForageGravityEdge(): Boolean = when(gravityDir) {
         1 -> physics.x <= physics.minX+4f
         2 -> physics.x >= physics.maxX-4f
@@ -706,7 +708,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
-            registry.variable("self.config.forageEnabled") { autoForage && !useStaticPool }
+            registry.variable("self.config.forageEnabled") { autoForage && !isAutoForageSuppressed() && !useStaticPool }
             registry.variable("self.foragePath") { foragePathSetting }
             registry.variable("self.vx") { physics.vx }
             registry.variable("self.viewWidth") { getBaseBitmapSize().first }
@@ -753,8 +755,12 @@ class PetView @JvmOverloads constructor(
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
             }
+            // FunctionEngine owns the lifetime of these state restrictions.
+            registry.action("food.forageSuppress") { _, _ -> }
+            registry.action("food.refreshSuppress") { _, _ -> }
             registry.action("physics.attach") { a, c ->
-                c.number(a.opt("side"))?.toInt()?.takeIf { it in 0..3 }?.let(physics::snapTo)
+                val requested = c.number(a.opt("side"))?.toInt() ?: return@action
+                attachToEdge(requested)
             }
             registry.action("physics.throw") { a, c ->
                 val vx = c.number(a.opt("vx"))
@@ -1645,7 +1651,7 @@ class PetView @JvmOverloads constructor(
 
     fun tick(dt: Float) {
         imageManager.inSnapped = physics.isSnapped
-        if (wallClimb && foragePathSetting=="edge" && (usesFunctionEngine || imageManager.executingForage()) && imageManager.forageSelected && forageActive && !physics.isClimbing &&
+        if (!isAutoForageSuppressed() && wallClimb && foragePathSetting=="edge" && (usesFunctionEngine || imageManager.executingForage()) && imageManager.forageSelected && forageActive && !physics.isClimbing &&
             !physics.isDragging && !physics.isThrowing && !flying) {
             // Reattach only after genuine physical contact, not when merely near a wall
             // (a small outward dy must be allowed to separate from the surface).
@@ -1898,6 +1904,7 @@ class PetView @JvmOverloads constructor(
             if (root != null && engine != null) {
                 engine.reload(root)
                 configureProximity(root); configureGestures(root)
+                dispatchFunctionEvent("state.scan")
                 if (imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
                 val (thinking, texts) = imageManager.currentThinkingConfig()
                 onThinkingModeEntered?.invoke(thinking, texts)
@@ -2760,6 +2767,37 @@ class PetView @JvmOverloads constructor(
         val h = height.toFloat()
         // 缩进半笔宽，避免描边被窗口边缘裁掉
         canvas.drawRect(2f, 2f, (w - 2f).coerceAtLeast(2f), (h - 2f).coerceAtLeast(2f), paint)
+    }
+
+    /** Explicit attachment uses the current activity bounds, not the drag-release distance. */
+    private fun attachToEdge(requested: Int) {
+        val x = physics.x
+        val y = physics.y
+        val side = if (requested == -1) physics.nearestEnabledSnapSide(x,y) else requested
+        if (side !in 0..3) return
+        stopTargetMovement()
+        endFoodLure(false)
+        if (flying) stopLeapFlightToIdle()
+        clearConfiguredForage()
+        forageLandingWait = false
+        forageLurePending = false
+        restoreBaseGravity()
+        imageManager.interruptConfiguredPlayback()
+        physics.isDragging = false
+        physics.snapTo(side)
+        snapRotation = dirToRotation(side)
+        snapFlipX = false
+        onBoundsMaybeDirty?.invoke()
+        // Keep the previous tangential coordinate, clamped using the new
+        // attached orientation rather than the previous frame's dimensions.
+        if (side == 0 || side == 3) {
+            physics.x = x.coerceIn(physics.minX, physics.maxX)
+            physics.y = if (side == 0) physics.maxY else physics.minY
+        } else {
+            physics.y = y.coerceIn(physics.minY, physics.maxY)
+            physics.x = if (side == 1) physics.minX else physics.maxX
+        }
+        onPositionChanged?.invoke(physics.x, physics.y)
     }
 
     private fun detachForDrag() {

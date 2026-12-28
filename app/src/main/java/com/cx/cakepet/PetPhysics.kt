@@ -281,6 +281,19 @@ class PetPhysics {
         return best
     }
 
+    /** Nearest point on a permitted edge, independent of the manual-release threshold. */
+    fun nearestEnabledSnapSide(x: Float, y: Float): Int {
+        if (!snapEnabled || snapMaxX < snapMinX || snapMaxY < snapMinY) return -1
+        val cx = x.coerceIn(snapMinX, snapMaxX)
+        val cy = y.coerceIn(snapMinY, snapMaxY)
+        val candidates = mutableListOf<Pair<Int, Float>>()
+        if (snapBottom) candidates.add(0 to kotlin.math.hypot(x-cx,y-snapMaxY))
+        if (snapLeft) candidates.add(1 to kotlin.math.hypot(x-snapMinX,y-cy))
+        if (snapRight) candidates.add(2 to kotlin.math.hypot(x-snapMaxX,y-cy))
+        if (snapTop) candidates.add(3 to kotlin.math.hypot(x-cx,y-snapMinY))
+        return candidates.minByOrNull { it.second }?.first ?: -1
+    }
+
     /** 松手是否满足吸附条件：速度低 + 某边开启且在吸附距离内 */
     fun shouldSnap(fx: Float, fy: Float): Boolean {
         val sp = kotlin.math.hypot(vx, vy)

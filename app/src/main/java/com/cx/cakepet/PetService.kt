@@ -1006,11 +1006,20 @@ class PetService : Service() {
                     publishAuthoredEnvironment()
                 }
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
-                    publishAuthoredEnvironment()
                     if (engines.isNotEmpty()) {
+                        val rotation = readDisplayRotation()
+                        val previous = cachedRotation
+                        val previousScreen = Rect(lastVisRect)
+                        val current = getScreenBounds()
+                        if (rotation != previous || previousScreen != current) {
+                            cachedRotation = rotation
+                            adaptCanvasOnScreenChange(previousScreen, current, previous, rotation)
+                        }
                         recalcBounds()
-                        refreshCachedRotation()  // 旋转/折叠屏变化后更新体感重力方向基准
+                        refreshCachedRotation()
                     }
+                    // Orientation-triggered actions must see the new canvas.
+                    publishAuthoredEnvironment()
                 }
             }
         }
@@ -2060,7 +2069,10 @@ class PetService : Service() {
             rt.fishSpawnRunnable = null
             if (!rt.fishSpawning) return@Runnable
             val cc = rt.config.getBlocking()
-            if (cc.feedingEnabled && fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
+            // A role's refresh loop is shared by its instances. Any active
+            // instance restriction suspends only automatic production.
+            if (cc.feedingEnabled && pets.none { it.roleId == rt.roleId && it.view.isFoodRefreshSuppressed() } &&
+                fishLayers.count { it.roleId == rt.roleId } < cc.feedingMaxCount) {
                 spawnFish(cc, rt.roleId)
             }
             scheduleFishSpawn(rt)
@@ -2537,6 +2549,7 @@ class PetService : Service() {
                     // 旋转真正生效后才回调此处，此刻 screenRealSize() 已反映新朝向；
                     // 必须同步刷新辅助线窗口尺寸，否则窗口仍是旧朝向尺寸、横屏画线被裁切(显示不完全)。
                     updateGuideSize()
+                    publishAuthoredEnvironment()
                 }
             }
         }

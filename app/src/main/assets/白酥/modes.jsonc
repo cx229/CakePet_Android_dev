@@ -2302,6 +2302,59 @@
           }
         }
       ]
+    },
+    "f_landscape_home": {
+      "name": "横屏归位",
+      "enabled": false,
+      "conditions": {
+        "all": [
+          {
+            "event": "environment.orientationChanged"
+          },
+          {
+            "compare": [
+              "[self.orientation]",
+              "==",
+              "landscape"
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "size.set",
+          "value": 1
+        },
+        {
+          "type": "physics.attach",
+          "side": -1
+        }
+      ],
+      "groups": [
+        "其他"
+      ]
+    },
+    "f_landscape_quiet": {
+      "name": "横屏安静",
+      "enabled": false,
+      "conditions": {
+        "compare": [
+          "[self.orientation]",
+          "==",
+          "landscape"
+        ]
+      },
+      "actions": [
+        {
+          "type": "food.forageSuppress"
+        },
+        {
+          "type": "food.refreshSuppress"
+        }
+      ],
+      "groups": [
+        "其他"
+      ]
     }
   },
   "rules": {

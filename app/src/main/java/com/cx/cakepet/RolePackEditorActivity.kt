@@ -5320,7 +5320,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         else -> EngineRegistry.Catalog.actionDefinitions[a.optString("type")]?.parameters.orEmpty().mapNotNull { p ->
             if(a.has(p.id)) {
                 val raw=a.opt(p.id)
-                val value=if(p.type=="edge" && raw is Number) listOf("下边","左边","右边","上边").getOrElse(raw.toInt()) { "未知边缘" } else v2DisplayValue(raw)
+                val value=if(p.type=="edge" && raw is Number) {
+                    if(a.optString("type")=="physics.attach" && raw.toInt()==-1) "最近可吸附边"
+                    else listOf("下边","左边","右边","上边").getOrElse(raw.toInt()) { "未知边缘" }
+                } else v2DisplayValue(raw)
                 val label=when { a.optString("type")=="velocity.set" && p.id=="x" -> "横向速度"; a.optString("type")=="velocity.set" && p.id=="y" -> "纵向速度"; else -> v2ParamLabel(p.id) }
                 val unit=when { a.optString("type")=="velocity.set" || p.id in setOf("vx","vy") -> " px/s"; a.optString("type")=="vibration.play" -> " ms"; else -> "" }
                 "$label：$value$unit"
@@ -8200,7 +8203,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val factor=if(key in setOf("xRatio","yRatio")) 100.0 else 1.0
                         if(factor!=1.0) unit=""
                         var refresh:()->Unit={}
-                        val module=v2ValueModule(value,parameter.type,scope,locals,context,parameter.type=="number",parameter.type=="number",objectKind=kind,displayFactor=factor,changed={refresh()})
+                        val fixedOptions: List<Pair<Any,String>> = if(d.id=="physics.attach" && key=="side")
+                            listOf(-1 to "最近可吸附边", 0 to "下边", 1 to "左边", 2 to "右边", 3 to "上边")
+                            else emptyList()
+                        val module=v2ValueModule(value,parameter.type,scope,locals,context,parameter.type=="number",parameter.type=="number",objectKind=kind,displayFactor=factor,fixedOptions=fixedOptions,changed={refresh()})
                         val left=v2FormulaColumn().apply { addView(v2FormulaLabel(label)) }
                         val controls=mutableListOf<Pair<View,Float>>(left to 2.6f,module.view to 5f)
                         if(unitKey.isNotBlank()) {

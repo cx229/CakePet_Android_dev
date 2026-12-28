@@ -21,6 +21,8 @@ internal class FunctionEngine(
     private var presentationScene: Pair<Set<String>, List<String>>? = null
     private val animationOwners = linkedSetOf<String>()
     private val thinkingOwners = linkedSetOf<String>()
+    private var restrictions: Set<String> = emptySet()
+    internal fun isRestricted(action: String): Boolean = action in restrictions
     private val continuingEvents = linkedSetOf<String>()
     private var freshReaction=false
     private val userValues get() = variableStore.values
@@ -62,6 +64,7 @@ internal class FunctionEngine(
         val previousDefinitions = definitions.toMap()
         val previousActive = activeConditions.toMap()
         definitions.clear(); rules.clear(); activeConditions.clear()
+        restrictions = emptySet()
         presentationScene=null
         continuingEvents.clear()
         freshReaction=false
@@ -255,8 +258,10 @@ internal class FunctionEngine(
                         // Inspect eligible presentation branches without executing actions or
                         // drawing random choices. Stable state scans do not replay entry effects.
                         fun inspect(action: JSONObject, local: FunctionContext, path: String, prechecked: Boolean = false) {
-                            // Non-presentation guards must not invalidate the animation scene.
-                            if(!ActionTree.isGroup(action) && !registry.isPresentation(action.optString("type"))) return
+                            // State-owned restrictions participate in the existing state selection,
+                            // but never take ownership of animation or thinking.
+                            if(!ActionTree.isGroup(action) && !registry.isPresentation(action.optString("type")) &&
+                                !registry.isRestriction(action.optString("type"))) return
                             val branch=if(prechecked) local else local.fork()
                             val guard=action.optJSONObject("conditions")
                             if(!prechecked && guard!=null && !ConditionEvaluator.matches(guard,branch)) return
@@ -277,7 +282,7 @@ internal class FunctionEngine(
                                 return
                             }
                             val type=action.optString("type")
-                            if(registry.isPresentation(type)) {
+                            if(registry.isPresentation(type) || registry.isRestriction(type)) {
                                 presentationGuards.add("$fid:$path:true")
                                 candidates.add(fid)
                                 if(type=="animation.set") animationCandidates.add(fid)
@@ -303,6 +308,11 @@ internal class FunctionEngine(
                     trigger && random.nextDouble() < (context.number(definition.probability) ?: 0.0).coerceIn(0.0,1.0)
                 }.map { it.id }
                 val selected = RuleEngine.select(eligible, matched, random)
+                // Only a full state selection can replace the active restrictions.
+                // Instantaneous events and targeted menu actions do not own them.
+                val updateRestrictions = stateUpdate && selectPresentation &&
+                    externalDefinition == null && requestedFunction == null
+                val nextRestrictions = linkedSetOf<String>()
                 // Explicit animation priority is established by an actual successful
                 // animation action, never by a speculative pre-action guard.
                 // Expired state presentation is released even when no replacement exists.
@@ -372,7 +382,10 @@ internal class FunctionEngine(
                             val children=ActionTree.children(action)
                             if(children.isEmpty()) return
                             if(!explicit && (function !in rising || function in continuing) &&
-                                ActionTree.leaves(action.optJSONArray("actions")).none { registry.isPresentation(it.optString("type")) }) return
+                                ActionTree.leaves(action.optJSONArray("actions")).none {
+                                    registry.isPresentation(it.optString("type")) ||
+                                        (updateRestrictions && registry.isRestriction(it.optString("type")))
+                                }) return
                             val guarded=checked ?: matchAction(action) ?: return
                             context.commit(guarded); commitCaptures(context)
                             when(type) {
@@ -393,6 +406,10 @@ internal class FunctionEngine(
                                     ActionTree.choose(eligible,random) { ActionTree.weight(it.first) }?.let { (child,candidate) -> executeNode(child,candidate) }
                                 }
                             }
+                            return
+                        }
+                        if(registry.isRestriction(type)) {
+                            if(updateRestrictions && stateOwned && matchAction(action)!=null) nextRestrictions.add(type)
                             return
                         }
                         val presentation=registry.isPresentation(type)
@@ -441,6 +458,7 @@ internal class FunctionEngine(
                     }
                     actions.forEach { executeNode(it) }
                 }
+                if(updateRestrictions) restrictions = nextRestrictions.toSet()
                 if(expiredAnimation && !animationStarted) {
                     animationOwners.clear()
                     registry.releaseAnimation?.invoke()
