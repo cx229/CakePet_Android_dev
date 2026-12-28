@@ -1521,22 +1521,22 @@ class PetView @JvmOverloads constructor(
             return
         }
         if(physics.inForageTracking) { physics.inForageTracking=false; physics.vx=0f; physics.vy=0f }
-        if (forageFlight && flying) {
-            if(leapTargetInited) {
-                // Stop each step at the intended boundary, not beyond a corner.
-                val dx=leapDirX*forageFlightSpeed*fixedDt
-                val dy=leapDirY*forageFlightSpeed*fixedDt
+        if (flying) {
+            if (leapTargetInited) {
+                val speed=if(forageFlight) forageFlightSpeed else LEAP_FLY_SPEED
+                val dx=leapDirX*speed*fixedDt
+                val dy=leapDirY*speed*fixedDt
+                val p=physics
                 var t=1f
-                if(dx>0f) t=minOf(t,(physics.maxX-physics.x)/dx)
-                if(dx<0f) t=minOf(t,(physics.minX-physics.x)/dx)
-                if(dy>0f) t=minOf(t,(physics.maxY-physics.y)/dy)
-                if(dy<0f) t=minOf(t,(physics.minY-physics.y)/dy)
+                if(dx>0f) t=minOf(t,(p.snapMaxX-p.x)/dx)
+                if(dx<0f) t=minOf(t,(p.snapMinX-p.x)/dx)
+                if(dy>0f) t=minOf(t,(p.snapMaxY-p.y)/dy)
+                if(dy<0f) t=minOf(t,(p.snapMinY-p.y)/dy)
                 t=t.coerceIn(0f,1f)
-                // The launch wall can still clamp the outward component after
-                // a frame-size change; allow movement along the remaining axis.
-                val fraction=if(t<=0.0001f) 1f else t
-                physics.x=(physics.x+dx*fraction).coerceIn(physics.minX,physics.maxX)
-                physics.y=(physics.y+dy*fraction).coerceIn(physics.minY,physics.maxY)
+                p.x+=dx*t
+                p.y+=dy*t
+                p.vx=leapDirX*speed
+                p.vy=leapDirY*speed
             }
             return
         }
@@ -1848,16 +1848,12 @@ class PetView @JvmOverloads constructor(
             startLeapFlight(requestedLeapMode)
         }
         if (flying) {
-            // 首段延迟初始化：待起跳墙朝向边界刷新后，生成落点自由轴随机并定镜像方向。
             if (!leapTargetInited) {
-                if (leapInitDelay > 0) {
-                    leapInitDelay--
-                } else {
-                    leapFreeX = physics.minX + kotlin.random.Random.nextFloat() * (physics.maxX - physics.minX)
-                    leapFreeY = physics.minY + kotlin.random.Random.nextFloat() * (physics.maxY - physics.minY)
+                    leapFreeX = physics.snapMinX + kotlin.random.Random.nextFloat() * (physics.snapMaxX - physics.snapMinX)
+                    leapFreeY = physics.snapMinY + kotlin.random.Random.nextFloat() * (physics.snapMaxY - physics.snapMinY)
                     directedLeapPoint?.let { (x,y) ->
-                        leapFreeX = x.coerceIn(physics.minX, physics.maxX)
-                        leapFreeY = y.coerceIn(physics.minY, physics.maxY)
+                        leapFreeX = x.coerceIn(physics.snapMinX, physics.snapMaxX)
+                        leapFreeY = y.coerceIn(physics.snapMinY, physics.snapMaxY)
                     }
                     if (forageFlight) {
                         // Use the ray through the target only if it reaches a different
@@ -1871,10 +1867,10 @@ class PetView @JvmOverloads constructor(
                                 if(side !in leapLaunchWalls && t.isFinite() && t>0.001f && free in min..max)
                                     hits.add(Triple(side,t,free))
                             }
-                            if(dx < -0.001f) { val t=(p.minX-p.x)/dx; hit(1,t,p.y+dy*t,p.minY,p.maxY) }
-                            if(dx > 0.001f) { val t=(p.maxX-p.x)/dx; hit(2,t,p.y+dy*t,p.minY,p.maxY) }
-                            if(dy < -0.001f) { val t=(p.minY-p.y)/dy; hit(3,t,p.x+dx*t,p.minX,p.maxX) }
-                            if(dy > 0.001f) { val t=(p.maxY-p.y)/dy; hit(0,t,p.x+dx*t,p.minX,p.maxX) }
+                            if(dx < -0.001f) { val t=(p.snapMinX-p.x)/dx; hit(1,t,p.y+dy*t,p.snapMinY,p.snapMaxY) }
+                            if(dx > 0.001f) { val t=(p.snapMaxX-p.x)/dx; hit(2,t,p.y+dy*t,p.snapMinY,p.snapMaxY) }
+                            if(dy < -0.001f) { val t=(p.snapMinY-p.y)/dy; hit(3,t,p.x+dx*t,p.snapMinX,p.snapMaxX) }
+                            if(dy > 0.001f) { val t=(p.snapMaxY-p.y)/dy; hit(0,t,p.x+dx*t,p.snapMinX,p.snapMaxX) }
                             hits.minByOrNull { it.second }?.let { (side,_,free) ->
                                 leapTargetWall=side
                                 if(side==1 || side==2) leapFreeY=free else leapFreeX=free
@@ -1884,8 +1880,8 @@ class PetView @JvmOverloads constructor(
                     if (forageFlight) {
                         val p=physics
                         fun distanceToWall(side:Int)=when(side) {
-                            1 -> p.x-p.minX; 2 -> p.maxX-p.x
-                            3 -> p.y-p.minY; else -> p.maxY-p.y
+                            1 -> p.x-p.snapMinX; 2 -> p.snapMaxX-p.x
+                            3 -> p.y-p.snapMinY; else -> p.snapMaxY-p.y
                         }
                         if(distanceToWall(leapTargetWall)<1f) {
                             val next=(0..3).filter { it !in leapLaunchWalls && distanceToWall(it)>=1f }
@@ -1905,7 +1901,6 @@ class PetView @JvmOverloads constructor(
                     // Keep the established leap movement direction unchanged.
                     flipX = tx0 < physics.x
                     leapTargetInited = true
-                }
             }
             if (leapTargetInited) {
                 // 恒定方向位移（速度方向只初始化一次，不随当前位置重算），朝目标方向飞。
@@ -1916,10 +1911,10 @@ class PetView @JvmOverloads constructor(
                 // 收集当前所有贴边墙（角落会同时贴两面），优先选目标墙，否则选第一个非起跳墙；
                 // 若只触起跳墙（起飞瞬间/仍贴着起跳墙滑行）则不算落地，继续飞。
                 val touched = mutableListOf<Int>()
-                if (physics.x <= physics.minX + 0.5f) touched.add(1)   // 左墙
-                if (physics.x >= physics.maxX - 0.5f) touched.add(2)   // 右墙
-                if (physics.y <= physics.minY + 0.5f) touched.add(3)   // 天花板
-                if (physics.y >= physics.maxY - 0.5f) touched.add(0)   // 地板
+                if (physics.x <= physics.snapMinX + 0.5f) touched.add(1)   // 左墙
+                if (physics.x >= physics.snapMaxX - 0.5f) touched.add(2)   // 右墙
+                if (physics.y <= physics.snapMinY + 0.5f) touched.add(3)   // 天花板
+                if (physics.y >= physics.snapMaxY - 0.5f) touched.add(0)   // 地板
                 val hitWall =
                     if (touched.contains(leapTargetWall)) leapTargetWall
                     else touched.firstOrNull { it !in leapLaunchWalls }
@@ -1929,7 +1924,7 @@ class PetView @JvmOverloads constructor(
                     physics.suppressBounce = false
                     physics.vx = 0f; physics.vy = 0f
                     // 落地进入攀爬态（专用状态位，脚朝落地墙）：仅置状态，不碰全局重力。
-                    setClimb(hitWall)
+                    setClimb(hitWall, preserveAnchor = true)
                     // 飞行态标记即刻清除，保证下方捞动作能正常按概率跳起/回待机池。
                     imageManager.isFlying = false
                     // Landing immediately interrupts even a long, finite, or infinite
@@ -2439,7 +2434,7 @@ class PetView @JvmOverloads constructor(
         if (physics.isClimbing) setClimb(side)
     }
 
-    private fun setClimb(side: Int) {
+    private fun setClimb(side: Int, preserveAnchor: Boolean = false) {
         val changed = climbWall != side || physics.isClimbing != (side >= 0)
         // World position is the contact anchor; recompute bounds only when the wall changes.
         climbWall = side
@@ -2451,7 +2446,7 @@ class PetView @JvmOverloads constructor(
         }
         if (changed) {
             onBoundsMaybeDirty?.invoke()
-            if (side >= 0) when (side) {
+            if (side >= 0 && !preserveAnchor) when (side) {
                 0 -> physics.y = physics.maxY
                 1 -> physics.x = physics.minX
                 2 -> physics.x = physics.maxX
@@ -2630,7 +2625,6 @@ class PetView @JvmOverloads constructor(
     // 落点/镜像延迟初始化：重力方向(gravityDir=起跳墙)切换后边界需等下一帧重算，
     // 故先倒计时，待边界刷新后再定落点与镜像，避免用旧朝向越界值。
     private var leapTargetInited = false
-    private var leapInitDelay = 0
     /** 飞跃飞行速度(px/s) */
     private val LEAP_FLY_SPEED = 840f
 
@@ -2638,12 +2632,12 @@ class PetView @JvmOverloads constructor(
     // 飞行全程：脚朝向【永远朝手机底部】(gravityDir=0)，不随起跳墙/目标墙变；
     // 镜像只看目标相对原位置的水平方向（目标在右→镜像、在左→不镜像）。落地后进入攀爬态（setClimb）脚朝目标墙。
     private fun startLeapFlight(jumpUp: String, target: Pair<Float, Float>? = null, requestedWall:Int?=null, forForage:Boolean=false) {
-        // 起飞瞬间所有紧贴墙：角落会同时贴两面墙，整组记录并排除（不能作目标、也不能作命中墙）。
+  
         val launchTouched = mutableSetOf<Int>().apply {
-            if (physics.x <= physics.minX + 0.5f) add(1)   // 左墙
-            if (physics.x >= physics.maxX - 0.5f) add(2)   // 右墙
-            if (physics.y <= physics.minY + 0.5f) add(3)   // 天花板
-            if (physics.y >= physics.maxY - 0.5f) add(0)   // 地板
+            if (physics.x <= physics.snapMinX + 0.5f) add(1)   // 左墙
+            if (physics.x >= physics.snapMaxX - 0.5f) add(2)   // 右墙
+            if (physics.y <= physics.snapMinY + 0.5f) add(3)   // 天花板
+            if (physics.y >= physics.snapMaxY - 0.5f) add(0)   // 地板
         }
         val choices = listOf(0, 1, 2, 3) - launchTouched
         if(choices.isEmpty() || (requestedWall!=null && requestedWall !in choices)) return
@@ -2655,12 +2649,12 @@ class PetView @JvmOverloads constructor(
         imageManager.isFlying = true
         leapLaunchWalls = launchTouched
         leapTargetWall = requestedWall ?: if (target == null) choices.random() else choices.minByOrNull { wall ->
-            when (wall) { 1 -> kotlin.math.abs(target.first - physics.minX); 2 -> kotlin.math.abs(target.first - physics.maxX); 3 -> kotlin.math.abs(target.second - physics.minY); else -> kotlin.math.abs(target.second - physics.maxY) }
+            when (wall) { 1 -> kotlin.math.abs(target.first - physics.snapMinX); 2 -> kotlin.math.abs(target.first - physics.snapMaxX); 3 -> kotlin.math.abs(target.second - physics.snapMinY); else -> kotlin.math.abs(target.second - physics.snapMaxY) }
         } ?: choices.random()
-        // 飞行中脚永远朝底部（仅渲染用 gravityDir=0；全局重力由 physics.inLeapFlight 屏蔽，不污染重力开关）。
+  
         gravityDir = 0
-        // 飞跃是独立态：起飞前先退出攀爬态（清专用状态位），否则飞行中 isClimbing 仍为 true，
-        // stateRotation 会走 climbRotation（=所攀墙方向）把飞跃图旋转成“脚朝墙”，违背“绝对方向不旋转”要求。
+  
+  
         physics.isClimbing = false
         climbWall = -1
         climbRotation = 0f
@@ -2669,21 +2663,18 @@ class PetView @JvmOverloads constructor(
         physics.inLeapFlight = true   // 物理层跳过重力，替代旧版“四边重力全关”（不再篡改重力开关状态）
         physics.vx = 0f; physics.vy = 0f
         leapTargetInited = false
-        leapInitDelay = 2   // 等 2 帧让底部朝向的边界重算生效
         onBoundsMaybeDirty?.invoke()   // 立即触发边界重算（重力方向已变）
         physics.suppressBounce = true
         dispatchFunctionEvent("physics.leapStarted")
     }
 
-    // 目标墙落点：窗口左上角钳到【起跳墙朝向】的活动边界(minX/maxX/minY/maxY)，
-    // 此时脚锚点(=起跳墙那一侧)正好贴在该墙屏边——即“图片(脚侧)边缘碰到墙壁”。
-    // 自由轴用起飞时按该边界生成的随机值(leapFreeX/Y)，保证在钳制范围内可达。
+    // Flight destinations use the world anchor boundary, independent of artwork.
     private fun leapTargetPos(wall: Int): Pair<Float, Float> {
         return when (wall) {
-            1 -> physics.minX to leapFreeY      // 左墙：x=minX（左上角钳到左缘），y 随机
-            2 -> physics.maxX to leapFreeY      // 右墙：x=maxX（钳到右缘），y 随机
-            3 -> leapFreeX to physics.minY      // 天花板：y=minY（钳到顶缘），x 随机
-            else -> leapFreeX to physics.maxY   // 地板：y=maxY（钳到底缘），x 随机
+            1 -> physics.snapMinX to leapFreeY
+            2 -> physics.snapMaxX to leapFreeY
+            3 -> leapFreeX to physics.snapMinY
+            else -> leapFreeX to physics.snapMaxY   // 地板：y=maxY（钳到底缘），x 随机
         }
     }
 
@@ -2743,7 +2734,6 @@ class PetView @JvmOverloads constructor(
         physics.suppressBounce = false
         physics.vx = 0f; physics.vy = 0f
         leapTargetInited = false
-        leapInitDelay = 0
         imageManager.isFlying = false
         finishForageFlight()
         deliverForageFoodReactions()

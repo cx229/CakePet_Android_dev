@@ -692,6 +692,7 @@ class PetPhysics {
 
     /** 把当前锚点坐标夹到活动范围（图片贴边范围）。供帧位移/拖拽后调用。 */
     fun clampToBounds() {
+        if (inLeapFlight) return // Flight owns anchor-boundary integration; artwork changes cannot clamp it.
         if (x < minX) x = minX
         if (x > maxX) x = maxX
         if (y < minY) y = minY
