@@ -137,6 +137,7 @@ object AppBounds {
     )
 
     val FORAGE_SLIDERS = listOf(
+        SliderBound("forageLeapProbability", "觅食飞跃概率", "觅食", 0f, 1f, 0f, 1f, 0f, 1f, 0.01f, 0.9f),
         SliderBound(
             key = "forageMultiplier", label = "觅食速度加成", group = "觅食",
             hardMin = 0f, hardMax = 20f,          // 位移倍率 0-20
@@ -151,7 +152,7 @@ object AppBounds {
     )
     val FORAGE_CHOICES = listOf(ChoiceBound("foragePath", "觅食路径", "觅食",
         listOf("边缘" to "edge", "跟踪" to "track"), "edge"))
-    val FORAGE_ORDER = listOf("autoForage", "foragePath", "forageLeap", "forageMultiplier")
+    val FORAGE_ORDER = listOf("autoForage", "foragePath", "forageLeap", "forageLeapProbability", "forageMultiplier")
 
     // ---------------- SNAP 页 ----------------
     // 吸附边缘：宠物靠近屏幕四边/四角时停住并进入吸附状态并按功能映射选择动画；showSnapLine 控制是否显示吸附辅助线。

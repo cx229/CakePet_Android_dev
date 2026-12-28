@@ -48,6 +48,8 @@ class PetView @JvmOverloads constructor(
     private var unreachableSeconds = 0.0
     var foragePathSetting = "edge"
     var forageLeapEnabled = false
+    var forageLeapProbability = 0.9f
+    private var forageLeapApproved = false
     private var forageFlight = false
     private var forageFlightSpeed = 0f
     private var forageLandingWait = false
@@ -201,6 +203,7 @@ class PetView @JvmOverloads constructor(
     }
     internal fun clearConfiguredForage() {
         resetUnreachable()
+        forageLeapApproved=false
         if (physics.inForageTracking) {
             physics.inForageTracking = false
             physics.vx=0f; physics.vy=0f
@@ -223,6 +226,7 @@ class PetView @JvmOverloads constructor(
         val activeEntry=entered.minByOrNull { (it["distance"] as? Number)?.toDouble() ?: Double.POSITIVE_INFINITY }
             ?.takeIf { automaticForageAllowed() && configuredVisible && movementTarget==null && canTriggerInteraction() }
         if (activeEntry != null) {
+            vibrateOnce(15L, 64)
             takeOverEngineReaction()
             imageManager.interruptConfiguredPlayback()
             forageLandingWait=false
@@ -255,7 +259,10 @@ class PetView @JvmOverloads constructor(
                 } else null
             if(target==null) { clearConfiguredForage(); return }
             val started=configuredForageTarget!==target["object"] || !forageActive
-            if(started) resetUnreachable()
+            if(started || activeEntry != null) {
+                resetUnreachable()
+                forageLeapApproved = kotlin.random.Random.nextFloat() < forageLeapProbability
+            }
             configuredForageTarget=target["object"]
             setForage(true,(target["x"] as Number).toFloat(),(target["y"] as Number).toFloat())
             imageManager.forageSelected=true
@@ -270,7 +277,10 @@ class PetView @JvmOverloads constructor(
                 physics.inForageTracking = false
                 physics.vx=0f; physics.vy=0f
             }
-            if (activeEntry == null && (started || atAnimationBoundary) && tryForageLeap(target)) dispatchFunctionEvent("state.scan")
+            if (activeEntry == null && forageLeapApproved && tryForageLeap(target)) {
+                forageLeapApproved=false
+                dispatchFunctionEvent("state.scan")
+            }
             if (activeEntry != null && imageManager.needsConfiguredSelection()) dispatchFunctionEvent("animation.selection")
             return
         }
@@ -1333,9 +1343,9 @@ class PetView @JvmOverloads constructor(
     })
 
     /** 长按达到阈值时的一次性振动提示 */
-    private fun vibrateOnce(durationMs: Long = 30L) {
+    private fun vibrateOnce(durationMs: Long = 30L, amplitude: Int = VibrationEffect.DEFAULT_AMPLITUDE) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            vibrator?.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
         } else {
             @Suppress("DEPRECATION")
             vibrator?.vibrate(durationMs)

@@ -796,6 +796,7 @@ class PetService : Service() {
                     v.autoForage = rc.autoForage
                     v.foragePathSetting = rc.foragePath
                     v.forageLeapEnabled = rc.forageLeap
+                    v.forageLeapProbability = rc.forageLeapProbability
                     if (v.usesFunctionEngine) {
                         val area = roleActivityRect(inst.roleId)
                         val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
@@ -1368,6 +1369,7 @@ class PetService : Service() {
             v.forageMultiplier = c.forageMultiplier
             v.foragePathSetting = c.foragePath
             v.forageLeapEnabled = c.forageLeap
+                    v.forageLeapProbability = c.forageLeapProbability
             v.setLeapParams(effLeap, c.leapProbability)  // 好动飞跃：在正常待机动作选择边界按概率起飞
             v.syncClimbState(effClimb)   // 攀岩走壁开启即进攀爬态（平地=贴地墙），好动飞跃方可触发
             if (v.useStaticPool && v.climbWall >= 0) v.restoreBaseGravity()  // 移动关：退出攀爬还原

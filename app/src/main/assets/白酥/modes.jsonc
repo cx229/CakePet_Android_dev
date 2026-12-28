@@ -2177,6 +2177,7 @@
         }
       },
       "actions": [
+        {"type": "vibration.play", "duration": 30},
         {
           "type": "size.reset"
         }
@@ -2379,6 +2380,7 @@
         }
       },
       "actions": [
+        {"type": "vibration.play", "duration": 15},
         {
           "type": "food.create"
         }

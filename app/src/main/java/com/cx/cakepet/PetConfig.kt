@@ -71,6 +71,7 @@ data class PetConfigData(
     val autoForage: Boolean = ConfigDefaults.AUTO_FORAGE,
     val foragePath: String = "edge",
     val forageLeap: Boolean = false,
+    val forageLeapProbability: Float = 0.9f,
     val forageMultiplier: Float = ConfigDefaults.FORAGE_MULTIPLIER,   // 自动觅食当前帧位移倍率（1=原始位移）
     // 四边边界偏移（像素）：正=向屏内收缩（宠物离屏边有间距），负=允许超出屏边。
     // 上下范围 -300~1600、默认 140；左右范围 -300~500、默认 0。
@@ -359,6 +360,7 @@ class PetConfig private constructor(
         KEY_AUTO_FORAGE.name,
         KEY_FORAGE_PATH.name,
         KEY_FORAGE_LEAP.name,
+        KEY_FORAGE_LEAP_PROBABILITY.name,
         KEY_FORAGE_MULTIPLIER.name,
         KEY_PET_COUNT.name,
         KEY_FORCE_NIGHT_ON.name,
@@ -483,6 +485,7 @@ class PetConfig private constructor(
     private val KEY_AUTO_FORAGE = booleanPreferencesKey("auto_forage")
     private val KEY_FORAGE_PATH = androidx.datastore.preferences.core.stringPreferencesKey("forage_path")
     private val KEY_FORAGE_LEAP = booleanPreferencesKey("forage_leap")
+    private val KEY_FORAGE_LEAP_PROBABILITY = floatPreferencesKey("forage_leap_probability")
     private val KEY_FORAGE_MULTIPLIER = floatPreferencesKey("forage_speed")
     private val KEY_PET_COUNT = androidx.datastore.preferences.core.intPreferencesKey("pet_count")
     private val KEY_FORCE_NIGHT_ON = booleanPreferencesKey("force_night_on")
@@ -530,6 +533,7 @@ class PetConfig private constructor(
             autoForage = prefs[KEY_AUTO_FORAGE] ?: ConfigDefaults.AUTO_FORAGE,
             foragePath = prefs[KEY_FORAGE_PATH]?.takeIf { it in listOf("edge", "track") } ?: "edge",
             forageLeap = prefs[KEY_FORAGE_LEAP] ?: false,
+            forageLeapProbability = (prefs[KEY_FORAGE_LEAP_PROBABILITY] ?: 0.9f).coerceIn(0f,1f),
             forageMultiplier = prefs[KEY_FORAGE_MULTIPLIER] ?: ConfigDefaults.FORAGE_MULTIPLIER,
             offsetTop = (prefs[KEY_OFF_TOP] ?: ConfigDefaults.OFFSET_TOP).coerceIn(-300f, 2100f),
             offsetBottom = (prefs[KEY_OFF_BOTTOM] ?: ConfigDefaults.OFFSET_BOTTOM).coerceIn(-300f, 2100f),
@@ -703,6 +707,7 @@ class PetConfig private constructor(
         prefs[KEY_AUTO_FORAGE] = updated.autoForage
         prefs[KEY_FORAGE_PATH] = updated.foragePath
         prefs[KEY_FORAGE_LEAP] = updated.forageLeap
+        prefs[KEY_FORAGE_LEAP_PROBABILITY] = updated.forageLeapProbability.coerceIn(0f,1f)
         prefs[KEY_FORAGE_MULTIPLIER] = updated.forageMultiplier
         prefs[KEY_OFF_TOP] = updated.offsetTop
             prefs[KEY_OFF_BOTTOM] = updated.offsetBottom
@@ -822,6 +827,7 @@ class PetConfig private constructor(
                     "offsetRight" -> nc.copy(offsetRight = s.default)
                     "leapProbability" -> nc.copy(leapProbability = s.default)
                     "forageMultiplier" -> nc.copy(forageMultiplier = s.default)
+                    "forageLeapProbability" -> nc.copy(forageLeapProbability = s.default)
                     "imeLiftOffset" -> nc.copy(imeLiftOffset = s.default)
                     "thinkingTextSize" -> nc.copy(thinkingTextSize = s.default)
                     "thinkingAlpha" -> nc.copy(thinkingAlpha = s.default / 100f)
