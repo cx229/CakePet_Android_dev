@@ -7,7 +7,7 @@ on:
       - '**'
   pull_request:
     branches:
-      - fix/261106-gt-home-fold-author
+      - '**'
   workflow_dispatch:
 
 permissions:
@@ -72,38 +72,56 @@ jobs:
           echo "CAKEPET_CI_VERSION_NAME=v1.$(TZ=Asia/Shanghai date +%y.%m.%d.%H.%M)" >> "$GITHUB_ENV"
           echo "CAKEPET_CI_VERSION_CODE=$(($(date +%s) / 60))" >> "$GITHUB_ENV"
 
-      - name: Select test variant
-        run: |
-          if [[ "$GITHUB_REF_NAME" == "dev/2612112042-function-engine-config" || "$GITHUB_HEAD_REF" == "dev/2612112042-function-engine-config" || "$GITHUB_REF_NAME" == "dev/261227-preset-interactions" || "$GITHUB_HEAD_REF" == "dev/261227-preset-interactions" ]]; then
-            echo "APK_VARIANT=dev" >> "$GITHUB_ENV"
-            echo "APK_TASK=Dev" >> "$GITHUB_ENV"
-          else
-            echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
-            echo "APK_TASK=Debug" >> "$GITHUB_ENV"
-          fi
-
-      - name: Build test APK
-        run: |
-          set -o pipefail
-          if [[ "$APK_VARIANT" == "dev" ]]; then
-            bash ./gradlew --no-daemon --stacktrace :app:assembleDev 2>&1 | tee build-debug.log
-          else
-            bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build-debug.log
-          fi
-
-      - name: Name GitHub test APK
+      - name: Select build variant from branch
+        shell: bash
         run: |
           set -euo pipefail
-          # Read actual application ID and version from the selected variant.
+          BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          case "$BRANCH" in
+            dev/*)
+              echo "APK_VARIANT=dev" >> "$GITHUB_ENV"
+              echo "APK_TASK=assembleDev" >> "$GITHUB_ENV"
+              echo "EXPECTED_APP_ID=com.cx.cakepet.dev" >> "$GITHUB_ENV"
+              ;;
+            unstable)
+              echo "APK_VARIANT=debug" >> "$GITHUB_ENV"
+              echo "APK_TASK=assembleDebug" >> "$GITHUB_ENV"
+              echo "EXPECTED_APP_ID=com.cx.cakepet.debug" >> "$GITHUB_ENV"
+              ;;
+            main)
+              echo "APK_VARIANT=release" >> "$GITHUB_ENV"
+              echo "APK_TASK=assembleRelease" >> "$GITHUB_ENV"
+              echo "EXPECTED_APP_ID=com.cx.cakepet" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::No APK channel is defined for branch '$BRANCH'. Expected dev/*, unstable, or main."
+              exit 1
+              ;;
+          esac
+          echo "Selected $APK_TASK for branch $BRANCH"
+
+      - name: Build selected APK
+        run: |
+          set -o pipefail
+          bash ./gradlew --no-daemon --stacktrace ":app:$APK_TASK" 2>&1 | tee build.log
+
+      - name: Verify APK identity and name artifact
+        shell: bash
+        run: |
+          set -euo pipefail
           APK_DIR="app/build/outputs/apk/$APK_VARIANT"
-          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$APK_DIR/output-metadata.json")
-          APP_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["applicationId"])' "$APK_DIR/output-metadata.json")
-          APK_FILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["outputFile"])' "$APK_DIR/output-metadata.json")
-          if [[ "$APK_VARIANT" == "dev" ]]; then
-            [[ "$APP_ID" == "com.cx.cakepet.dev" && "$VERSION" == *-dev ]]
-          else
-            [[ "$APP_ID" == "com.cx.cakepet.debug" && "$VERSION" == *-gt ]]
-          fi
+          META="$APK_DIR/output-metadata.json"
+          test -s "$META"
+          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$META")
+          APP_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["applicationId"])' "$META")
+          APK_FILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["outputFile"])' "$META")
+          test "$APP_ID" = "$EXPECTED_APP_ID" || { echo "::error::Expected $EXPECTED_APP_ID, got $APP_ID"; exit 1; }
+          case "$APK_VARIANT" in
+            dev) [[ "$VERSION" == *-dev ]] ;;
+            debug) [[ "$VERSION" == *-gt ]] ;;
+            release) [[ "$VERSION" != *-dev && "$VERSION" != *-gt ]] ;;
+          esac
+          test -s "$APK_DIR/$APK_FILE"
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_DIR=$APK_DIR" >> "$GITHUB_ENV"
           mv "$APK_DIR/$APK_FILE" "$APK_DIR/CakePet-$VERSION.apk"
@@ -114,7 +132,7 @@ jobs:
         with:
           name: CakePet-build-diagnostics
           path: |
-            build-debug.log
+            build.log
             sdk-install.log
             app/build/test-results/
           if-no-files-found: ignore
@@ -126,8 +144,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          if test -f build-debug.log || test -f sdk-install.log; then
-            { test ! -f sdk-install.log || tail -c 5000 sdk-install.log; test ! -f build-debug.log || tail -c 10000 build-debug.log; } > build-tail.txt
+          if test -f build.log || test -f sdk-install.log; then
+            { test ! -f sdk-install.log || tail -c 5000 sdk-install.log; test ! -f build.log || tail -c 10000 build.log; } > build-tail.txt
             {
               echo 'Automated build failure diagnostic (last 15KB):'
               echo '\`\`\`'
