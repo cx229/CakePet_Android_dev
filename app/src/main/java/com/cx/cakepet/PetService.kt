@@ -1852,7 +1852,10 @@ class PetService : Service() {
 
     private fun spawnFish(c: PetConfigData, roleId: String, foodFunctionId: String? = null) {
         val manager = modeAssetsForRole(roleId)
-        val iv = ScaledFoodView(this, manager.displayCanvasSide)
+        // Food receives touches in the same window that draws it. Keep its View
+        // measured to the on-screen window; bitmap decode resolution must not
+        // change the touch coordinate space or the clickable area.
+        val iv = ImageView(this)
         val root = manager.currentPack.functionConfig
         val lifecycleMode = root != null && FoodLifecycle.entries(root).any { FoodLifecycle.isLifecycle(it.second) }
         val selectedFood = if (lifecycleMode && root != null) {
@@ -1889,7 +1892,7 @@ class PetService : Service() {
             flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or WindowManager.LayoutParams.FLAG_SCALED
+                    WindowManager.LayoutParams.FLAG_SPLIT_TOUCH
             gravity = Gravity.TOP or Gravity.START
             width = wpx
             height = hpx
