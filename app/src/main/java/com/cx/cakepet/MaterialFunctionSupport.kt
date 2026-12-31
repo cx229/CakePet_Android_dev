@@ -31,7 +31,7 @@ internal object MaterialFunctionSupport {
             while (!current.isNullOrBlank()) {
                 if (!visited.add(current)) break
                 val mode = modes.optJSONObject(current)
-                val frames = mode?.optJSONArray("frames")
+                val frames = mode?.let { RigModes.frames(current.orEmpty(), it) }
                 if (frames == null || frames.length() == 0) {
                     valid = false
                     break
@@ -88,9 +88,11 @@ internal object MaterialFunctionSupport {
     fun hasPlayable(ctx: Context, instanceId: String, path: List<String>): Boolean {
         val root = read(ctx, instanceId) ?: return false
         val descriptor = RoleStore.descriptorForInstance(ctx, instanceId) ?: return false
+        val rig = RigPack(ctx, descriptor.rootPath, descriptor.source, root)
         val imageCache = mutableMapOf<String, Boolean>()
         val playable = available(root, path) { res ->
             imageCache.getOrPut(res) {
+                if (RigModes.token(res)) return@getOrPut rig.ready(res)
                 runCatching {
                     val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     if (descriptor.source == RoleSource.ASSETS) {

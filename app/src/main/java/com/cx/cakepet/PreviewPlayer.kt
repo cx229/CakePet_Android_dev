@@ -178,6 +178,7 @@ class PreviewPlayer(
         val anchor = mgr.currentAnchor()
         val logicalSize = mgr.currentBitmapSize()
         val key = Triple(frame, anchor, logicalSize)
+        if (mgr.skeletal) composedCache.clear()
         val bmp = composedCache.getOrPut(key) {
             composePreviewBitmap(frame, boxPx, anchor, logicalSize)
         }

@@ -1955,7 +1955,9 @@ class PetView @JvmOverloads constructor(
         val oldSize = getBaseBitmapSize()
         val oldAnchor = getBaseAnchorScaled()
         val (fw, fh) = imageManager.currentBitmapSize()
-        currentBitmap = imageManager.currentBitmap()
+        currentBitmap = imageManager.currentBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
+            if (flying && leapTargetInited) kotlin.math.hypot(leapTargetX - physics.x, leapTargetY - physics.y) /
+                kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f)
         lastFrameW = fw
         lastFrameH = fh
         currentFrameAnchor = imageManager.currentAnchor()

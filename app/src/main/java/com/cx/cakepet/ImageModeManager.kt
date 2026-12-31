@@ -106,6 +106,7 @@ class ImageModeManager(
     // Only static standby is package-wide mandatory. Check its candidates lazily
     // and cache image-bound results so one broken alternative cannot be selected.
     private val playableModeCache = mutableMapOf<String, Boolean>()
+    private var rigPack: RigPack? = null
     private val imageReadyCache = mutableMapOf<String, Boolean>()
     private fun isPlayableCandidate(start: String): Boolean {
         return playableModeCache.getOrPut(start) {
@@ -118,6 +119,7 @@ class ImageModeManager(
                 for (frame in mode.frames) {
                     if (frame.resName.isBlank()) return@getOrPut false
                     val valid = imageReadyCache.getOrPut(frame.resName) {
+                        if (RigModes.token(frame.resName)) rigPack?.ready(frame.resName) == true else {
                         val resource = currentPack.resolve(frame.resName)
                         if (resource == null) false else {
                             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -126,6 +128,7 @@ class ImageModeManager(
                                 opts.outWidth > 0 && opts.outHeight > 0
                             }.getOrDefault(false)
                         }
+                    }
                     }
                     if (!valid) return@getOrPut false
                 }
@@ -201,6 +204,7 @@ class ImageModeManager(
         modes.clear()
         playableModeCache.clear()
         imageReadyCache.clear()
+        rigPack = RigPack(ctx, currentPack.base, currentPack.source, root)
         val modesObj = root.getJSONObject("modes")
         val kit = modesObj.keys()
         while (kit.hasNext()) {
@@ -216,7 +220,7 @@ class ImageModeManager(
                 val durationMax = if (loopMode == "timed") duration?.optLong("max") else null
                 val finishCycle = m.optBoolean("finishCycle", true)
                 val nextModeName = if (m.has("nextMode") && !m.isNull("nextMode")) m.getString("nextMode") else null
-                val framesArr = m.getJSONArray("frames")
+                val framesArr = RigModes.frames(name, m) ?: continue
                 val frames = mutableListOf<Frame>()
                 for (i in 0 until framesArr.length()) {
                     val f = framesArr.getJSONObject(i)
@@ -382,7 +386,12 @@ class ImageModeManager(
             currentResName + "|" + currentVerticalAlign + "|" + currentTransform
         val currentAnchorX: Int get() = def.frames[frameIndex].anchorX
         val currentAnchorY: Int? get() = def.frames[frameIndex].anchorY
-        fun currentBitmap(): Bitmap? = loadBitmap(currentResName, currentVerticalAlign, currentTransform)
+        private val rigPlayer = RigPack.nextId()
+        val skeletal: Boolean get() = RigModes.token(currentResName)
+        fun currentBitmap(player: Long = rigPlayer, x: Double = 0.0, facing: Int = 1, flight: Float = -1f): Bitmap? =
+            if (skeletal) rigPack?.render(currentResName, player, elapsed, frameDelay, x, facing, flight)
+                ?.let { transformBitmap(it, currentTransform) }
+            else loadBitmap(currentResName, currentVerticalAlign, currentTransform)
         fun currentBitmapSize(): Pair<Int, Int> = rawBitmapSize(currentResName, currentTransform)
         fun currentAnchor(): Pair<Int, Int> = frameAnchor(currentResName,
             currentAnchorX, currentAnchorY, currentVerticalAlign, currentTransform)
@@ -546,6 +555,7 @@ class ImageModeManager(
 
     private fun sourceBitmapSize(resName: String): Pair<Int, Int> =
         rawSizeCache.getOrPut(resName) {
+            if (RigModes.token(resName)) return@getOrPut currentPack.sourceRes to currentPack.sourceRes
             val path = currentPack.resolve(resName) ?: return@getOrPut (0 to 0)
             try {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -645,6 +655,7 @@ class ImageModeManager(
     /** Decode source PNG, transform it, then align inside a transparent canvas. */
     private fun loadBitmap(resName: String, alignment: String = "bottom",
                            transform: String = "none"): Bitmap? {
+        if (RigModes.token(resName)) return rigPack?.render(resName)?.let { transformBitmap(it, transform) }
         val key = Triple(resName, alignment, transform)
         bitmapCache[key]?.let { return it }
         val path = currentPack.resolve(resName) ?: return null

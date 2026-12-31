@@ -1,0 +1,156 @@
+package com.cx.cakepet
+
+import android.content.Context
+import android.graphics.*
+import android.os.SystemClock
+import android.util.Log
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
+
+internal object RigNative {
+    init { System.loadLibrary("CakeRig") }
+    external fun execute(request: ByteBuffer, result: ByteBuffer): Int
+}
+
+internal class RigPack(
+    private val ctx: Context, private val base: String, private val source: RoleSource,
+    private val root: JSONObject
+) {
+    companion object {
+        private val serial = AtomicLong()
+        fun nextId() = serial.incrementAndGet()
+        private fun buffer(n: Int) = ByteBuffer.allocateDirect(n).order(ByteOrder.LITTLE_ENDIAN)
+        private val scratch = ThreadLocal.withInitial { buffer(1024 * 1024) }
+    }
+    private val id = nextId()
+    private val availability = mutableMapOf<String, Boolean>()
+    private val pictures = android.util.LruCache<String, Bitmap>(12)
+    private val movies = android.util.LruCache<String, Movie>(4)
+    private val side = root.optInt("decodeTarget", 256).coerceIn(128, 512)
+    private var opened = false
+
+    private fun open(path: String): InputStream {
+        require(path.isNotEmpty() && !path.startsWith('/') && !path.contains('\\') &&
+            path.split('/').none { it == ".." || it == "." || it.isEmpty() })
+        if (source == RoleSource.ASSETS) return ctx.assets.open("$base/$path")
+        val dir = File(ctx.filesDir, "roles/$base").canonicalFile
+        val file = File(dir, path).canonicalFile
+        require(file.toPath().startsWith(dir.toPath()) && file.isFile && file.length() <= 32L * 1024 * 1024)
+        return file.inputStream()
+    }
+
+    private fun load(out: ByteBuffer): Boolean {
+        val models = JSONObject()
+        val modes = root.getJSONObject("modes")
+        val paths = mutableSetOf<String>()
+        modes.keys().forEach { name ->
+            val m = modes.optJSONObject(name) ?: return@forEach
+            paths.add(m.optString("rig"))
+            m.optJSONArray("frames")?.let { frames ->
+                for (i in 0 until frames.length()) paths.add(frames.optJSONObject(i)?.optString("res").orEmpty())
+            }
+        }
+        paths.filter { it.endsWith(".cp3d.json", true) }.forEach { path ->
+            runCatching { open(path).bufferedReader().use { JSONObject(it.readText()) } }
+                .onSuccess { models.put(path, it) }
+                .onFailure { Log.w("CakeRig", "无法加载骨骼 $path", it) }
+        }
+        val bytes = JSONObject().put("appearance", root.optJSONObject("appearance") ?: JSONObject())
+            .put("modes", modes).put("rigs", models).toString().toByteArray()
+        val input = buffer(12+bytes.size).putLong(id).putInt(0).put(bytes)
+        opened = RigNative.execute(input, out) >= 0
+        return opened
+    }
+
+    private fun call(input: ByteBuffer, out: ByteBuffer): Int {
+        out.clear()
+        if (!opened && !load(out)) return -3
+        val n = RigNative.execute(input, out)
+        return if (n == -1 && load(out)) RigNative.execute(input, out) else n
+    }
+
+    private fun request(op: Int, name: String): ByteBuffer {
+        val bytes = name.toByteArray()
+        return buffer(16 + bytes.size + if (op == 1) 0 else 48)
+            .putLong(id).putInt(op).putInt(bytes.size).put(bytes)
+    }
+
+    fun ready(res: String): Boolean = availability.getOrPut(RigModes.name(res)) {
+        runCatching { call(request(1, RigModes.name(res)), scratch.get()!!) == 1 }
+            .onFailure { Log.e("CakeRig", "骨骼引擎不可用", it) }.getOrDefault(false)
+    }
+
+    fun render(res: String, player: Long = nextId(), age: Long = 0, delay: Long = 120,
+               x: Double = 0.0, facing: Int = 1, flight: Float = -1f,
+               now: Long = SystemClock.uptimeMillis(), overlay: Boolean = false): Bitmap? =
+        runCatching { draw(RigModes.name(res), RigModes.index(res), player, age, delay, x,
+            facing, flight, now, if (overlay) 3 else 2) }
+            .onFailure { Log.e("CakeRig", "绘制失败 $res", it) }.getOrNull()
+
+    private fun draw(name: String, frame: Int, player: Long, age: Long, delay: Long, x: Double,
+                     facing: Int, flight: Float, now: Long, op: Int): Bitmap? {
+        val input = request(op, name).putLong(player).putInt(frame).putInt(age.toInt())
+            .putInt(delay.toInt()).putLong(now).putDouble(x).putInt(facing).putFloat(flight).putInt(side)
+        val out = if (op == 4) buffer(1024 * 1024) else scratch.get()!!
+        val length = call(input, out)
+        if (length <= 0) return null
+        out.limit(length)
+        return RigCanvas(side, out) { key, width, time, tint, edge, centered, canvas ->
+            if (key.startsWith("#") && op != 4) {
+                val child = draw(key.drop(1), time.toInt(), -player, 0, 120, 0.0, 1, -1f, now, 4)
+                if (child != null) picture(canvas, child, width, true, null)
+            } else if (!key.startsWith("#")) {
+                runCatching { image(canvas, key, width, time, tint, edge, centered) }
+                    .onFailure { Log.w("CakeRig", "挂件不可用 $key", it) }
+            }
+        }.render()
+    }
+
+    private fun picture(canvas: Canvas, bmp: Bitmap, width: Float, center: Boolean, paint: Paint?) {
+        val h = width * bmp.height / bmp.width
+        val left = if (center) -width/2 else 0f
+        val top = if (center) -h/2 else 0f
+        canvas.drawBitmap(bmp, null, RectF(left, top, left+width, top+h), paint)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun image(c: Canvas, key: String, width: Float, time: Long, tint: Int, edge: Int, center: Boolean) {
+        val path = when {
+            key.startsWith("@Wind.") -> "白酥/风滚草/${key.drop(6)}.png"
+            key.startsWith("@Still.") -> "baishu-rig/外出/${key.drop(7)}.png"
+            key == "@Food.Sesame" -> "baishu-rig/支鱼/芝麻酥.png"
+            key == "@Food.Snow" -> "baishu-rig/支鱼/雪花酥.png"
+            else -> null
+        }
+        if (path == null && key.endsWith(".gif", true)) {
+            val movie = movies.get(key) ?: open(key).use { Movie.decodeStream(it) }?.also { movies.put(key, it) }
+            if (movie != null) {
+                movie.setTime((time % movie.duration().coerceAtLeast(1)).toInt())
+                c.save()
+                c.scale(width/movie.width(), width/movie.width())
+                movie.draw(c, -movie.width()/2f, -movie.height()/2f)
+                c.restore()
+                return
+            }
+        }
+        val bmp = pictures.get(key) ?: (if (path == null) open(key) else ctx.assets.open(path)).use {
+            BitmapFactory.decodeStream(it)
+        }?.also { pictures.put(key, it) } ?: return
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        if (tint != 0) {
+            val matrix = ColorMatrix().array
+            for (i in 0..2) {
+                val shift = 16 - 8*i
+                val base = (edge shr shift and 255).toFloat()
+                matrix[6*i] = ((tint shr shift and 255) - base) / 255f
+                matrix[5*i+4] = base
+            }
+            paint.colorFilter = ColorMatrixColorFilter(matrix)
+        }
+        picture(c, bmp, width, center, paint)
+    }
+}

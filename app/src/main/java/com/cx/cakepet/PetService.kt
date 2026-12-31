@@ -1436,7 +1436,7 @@ class PetService : Service() {
 
     private fun tickFishModes(dtMs: Long) {
         for (layer in fishLayers) {
-            if (layer.animation?.advance(dtMs)?.changed == true) syncFishFrame(layer, roleConfig(layer.roleId))
+            if (layer.animation?.advance(dtMs)?.changed == true || layer.animation?.skeletal == true) syncFishFrame(layer, roleConfig(layer.roleId))
         }
     }
 

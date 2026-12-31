@@ -66,7 +66,10 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal val displayCanvasSide: Int get() = assets.displayCanvasSide
     fun currentBitmapSize(): Pair<Int, Int> = clip?.currentBitmapSize()
         ?: displayFallback()?.first?.let(assets::bitmapLogicalSize) ?: assets.globalMaxSize()
-    fun currentBitmap(): Bitmap? = clip?.currentBitmap() ?: displayFallback()?.first
+    private val player = RigPack.nextId()
+    val skeletal get() = clip?.skeletal == true
+    fun currentBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f): Bitmap? =
+        clip?.currentBitmap(player, x, facing, flight) ?: displayFallback()?.first
     fun currentAnchor(): Pair<Int, Int> = clip?.currentAnchor() ?: displayFallback()?.second ?: (80 to 160)
     fun previewFrame(res: String): Bitmap? = assets.previewFrame(res)
     fun currentResName(): String? = clip?.currentResName
@@ -412,7 +415,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         }
         if (loopBoundary && !queuedLoopBoundary && onConfiguredLoopBoundary?.invoke() == true)
             return ImageModeManager.FrameStep(true)
-        return ImageModeManager.FrameStep(step.changed)
+        return ImageModeManager.FrameStep(step.changed || skeletal)
     }
 
     fun clearCache() = assets.clearCache()

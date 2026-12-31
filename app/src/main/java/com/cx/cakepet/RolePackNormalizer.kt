@@ -145,7 +145,7 @@ internal object RolePackNormalizer {
                     "预期 Object，实际 ${kind(raw)}；已用空动作占位，原值保存在原始配置中",
                     raw?.toString())
                 modes.put(id, JSONObject().put("frames", JSONArray()))
-            } else if (raw.optJSONArray("frames") == null) {
+            } else if (!RigModes.skeletal(raw) && raw.optJSONArray("frames") == null) {
                 val previous = raw.opt("frames")
                 issues += Issue(if (raw.has("frames")) "格式不支持" else "已补全",
                     "modes/$id/frames",

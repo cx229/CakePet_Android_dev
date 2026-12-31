@@ -181,7 +181,7 @@ internal object FunctionAvailability {
         }
         val all = modes.keys().asSequence().toList()
         return (roleModes + all.filter { it !in otherModes } + all).flatMap { id ->
-            EngineRegistry.objects(modes.optJSONObject(id)?.optJSONArray("frames")).filter { it.optString("res").isNotBlank() }
+            EngineRegistry.objects(modes.optJSONObject(id)?.let { RigModes.frames(id, it) }).filter { it.optString("res").isNotBlank() }
         }
     }
     fun initialModes(root: JSONObject): List<String> {

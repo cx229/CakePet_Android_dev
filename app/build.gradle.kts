@@ -84,5 +84,5 @@ val compileCakeRig by tasks.registering(Exec::class) {
     outputs.dir(layout.buildDirectory.dir("rig"))
     commandLine("bash", "rig/build.sh")
 }
-android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rig"))
+android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rig").get().asFile)
 tasks.named("preBuild") { dependsOn(compileCakeRig) }

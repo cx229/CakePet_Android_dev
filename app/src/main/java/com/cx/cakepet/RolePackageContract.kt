@@ -119,7 +119,7 @@ object RolePackageContract {
                 errors.add("动作不存在：$current")
                 break
             }
-            val frames = mode.optJSONArray("frames")
+            val frames = RigModes.frames(current, mode)
             if (frames == null || frames.length() == 0) {
                 errors.add("动作 $current 没有可播放帧")
                 break
@@ -141,7 +141,7 @@ object RolePackageContract {
                     else -> false
                 }
                 if (!validDelay) errors.add("动作 $current 第 $i 帧延时无效")
-                if (directory != null && res.isNotBlank()) {
+                if (directory != null && res.isNotBlank() && !RigModes.token(res)) {
                     val base = directory.canonicalFile
                     val file = File(base, res).canonicalFile
                     if (!file.toPath().startsWith(base.toPath()) || !file.isFile || file.length() == 0L) {

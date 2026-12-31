@@ -34,7 +34,7 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
             val path="动画 · $current"
             val mode=root.optJSONObject("modes")?.optJSONObject(current)
             if(mode==null) { issues.add(Issue(path,"引用的动画不存在")); break }
-            val frames=mode.optJSONArray("frames")
+            val frames=RigModes.frames(current,mode)
             if(frames==null || frames.length()==0) issues.add(Issue(path,"没有配置图片帧"))
             EngineRegistry.items(frames).forEachIndexed { i,raw ->
                 val place="$path / 第 ${i+1} 帧"
@@ -237,8 +237,9 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
             val text=if(role.source==RoleSource.ASSETS) ctx.assets.open("${role.rootPath}/modes.jsonc").bufferedReader().use { it.readText() }
                 else File(ctx.filesDir,"roles/${role.rootPath}/modes.jsonc").readText()
             val root=parseJsonc(text)
+            val rig=RigPack(ctx,role.rootPath,role.source,root)
             val structural=RolePackageContract.validate(root).errors.map { Issue("素材包",it) }
-            (structural+PackDiagnostics(root) { imageProblem(ctx,role.rootPath,role.source,it) }.all()).distinct()
+            (structural+PackDiagnostics(root) { if (RigModes.token(it)) { if (rig.ready(it)) null else "骨骼模型或姿势无法读取" } else imageProblem(ctx,role.rootPath,role.source,it) }.all()).distinct()
         }.getOrElse { listOf(Issue("素材包","配置无法读取：${it.message}")) }
         fun badge(ctx:Context,issues:List<Issue>,title:String,edit:(()->Unit)?=null):TextView = TextView(ctx).apply {
             fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
