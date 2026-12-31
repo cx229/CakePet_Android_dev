@@ -92,6 +92,7 @@ class ImageModeManager(
         val sampleEvery: Int = 1
     ) {
         val loop: Boolean get() = loopMode != "off"
+        val hasMotion = frames.any { it.dx != 0 || it.dy != 0 }
     }
 
     private fun rnd(min: Long, max: Long): () -> Long = { Random.nextLong(min, max + 1) }
@@ -391,7 +392,7 @@ class ImageModeManager(
         val currentDx: Int get() = def.frames[frameIndex].dx
         val currentDy: Int get() = def.frames[frameIndex].dy
         // Movement capability must not depend on the animation's loop policy.
-        val hasFrameMotion: Boolean get() = def.frames.any { it.dx != 0 || it.dy != 0 }
+        val hasFrameMotion: Boolean get() = def.hasMotion
         val currentVerticalAlign: String get() = def.frames[frameIndex].verticalAlign
         val currentTransform: String get() = def.frames[frameIndex].transform
         /** Unique visual reference: one PNG may be used with multiple frame transformations. */
@@ -417,7 +418,6 @@ class ImageModeManager(
         // Long holds do not need a 30 Hz preview timer. Still stop at a key or
         // timed-loop boundary, and leave the service's physics clock alone.
         internal fun previewWait(): Long {
-            if (!skeletal) return 33L
             val profile = profile()
             if (profile == RigTimeline.LIVE || profile == RigTimeline.STRIDE ||
                 profile == RigTimeline.PROCEDURAL ||

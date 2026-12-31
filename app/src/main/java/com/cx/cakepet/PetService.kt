@@ -93,6 +93,8 @@ class PetService : Service() {
         var spritePackId: Int = ConfigDefaults.DEFAULT_SPRITE_PACK,
         var descriptor: RoleDescriptor? = null,
         var configJob: Job? = null,
+        var boundsJob: Job? = null,
+        var scaleMax: Float = ConfigDefaults.FEED_GROW_MAX_SCALE,
         var randomJob: Job? = null,
         var tiltStrength: Float = 3000f,  // 本角色「重力强度」，体感按角色独立量化
         // 投喂（支鱼）：完全按角色独立（各自刷出循环 / 频率 / 数量 / 倍率 / 透明度，互不干扰）
@@ -750,15 +752,18 @@ class PetService : Service() {
                 for (inst in pets) {
                     inst.view.configuredVisible = inst.displayAdded && inst.displayLp != null && rolePetVisible(inst.roleId)
                 }
-                val roleFacts = pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
+                val roleFacts = if (pets.size < 2) emptyList() else pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
                     val lp = inst.displayLp ?: return@mapNotNull null
                     Triple(inst, inst.view.interactionRect(), inst.view.roleObjectFacts() + mapOf("x" to inst.view.physics.x, "y" to inst.view.physics.y))
                 }
                 for (inst in pets) {
                     val v = inst.view
-                    val lp = inst.displayLp
-                    v.configuredVisible = inst.displayAdded && lp != null && rolePetVisible(inst.roleId)
                     if (!v.usesFunctionEngine) continue
+                    if (roleFacts.isEmpty() && fishLayers.isEmpty()) {
+                        v.updateRoleQuery(emptyList())
+                        v.updateFoodQuery(emptyList())
+                        continue
+                    }
                     val cx = v.physics.x
                     val cy = v.physics.y
                     val area = roleActivityRect(inst.roleId)
@@ -800,11 +805,11 @@ class PetService : Service() {
                     v.forageLeapEnabled = rc.forageLeap
                     v.forageLeapProbability = rc.forageLeapProbability
                     if (v.usesFunctionEngine) {
-                        val area = roleActivityRect(inst.roleId)
                         val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
                         // PetView owns the session lifecycle. This service only checks
                         // live collision/consumption; never silently clears its target.
                         if (target == null || target.iv in heldFish || !rc.autoForage || !rc.moveEnabled) continue
+                        val area = roleActivityRect(inst.roleId)
                         val x = target.lp.x + target.lp.width / 2f
                         val y = target.lp.y + target.lp.height / 2f
                         if (x < area.left || x > area.right || y < area.top || y > area.bottom) continue
@@ -1051,6 +1056,10 @@ class PetService : Service() {
 
         setupDebugWindows()
         initDisplayRotationListener()
+        RoleStore.homeRolesFlow(this).onEach { roles ->
+            homeById = roles.associateBy { it.instanceId }
+            lastInteractionNameRefresh = null
+        }.launchIn(scope)
 
         // 初始位置已在 initPetView 的 addView 前算好（底部中心），此处仅同步可见区并刷新边界。
         // 初始位置/边界在 startEngine 内算（initPetView 的 addView 前已算好底部中心）
@@ -1099,13 +1108,21 @@ class PetService : Service() {
 
     // 创建第 index 个宠物实例：独立 View / 物理 / 碎碎念 / 位置。主实例额外挂吸附线浮层。
     private val interactionNames = mutableMapOf<String, Pair<String, String>>()
-    private var lastInteractionNameRefresh = 0L
+    private var homeById = emptyMap<String, HomeRoleInstance>()
+    private var lastInteractionNameRefresh: Long? = null
     private fun refreshInteractionNames(now: Long) {
-        val ids = (pets.map { it.roleId } + fishLayers.map { it.roleId }).distinct()
-        if (now - lastInteractionNameRefresh >= 1000L || ids.any { it !in interactionNames }) {
+        val last = lastInteractionNameRefresh
+        if (last == null || now - last >= 1000L || pets.any { it.roleId !in interactionNames } ||
+            fishLayers.any { it.roleId !in interactionNames }) {
             lastInteractionNameRefresh = now
-            interactionNames.keys.retainAll(ids.toSet())
-            ids.forEach { id -> interactionNames[id] = RoleStore.resolveDisplayName(this, id) to (RoleStore.descriptorForInstance(this, id)?.displayName ?: "") }
+            val ids = (pets.map { it.roleId } + fishLayers.map { it.roleId }).toSet()
+            interactionNames.keys.retainAll(ids)
+            for (id in ids) {
+                val home = homeById[id]
+                val template = RoleRegistry.byId(home?.templateId ?: id)
+                val name = home?.displayName?.takeIf { it.isNotBlank() } ?: template?.displayName ?: "未知角色"
+                interactionNames[id] = name to template?.displayName.orEmpty()
+            }
         }
         pets.forEach { inst -> interactionNames[inst.roleId]?.let { (name, pack) -> inst.view.configuredRoleName = name; inst.view.configuredPackName = pack } }
     }
@@ -1516,11 +1533,11 @@ class PetService : Service() {
      * 故判定结果稳定，不会时好时坏。无宠物实例时按本角色偏移配置同源兜底。
      */
     private fun roleActivityRect(roleId: String): Rect {
-        val cfg = roleConfig(roleId)
         val sb = pets.firstOrNull { it.roleId == roleId }?.view?.physics
         if (sb != null) {
             return Rect(sb.snapMinX.toInt(), sb.snapMinY.toInt(), sb.snapMaxX.toInt(), sb.snapMaxY.toInt())
         }
+        val cfg = roleConfig(roleId)
         val vis = getScreenBounds()
         val ob = rotatedBoundOffsets(effectiveRangeOffsets(cfg))
         return Rect(
@@ -1750,8 +1767,7 @@ class PetService : Service() {
      * @param foodRoleId 被吃食物所属角色（系数/开关来源）
      */
     private fun foodGrowthLimit(roleId: String): Float =
-        engines[roleId]?.bounds?.getBlocking(SettingsPage.MAIN)?.sliders
-            ?.firstOrNull { it.key == "scale" }?.to ?: ConfigDefaults.FEED_GROW_MAX_SCALE
+        engines[roleId]?.scaleMax ?: ConfigDefaults.FEED_GROW_MAX_SCALE
 
     private fun changeConfiguredSize(roleId: String, operation: String, value: Float) {
         if (!value.isFinite()) return
@@ -2643,7 +2659,7 @@ class PetService : Service() {
         }
         if (disp != null && dlp != null && inst.displayAdded) {
             if (displayChanged) updateDisplay(disp, dlp)
-            disp.invalidateIfChanged(displayChanged)
+            disp.invalidateIfChanged()
         }
     }
 
@@ -4176,7 +4192,7 @@ class PetService : Service() {
 
     /** 取指定角色的实时配置（按角色独立），缺省回退到当前操作角色配置。供定格/拖拽等按归属角色取设置。 */
     private fun roleConfig(roleId: String?): PetConfigData =
-        (roleId?.let { engines[it]?.config } ?: config).getBlocking()
+        roleId?.let { roleCfg(it) } ?: config.getBlocking()
 
     /** 取指定角色（缺省当前操作角色）的「碎碎念」开关，供各宠物独立判断其碎碎念是否显示。 */
     private fun thinkingOn(roleId: String?): Boolean =
@@ -4302,11 +4318,20 @@ class PetService : Service() {
         // External intents and service restoration must obey the same minimum
         // requirement as the home-screen summon button; never erase the instance.
         if (!MaterialFunctionSupport.hasDisplay(this, roleId)) return
-        val descriptor = RoleStore.descriptorForInstance(this, roleId) ?: RoleRegistry.byId(roleId) ?: return
+        homeById = RoleStore.getHomeRoles(this).associateBy { it.instanceId }
+        lastInteractionNameRefresh = null
+        val descriptor = RoleRegistry.byId(homeById[roleId]?.templateId ?: roleId) ?: RoleRegistry.byId(roleId) ?: return
         val rt = engines.getOrPut(roleId) {
             RoleRuntime(roleId, PetConfig.forRole(this, roleId), PetBounds.forRole(this, roleId))
         }
         rt.descriptor = descriptor
+        // FunctionEngine snapshots this variable for every event, including state.scan.
+        // Seed once, then follow slider edits without blocking the animation loop.
+        fun limit(bounds: PageBounds) = bounds.sliders.firstOrNull { it.key == "scale" }?.to
+            ?: ConfigDefaults.FEED_GROW_MAX_SCALE
+        rt.scaleMax = limit(rt.bounds.getBlocking(SettingsPage.MAIN))
+        rt.boundsJob?.cancel()
+        rt.boundsJob = rt.bounds.boundsFlow(SettingsPage.MAIN).onEach { rt.scaleMax = limit(it) }.launchIn(scope)
         // Summoning always shows the character. Clear any old persistent
         // visible=false before windows are created, rather than migrating an
         // obsolete hide/show setting or leaving an invisible active runtime.
@@ -4351,6 +4376,7 @@ class PetService : Service() {
         // windows behind. Never remove another role's fish, freezes or message window.
         if (rt != null) {
             rt.configJob?.cancel(); rt.configJob = null
+            rt.boundsJob?.cancel(); rt.boundsJob = null
             rt.randomJob?.cancel(); rt.randomJob = null
             stopFishSpawning(rt)
         }
@@ -4558,7 +4584,7 @@ class PetService : Service() {
         // 兜底移除前台通知，避免退出后通知栏常驻造成“非活非死”观感。
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
         running = false
-        for (rt in engines.values) { rt.configJob?.cancel(); rt.randomJob?.cancel() }
+        for (rt in engines.values) { rt.configJob?.cancel(); rt.boundsJob?.cancel(); rt.randomJob?.cancel() }
         engines.clear()
         mainHandler.removeCallbacks(frameRunnable)
         mainHandler.removeCallbacks(settleForeground)

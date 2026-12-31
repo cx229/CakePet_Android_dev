@@ -10,9 +10,9 @@ class PetDisplayView(context: Context, private val petView: PetView) : View(cont
     var displayLeft = 0f
     var displayTop = 0f
     private var stamp: PetView.DisplayStamp? = null
-    internal fun invalidateIfChanged(geometryChanged: Boolean) {
+    internal fun invalidateIfChanged() {
         val next = petView.displayStamp()
-        if (geometryChanged || stamp != next) {
+        if (stamp != next) {
             stamp = next
             invalidate()
         }

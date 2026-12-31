@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -153,8 +154,10 @@ object RoleStore {
     }
 
     /** Home instances exist only when explicitly created, including first installation. */
-    fun getHomeRoles(ctx: Context): List<HomeRoleInstance> = runBlocking {
-        val raw = ctx.homeRolesStore.data.first()[KEY_HOME_ROLES] ?: ""
+    fun getHomeRoles(ctx: Context): List<HomeRoleInstance> = runBlocking { homeRolesFlow(ctx).first() }
+
+    internal fun homeRolesFlow(ctx: Context): kotlinx.coroutines.flow.Flow<List<HomeRoleInstance>> = ctx.homeRolesStore.data.map { prefs ->
+        val raw = prefs[KEY_HOME_ROLES] ?: ""
         if (raw.isEmpty()) {
             // An intentionally empty home screen remains empty after deletion.
             emptyList()

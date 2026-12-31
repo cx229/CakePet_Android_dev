@@ -354,6 +354,7 @@ class PetView @JvmOverloads constructor(
 
     internal fun dispatchRoleProximity() {
         if (!configuredVisible || !usesFunctionEngine) { proximityInside.clear(); previousRoleFacts.clear(); return }
+        if (roleQueryObjects.isEmpty() && proximityInside.isEmpty() && previousRoleFacts.isEmpty()) return
         val live = roleQueryObjects.mapNotNull { it["object"] }.toSet()
         fun emit(other: Map<String,Any?>, range: ProximityRange, entering: Boolean) {
             val payload = mutableMapOf<String, Any?>("role" to other, "range" to range.distance, "unit" to range.unit)
@@ -932,6 +933,7 @@ class PetView @JvmOverloads constructor(
     private val watchedEdges=linkedSetOf<Triple<String,Double,String>>()
     private val edgeStates=mutableMapOf<Triple<String,Double,String>,Boolean>()
     private fun pollEdges() {
+        if (watchedEdges.isEmpty()) return
         val distances=mapOf("left" to (physics.x-physics.minX),"right" to (physics.maxX-physics.x),"top" to (physics.y-physics.minY),"bottom" to (physics.maxY-physics.y))
         watchedEdges.toList().forEach { key ->
             val px=distances[key.first]?.toDouble() ?: return@forEach
@@ -1321,8 +1323,8 @@ class PetView @JvmOverloads constructor(
     private var lastFrameH = 0
     // 动画帧推进节流：让“位图切帧”与“物理位置刷新”解耦（对齐 error/show）。
     // 位置每帧高频更新，位图按固定间隔推进，避免每帧推进序列造成主线程过载。
-    private var frameAccumulator = 0f
-    private val FRAME_INTERVAL = 0.033f  // 33ms 切一帧，约 30fps 动画，顺滑且不卡（窗口尺寸已固定，无重排开销）
+    private var flightSampleMs = 0L
+    private var needsVisibleFrame = false
 
     private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onLongPress(e: MotionEvent) {
@@ -1765,21 +1767,24 @@ class PetView @JvmOverloads constructor(
         updateTargetMovement(dt)
         // Publish a changed frame immediately; only the target window geometry may change.
         val modeChanged = imageManager.didModeChange()
-        // 动画推进：只切图，不与位置耦合。
-        // 帧推进按固定间隔节流（FRAME_INTERVAL），使“位图切帧”与“物理位置每帧高频刷新”解耦。
-        frameAccumulator += dt
+        // A 16 ms service tick rarely divides a key exactly. Advance with the
+        // actual elapsed time and let the clip decide when its pixels change.
+        val dtMs = round(dt * 1000f).toLong().coerceAtLeast(1L)
         // 模式切换的当帧：强制立即推一帧，让 提起/滚动 首帧即时显示，不被节流延迟。
         if (modeChanged) {
             val (thinking, texts) = imageManager.currentThinkingConfig()
             onThinkingModeEntered?.invoke(thinking, texts)
-            frameAccumulator = 0f
+            flightSampleMs = 0L
             syncCurrentBitmap()
             applyFrameMotion()
-        } else if (frameAccumulator >= FRAME_INTERVAL) {
-            frameAccumulator = 0f
-            val dtMs = (FRAME_INTERVAL * 1000f).toLong().coerceAtLeast(1)
+        } else {
             val changed = imageManager.nextFrame(dtMs).changed
-            if (changed || (imageManager.skeletal && flying && leapTargetInited)) syncCurrentBitmap()
+            val inFlight = imageManager.skeletal && flying && leapTargetInited
+            flightSampleMs = if (inFlight) flightSampleMs + dtMs else 0L
+            if (changed || flightSampleMs >= 33L || (needsVisibleFrame && configuredVisible)) {
+                flightSampleMs = 0L
+                syncCurrentBitmap()
+            }
             if (changed) {
                 // 帧偏移位移（对齐 PC anchor_pos += offset）：扒鱼这类一次性位移模式
                 // 每帧切换时把当前帧的 dx/dy 累加到物理坐标，实现单循环帧驱动位移。
@@ -1956,9 +1961,14 @@ class PetView @JvmOverloads constructor(
         val oldSize = getBaseBitmapSize()
         val oldAnchor = getBaseAnchorScaled()
         val (fw, fh) = imageManager.currentBitmapSize()
-        imageManager.requestBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
-            if (flying && leapTargetInited) kotlin.math.hypot(leapTargetX - physics.x, leapTargetY - physics.y) /
-                kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f) { currentBitmap = it }
+        needsVisibleFrame = !configuredVisible && imageManager.skeletal
+        if (needsVisibleFrame) {
+            imageManager.cancelRendering()
+        } else {
+            imageManager.requestBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
+                if (flying && leapTargetInited) kotlin.math.hypot(leapTargetX - physics.x, leapTargetY - physics.y) /
+                    kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f) { currentBitmap = it }
+        }
         lastFrameW = fw
         lastFrameH = fh
         currentFrameAnchor = imageManager.currentAnchor()
@@ -2761,9 +2771,9 @@ class PetView @JvmOverloads constructor(
     // display buffer need a new draw, even if physics moves the window.
     internal data class DisplayStamp(val bitmap: Bitmap?, val rotation: Float, val flip: Boolean,
                                      val alpha: Float, val scale: Float, val border: Boolean,
-                                     val anchor: Pair<Int, Int>?)
+                                     val anchor: Pair<Int, Int>?, val w: Int, val h: Int)
     internal fun displayStamp() = DisplayStamp(currentBitmap, stateRotation, renderFlipX, petAlpha,
-        scaleFactor, showImageBorder, if (showImageBorder) currentFrameAnchor else null)
+        scaleFactor, showImageBorder, if (showImageBorder) currentFrameAnchor else null, lastFrameW, lastFrameH)
 
     fun render(canvas: Canvas) {
         val (fw, fh) = getBaseBitmapSize()

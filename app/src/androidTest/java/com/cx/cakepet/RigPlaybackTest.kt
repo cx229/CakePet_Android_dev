@@ -156,4 +156,40 @@ class RigPlaybackTest {
         assertFalse(stale.get())
         assertTrue(correct.get())
     }
+
+    @Test fun bothIdlePlayersHoldAndEditsInvalidateCachedPoses() {
+        for (base in listOf("白酥", "baishu-rig")) {
+            val assets = manager(base)
+            val player = PetAnimationController(assets)
+            player.setMode("静坐")
+            val initial = requireNotNull(player.currentBitmap())
+            repeat(40) {
+                for (dt in listOf(16L, 17L, 19L)) assertFalse(player.nextFrame(dt).changed)
+            }
+            assertSame(initial, player.currentBitmap())
+            assertTrue(player.previewWait() > 100L)
+            if (player.skeletal) {
+                player.setPack(assets.currentPack, refresh = true)
+                assertNotSame(initial, requireNotNull(player.currentBitmap()))
+            } else assertEquals(0L, assets.rigRenderCount)
+        }
+    }
+
+    @Test fun sameModeRestartUsesLatestCallback() {
+        val player = PetAnimationController(manager())
+        val done = java.util.concurrent.CountDownLatch(1)
+        val results = mutableListOf<String>()
+        RigFrames.clear()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            player.setMode("静坐")
+            player.requestBitmap { results.add("old") }
+            player.setMode("静坐")
+            player.requestBitmap {
+                if (it != null) results.add("new")
+                done.countDown()
+            }
+        }
+        assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(listOf("new"), results)
+    }
 }

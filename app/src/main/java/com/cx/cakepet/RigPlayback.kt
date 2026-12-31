@@ -29,7 +29,7 @@ internal class RigPlayback {
             Thread(work, "CakePet-Rig").apply { isDaemon = true }
         }
     }
-    private class Work(val key: RigFrames.Key?, val draw: () -> Bitmap?, val show: (Bitmap) -> Unit) { @Volatile var cancelled = false }
+    private class Work(val key: RigFrames.Key?, val draw: () -> Bitmap?, var show: (Bitmap) -> Unit) { @Volatile var cancelled = false }
     private var running: Work? = null
     private var pending: Work? = null
     private var wanted: Work? = null
@@ -44,6 +44,8 @@ internal class RigPlayback {
                 return
             }
             if (running?.key == key && running?.cancelled == false) {
+                // A restart can reuse an in-flight frame with a new cursor callback.
+                running?.show = show
                 wanted = running
                 pending = null
                 return
