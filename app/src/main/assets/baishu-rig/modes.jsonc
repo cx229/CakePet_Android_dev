@@ -1,0 +1,4488 @@
+{
+  "version": "1.21",
+  "id": "baisu-rig",
+  "name": "白酥-骨骼",
+  "shortName": "酥",
+  "authors": [
+    "兰源"
+  ],
+  "decodeTarget": 256,
+  "anchorRes": 128,
+  "sourceRes": 1000,
+  "note": "白酥的骨骼版。在「形象」中调整所有动作共用的身体比例。",
+  "usage": "functions 定义独立功能的条件与行为。行为支持顺序执行、按优先顺序选择、随机选择及嵌套执行条件；compoundConditions 定义可复用条件，rules 描述同一条件场景的功能执行关系。",
+  "gestureSchema": 1,
+  "variables": {
+    "pat_count": {
+      "name": "摸头次数",
+      "type": "number",
+      "default": 0
+    },
+    "mood": {
+      "name": "心情值",
+      "type": "number",
+      "default": 0
+    }
+  },
+  "compoundConditions": {
+    "c_idle": {
+      "name": "待机中",
+      "description": "角色没有被拖动、抛掷、飞跃，也没有正在吸引食物或前往觅食。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.foodLureActive]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    },
+    "c_ready": {
+      "name": "可以互动",
+      "description": "角色未被拖动、抛掷或飞跃，可用于普通互动的条件判断。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    },
+    "c_throw": {
+      "name": "正在抛掷",
+      "description": "移动及抛掷开关开启，且角色正处于抛掷状态。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.throwEnabled]",
+              "==",
+              true
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "functionGroups": [
+    "待机与移动",
+    "拖动与抛掷",
+    "觅食与投喂",
+    "玩家交互",
+    "角色互动",
+    "角色状态",
+    "环境适应",
+    "首页展示",
+    "食物"
+  ],
+  "functions": {
+    "f001": {
+      "name": "待机",
+      "groups": [
+        "待机与移动"
+      ],
+      "conditions": {
+        "compound": "c_idle"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "蠕动",
+            "炸毛-立毛",
+            "摇头",
+            "趴着",
+            "走路",
+            "扒鱼",
+            "宕机"
+          ],
+          "avoidCurrent": true,
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.moveEnabled]",
+                  "==",
+                  true
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "炸毛-立毛",
+            "摇头",
+            "趴着",
+            "宕机"
+          ],
+          "avoidCurrent": true,
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.config.moveEnabled]",
+                  "==",
+                  false
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "探头",
+            "宕机-探头"
+          ],
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "cycle",
+          "pool": {
+            "t002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t008": {
+              "min": 500,
+              "max": 4000
+            },
+            "t010": {
+              "min": 500,
+              "max": 4000
+            },
+            "t011": {
+              "min": 500,
+              "max": 4000
+            },
+            "t012": {
+              "min": 500,
+              "max": 4000
+            },
+            "t013": {
+              "min": 500,
+              "max": 4000
+            },
+            "t048": {
+              "min": 500,
+              "max": 4000
+            },
+            "t049": {
+              "min": 500,
+              "max": 4000
+            },
+            "t050": {
+              "min": 500,
+              "max": 4000
+            },
+            "t001": {
+              "min": 500,
+              "max": 4000
+            },
+            "t003": {
+              "min": 500,
+              "max": 4000
+            },
+            "t005": {
+              "min": 500,
+              "max": 4000
+            },
+            "t006": {
+              "min": 500,
+              "max": 4000
+            },
+            "t007": {
+              "min": 500,
+              "max": 4000
+            },
+            "t009": {
+              "min": 500,
+              "max": 4000
+            },
+            "t014": {
+              "min": 500,
+              "max": 4000
+            },
+            "t016": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t027": {
+              "min": 500,
+              "max": 4000
+            },
+            "t028": {
+              "min": 500,
+              "max": 4000
+            },
+            "t029": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "t031": {
+              "min": 500,
+              "max": 4000
+            },
+            "t032": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t034": {
+              "min": 500,
+              "max": 4000
+            },
+            "t035": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            },
+            "t040": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f010": {
+      "name": "探头中",
+      "groups": [
+        "待机与移动"
+      ],
+      "conditions": {
+        "event": "physics.snapEntered"
+      },
+      "actions": [
+        {
+          "type": "facing.randomize"
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "探头中"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "cycle",
+          "pool": {
+            "t002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t008": {
+              "min": 500,
+              "max": 4000
+            },
+            "t010": {
+              "min": 500,
+              "max": 4000
+            },
+            "t011": {
+              "min": 500,
+              "max": 4000
+            },
+            "t012": {
+              "min": 500,
+              "max": 4000
+            },
+            "t013": {
+              "min": 500,
+              "max": 4000
+            },
+            "t048": {
+              "min": 500,
+              "max": 4000
+            },
+            "t049": {
+              "min": 500,
+              "max": 4000
+            },
+            "t050": {
+              "min": 500,
+              "max": 4000
+            },
+            "t001": {
+              "min": 500,
+              "max": 4000
+            },
+            "t003": {
+              "min": 500,
+              "max": 4000
+            },
+            "t005": {
+              "min": 500,
+              "max": 4000
+            },
+            "t006": {
+              "min": 500,
+              "max": 4000
+            },
+            "t007": {
+              "min": 500,
+              "max": 4000
+            },
+            "t009": {
+              "min": 500,
+              "max": 4000
+            },
+            "t014": {
+              "min": 500,
+              "max": 4000
+            },
+            "t016": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            },
+            "t027": {
+              "min": 500,
+              "max": 4000
+            },
+            "t028": {
+              "min": 500,
+              "max": 4000
+            },
+            "t029": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "t031": {
+              "min": 500,
+              "max": 4000
+            },
+            "t032": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t034": {
+              "min": 500,
+              "max": 4000
+            },
+            "t035": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            },
+            "t040": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        },
+        {
+          "type": "vibration.play",
+          "duration": 30
+        }
+      ]
+    },
+    "f003": {
+      "name": "拖动角色",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "轻晃提起"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">",
+                  -1.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<",
+                  1.5
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "中速向左提起"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">",
+                  -3.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<=",
+                  -1.5
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "快速向左提起"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.relativeVx]",
+              "<=",
+              -3.5
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "中速向右提起"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  ">=",
+                  1.5
+                ]
+              },
+              {
+                "compare": [
+                  "[self.relativeVx]",
+                  "<",
+                  3.5
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "快速向右提起"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.relativeVx]",
+              ">=",
+              3.5
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "l001": {
+              "min": 500,
+              "max": 4000
+            },
+            "d001": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f008": {
+      "name": "滚动-翻滚",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "翻滚"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ],
+      "enabled": false
+    },
+    "f_roll_wind": {
+      "name": "滚动-风滚草",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "风滚草"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ],
+      "enabled": false
+    },
+    "f_roll_speed": {
+      "name": "滚动-速度",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "翻滚"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.speed]",
+              "<",
+              3000
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "风滚草"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.speed]",
+              ">=",
+              3000
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f009": {
+      "name": "抛掷落地",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "conditions": {
+        "event": "physics.throwEnded"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "落地"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t015": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "d002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t037": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t034": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f019": {
+      "name": "摸摸头－复杂",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "signal": {
+              "event": "input.clicks",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.count]",
+                    "==",
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "variable.set",
+          "variable": "pat_count",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "variable.set",
+          "variable": "mood",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "actions.priority",
+          "actions": [
+            {
+              "type": "actions.sequence",
+              "conditions": {
+                "compare": [
+                  "[self.vars.pat_count]",
+                  ">=",
+                  4
+                ]
+              },
+              "actions": [
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "宕机"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "宕机-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "t003": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t006": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t007": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t013": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t014": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t008": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t017": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t023": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t033": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t029": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t030": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t037": {
+                      "min": 500,
+                      "max": 4000
+                    }
+                  }
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "pat_count",
+                  "operation": "set",
+                  "value": 0
+                }
+              ]
+            },
+            {
+              "type": "actions.sequence",
+              "conditions": {
+                "compare": [
+                  "[self.vars.mood]",
+                  ">=",
+                  5
+                ]
+              },
+              "actions": [
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "高兴"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "高兴-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "t021": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t022": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t019": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "p005": {
+                      "min": 500,
+                      "max": 4000
+                    }
+                  }
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "mood",
+                  "operation": "subtract",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "type": "actions.sequence",
+              "conditions": {
+                "compare": [
+                  "[self.vars.mood]",
+                  "<=",
+                  -3
+                ]
+              },
+              "actions": [
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸头低落"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸头低落-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "t024": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t029": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t030": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t026": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t041": {
+                      "min": 500,
+                      "max": 4000
+                    }
+                  }
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "mood",
+                  "operation": "add",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "type": "actions.sequence",
+              "actions": [
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸摸头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      false
+                    ]
+                  }
+                },
+                {
+                  "type": "animation.set",
+                  "modes": [
+                    "摸摸头-探头"
+                  ],
+                  "interrupt": true,
+                  "conditions": {
+                    "compare": [
+                      "[self.snapped]",
+                      "==",
+                      true
+                    ]
+                  }
+                },
+                {
+                  "type": "thinking.set",
+                  "policy": "hold",
+                  "pool": {
+                    "p001": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "p002": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t018": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t020": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t026": {
+                      "min": 500,
+                      "max": 4000
+                    },
+                    "t040": {
+                      "min": 500,
+                      "max": 4000
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "f_pat_simple": {
+      "name": "摸摸头－简单",
+      "groups": [
+        "玩家交互"
+      ],
+      "enabled": false,
+      "conditions": {
+        "all": [
+          {
+            "signal": {
+              "event": "input.clicks",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.count]",
+                    "==",
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摸摸头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "摸摸头-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "p002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t040": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f020": {
+      "name": "吸引",
+      "groups": [
+        "觅食与投喂"
+      ],
+      "conditions": {
+        "compare": [
+          "[self.foodLureActive]",
+          "==",
+          true
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t020": {
+              "min": 500,
+              "max": 4000
+            },
+            "t019": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f021": {
+      "name": "吸引落空",
+      "groups": [
+        "觅食与投喂"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "food.lureLost"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "variable.set",
+          "variable": "mood",
+          "operation": "subtract",
+          "value": 1
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引落空"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "吸引落空-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            },
+            "t039": {
+              "min": 500,
+              "max": 4000
+            },
+            "p007": {
+              "min": 500,
+              "max": 4000
+            },
+            "p008": {
+              "min": 500,
+              "max": 4000
+            },
+            "p009": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f023": {
+      "name": "吃到食物",
+      "groups": [
+        "觅食与投喂"
+      ],
+      "conditions": {
+        "event": "food.consumed"
+      },
+      "actions": [
+        {
+          "type": "variable.set",
+          "variable": "mood",
+          "operation": "add",
+          "value": 1
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "投食"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "投食-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t021": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "d002": {
+              "min": 500,
+              "max": 4000
+            },
+            "p001": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "p005": {
+              "min": 500,
+              "max": 4000
+            },
+            "t048": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f022": {
+      "name": "支鱼",
+      "groups": [
+        "食物"
+      ],
+      "scope": "food",
+      "conditions": {
+        "any": [
+          {
+            "event": "object.created"
+          },
+          {
+            "event": "food.eaten"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "actions.sequence",
+          "foodPhase": "object.created",
+          "conditions": {
+            "event": "object.created"
+          },
+          "actions": [
+            {
+              "type": "animation.set",
+              "modes": [
+                "食物"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "actions.sequence",
+          "foodPhase": "food.eaten",
+          "conditions": {
+            "event": "food.eaten"
+          },
+          "actions": [
+            {
+              "type": "size.add",
+              "value": 0.03
+            }
+          ]
+        }
+      ],
+      "foodLifecycle": true,
+      "probability": 1
+    },
+    "f016": {
+      "name": "飞跃",
+      "groups": [
+        "待机与移动"
+      ],
+      "conditions": {
+        "compare": [
+          "[self.flying]",
+          "==",
+          true
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "跳起"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t017": {
+              "min": 500,
+              "max": 4000
+            },
+            "t018": {
+              "min": 500,
+              "max": 4000
+            },
+            "t036": {
+              "min": 500,
+              "max": 4000
+            },
+            "t027": {
+              "min": 500,
+              "max": 4000
+            },
+            "t038": {
+              "min": 500,
+              "max": 4000
+            },
+            "l002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t050": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f017": {
+      "name": "飞跃落地",
+      "groups": [
+        "待机与移动"
+      ],
+      "conditions": {
+        "event": "physics.leapLanded"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "趴着"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t034": {
+              "min": 500,
+              "max": 4000
+            },
+            "t022": {
+              "min": 500,
+              "max": 4000
+            },
+            "t030": {
+              "min": 500,
+              "max": 4000
+            },
+            "t035": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t031": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f018": {
+      "name": "觅食移动",
+      "groups": [
+        "觅食与投喂"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.forageTravelActive]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "走路"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t002": {
+              "min": 500,
+              "max": 4000
+            },
+            "t004": {
+              "min": 500,
+              "max": 4000
+            },
+            "t026": {
+              "min": 500,
+              "max": 4000
+            },
+            "t025": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f024": {
+      "name": "首页展示",
+      "groups": [
+        "首页展示"
+      ],
+      "scope": "preview",
+      "conditions": {
+        "all": []
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "炸毛-立毛",
+            "摇头",
+            "趴着",
+            "宕机"
+          ],
+          "conditions": {
+            "compare": [
+              "[self.previewStyle]",
+              "==",
+              "static_pool"
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "蠕动",
+            "摇头",
+            "趴着",
+            "走路",
+            "扒鱼",
+            "宕机"
+          ],
+          "conditions": {
+            "compare": [
+              "[self.previewStyle]",
+              "==",
+              "standby"
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "外出"
+          ],
+          "conditions": {
+            "compare": [
+              "[self.previewStyle]",
+              "==",
+              "summoned"
+            ]
+          }
+        }
+      ]
+    },
+    "f028": {
+      "name": "首页点击反应",
+      "groups": [
+        "首页展示"
+      ],
+      "scope": "preview",
+      "conditions": {
+        "all": [
+          {
+            "event": "input.tap"
+          },
+          {
+            "compare": [
+              "[self.previewPatEnabled]",
+              "==",
+              true
+            ]
+          },
+          {
+            "compare": [
+              "[self.previewStyle]",
+              "!=",
+              "summoned"
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摸摸头"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "f_menu_open": {
+      "name": "打开菜单",
+      "scope": "role",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "any": [
+          {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 30,
+          "conditions": {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "menu.open",
+          "conditions": {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "f040": {
+      "name": "菜单动作",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "menu.actionSelected"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "静坐",
+            "宕机",
+            "摇头",
+            "趴着",
+            "扒鱼",
+            "走路",
+            "蠕动",
+            "翻滚",
+            "高兴"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "off"
+        }
+      ]
+    },
+    "f_mood_recovery": {
+      "name": "心情恢复",
+      "groups": [
+        "角色状态"
+      ],
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "any": [
+              {
+                "event": "role.initialized"
+              },
+              {
+                "signal": {
+                  "event": "timer.ended",
+                  "filters": [
+                    {
+                      "compare": [
+                        "[event.timer]",
+                        "==",
+                        "心情恢复"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "actions.priority",
+          "actions": [
+            {
+              "type": "variable.set",
+              "variable": "mood",
+              "operation": "subtract",
+              "value": 1,
+              "conditions": {
+                "compare": [
+                  "[self.vars.mood]",
+                  ">",
+                  0
+                ]
+              }
+            },
+            {
+              "type": "variable.set",
+              "variable": "mood",
+              "operation": "add",
+              "value": 1,
+              "conditions": {
+                "compare": [
+                  "[self.vars.mood]",
+                  "<",
+                  0
+                ]
+              }
+            }
+          ],
+          "conditions": {
+            "signal": {
+              "event": "timer.ended",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.timer]",
+                    "==",
+                    "心情恢复"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "timer.start",
+          "timer": "心情恢复",
+          "seconds": 60
+        }
+      ]
+    },
+    "f_size_reset_four": {
+      "name": "四击恢复大小",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "signal": {
+          "event": "input.clicks",
+          "filters": [
+            {
+              "compare": [
+                "[event.count]",
+                "==",
+                4
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 30
+        },
+        {
+          "type": "size.reset"
+        }
+      ]
+    },
+    "f_instance_init": {
+      "name": "初始化角色",
+      "groups": [
+        "角色状态"
+      ],
+      "conditions": {
+        "event": "role.instanceCreated"
+      },
+      "actions": []
+    },
+    "f_role_encounter": {
+      "name": "遇到其他角色",
+      "groups": [
+        "角色互动"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "proximity": {
+              "mode": "enter",
+              "targetType": "any",
+              "distance": 1,
+              "unit": "rw"
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "高兴"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "高兴-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
+        },
+        {
+          "type": "variable.set",
+          "variable": "mood",
+          "operation": "add",
+          "value": 1
+        }
+      ]
+    },
+    "f_food_unreachable": {
+      "name": "食物一直够不着",
+      "groups": [
+        "觅食与投喂"
+      ],
+      "conditions": {
+        "signal": {
+          "event": "food.unreachable",
+          "filters": [
+            {
+              "compare": [
+                "[event.seconds]",
+                "==",
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "food.forageAbandon"
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "宕机"
+          ],
+          "interrupt": true
+        },
+        {
+          "type": "thinking.set",
+          "policy": "hold",
+          "pool": {
+            "t014": {
+              "min": 500,
+              "max": 4000
+            },
+            "t033": {
+              "min": 500,
+              "max": 4000
+            },
+            "t023": {
+              "min": 500,
+              "max": 4000
+            },
+            "t024": {
+              "min": 500,
+              "max": 4000
+            },
+            "t041": {
+              "min": 500,
+              "max": 4000
+            }
+          }
+        }
+      ]
+    },
+    "f_landscape_home": {
+      "name": "横屏归位",
+      "enabled": false,
+      "conditions": {
+        "all": [
+          {
+            "event": "environment.orientationChanged"
+          },
+          {
+            "compare": [
+              "[self.orientation]",
+              "==",
+              "landscape"
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "size.set",
+          "value": 1
+        },
+        {
+          "type": "physics.attach",
+          "side": -1
+        }
+      ],
+      "groups": [
+        "环境适应"
+      ]
+    },
+    "f_landscape_quiet": {
+      "name": "横屏安静",
+      "enabled": false,
+      "conditions": {
+        "compare": [
+          "[self.orientation]",
+          "==",
+          "landscape"
+        ]
+      },
+      "actions": [
+        {
+          "type": "food.forageSuppress"
+        },
+        {
+          "type": "food.refreshSuppress"
+        }
+      ],
+      "groups": [
+        "环境适应"
+      ]
+    },
+    "f_food_create_three": {
+      "name": "三击刷新食物",
+      "scope": "role",
+      "enabled": true,
+      "conditions": {
+        "signal": {
+          "event": "input.clicks",
+          "filters": [
+            {
+              "compare": [
+                "[event.count]",
+                "==",
+                3
+              ]
+            }
+          ]
+        }
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 15
+        },
+        {
+          "type": "food.create"
+        }
+      ],
+      "groups": [
+        "玩家交互"
+      ]
+    }
+  },
+  "rules": {
+    "r004": {
+      "conditions": {
+        "compound": "c_ready"
+      },
+      "selection": [
+        {
+          "type": "priority",
+          "functions": [
+            "f020",
+            "f018",
+            "f016",
+            "f001"
+          ]
+        }
+      ]
+    },
+    "r_pat_choice": {
+      "conditions": {
+        "all": [
+          {
+            "signal": {
+              "event": "input.clicks",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.count]",
+                    "==",
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "selection": [
+        {
+          "type": "priority",
+          "functions": [
+            "f_pat_simple",
+            "f019"
+          ]
+        }
+      ]
+    },
+    "r_roll_choice": {
+      "conditions": {
+        "compound": "c_throw"
+      },
+      "selection": [
+        {
+          "type": "priority",
+          "functions": [
+            "f008",
+            "f_roll_wind",
+            "f_roll_speed"
+          ]
+        }
+      ]
+    }
+  },
+  "modeGroups": [
+    "待机",
+    "移动",
+    "拖动与抛掷",
+    "摸摸头",
+    "投喂",
+    "探头",
+    "角色展示",
+    "骨骼动画"
+  ],
+  "modes": {
+    "骨骼待机": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 700
+        }
+      ]
+    },
+    "骨骼趴卧": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "蠕动·1",
+          "delay": 700
+        }
+      ]
+    },
+    "骨骼吸附探头": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "探头·1",
+          "anchorY": 86,
+          "delay": 650
+        },
+        {
+          "pose": "探头·3",
+          "anchorY": 86,
+          "delay": 280
+        }
+      ]
+    },
+    "骨骼提起": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "提起·1",
+          "delay": 350
+        },
+        {
+          "pose": "提起·2",
+          "delay": 350
+        }
+      ]
+    },
+    "骨骼行走": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "走路·1",
+          "delay": 180
+        },
+        {
+          "pose": "走路·2",
+          "delay": 180
+        }
+      ]
+    },
+    "骨骼坐下": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 700
+        }
+      ]
+    },
+    "骨骼小跳": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "骨骼动画"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 180
+        },
+        {
+          "pose": "跳起·1",
+          "delay": 220
+        },
+        {
+          "pose": "idle",
+          "delay": 180
+        }
+      ]
+    },
+    "食物": {
+      "loopMode": "infinite",
+      "groups": [
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": 1000,
+          "verticalAlign": "top",
+          "pose": "支鱼·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "静坐": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 3000,
+        "max": 25000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            2400,
+            10000
+          ],
+          "verticalAlign": "top",
+          "pose": "idle"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "安静·2"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "安静·3"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "安静·2"
+        },
+        {
+          "delay": 120,
+          "pose": "idle"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "炸毛": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 1500
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            240,
+            1000
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛·1"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛·2"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛·3"
+        },
+        {
+          "delay": [
+            120,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "炸毛-立毛": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1500,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            300,
+            600
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛-立毛·1"
+        },
+        {
+          "delay": [
+            150,
+            250
+          ],
+          "verticalAlign": "top",
+          "pose": "炸毛-立毛·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "摸摸头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 4000
+      },
+      "finishCycle": true,
+      "nextMode": "摇头",
+      "groups": [
+        "摸摸头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摸摸头·1"
+        },
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摸摸头·2"
+        },
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摸摸头·3"
+        },
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摸摸头·4"
+        },
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摸摸头·5"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "摇头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 800,
+        "max": 1500
+      },
+      "finishCycle": true,
+      "nextMode": "炸毛",
+      "groups": [
+        "待机",
+        "摸摸头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摇头·1"
+        },
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "verticalAlign": "top",
+          "pose": "摇头·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "落地": {
+      "loopMode": "off",
+      "nextMode": "走动短距离",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            100
+          ],
+          "anchorY": -234,
+          "verticalAlign": "top",
+          "pose": "落地·1"
+        },
+        {
+          "delay": [
+            40,
+            60
+          ],
+          "anchorY": -117,
+          "verticalAlign": "top",
+          "pose": "落地·2"
+        },
+        {
+          "delay": [
+            100,
+            140
+          ],
+          "verticalAlign": "top",
+          "pose": "落地·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "轻晃提起": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            340,
+            370
+          ],
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·1"
+        },
+        {
+          "delay": [
+            340,
+            370
+          ],
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "中速向左提起": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": 200,
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·4"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "快速向左提起": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": 300,
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "中速向右提起": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": 200,
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "快速向右提起": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": 300,
+          "anchorY": 391,
+          "verticalAlign": "top",
+          "pose": "提起·5"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "翻滚": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·1"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·2"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·3"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·4"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·5"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "滚动·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "风滚草": {
+      "loopMode": "infinite",
+      "groups": [
+        "拖动与抛掷"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·1"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·2"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·3"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·4"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·5"
+        },
+        {
+          "delay": [
+            30,
+            34
+          ],
+          "anchorY": 86,
+          "verticalAlign": "center",
+          "pose": "风滚草·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "走动短距离": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 500,
+        "max": 1000
+      },
+      "finishCycle": true,
+      "groups": [
+        "移动"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            40,
+            60
+          ],
+          "verticalAlign": "top",
+          "dx": 4,
+          "pose": "走路·1"
+        },
+        {
+          "delay": [
+            40,
+            60
+          ],
+          "verticalAlign": "top",
+          "dx": 4,
+          "pose": "走路·2"
+        },
+        {
+          "delay": [
+            40,
+            60
+          ],
+          "verticalAlign": "top",
+          "dx": 4,
+          "pose": "走路·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "走路": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 10000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机",
+        "移动"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            70,
+            90
+          ],
+          "verticalAlign": "top",
+          "dx": 7,
+          "pose": "走路·1"
+        },
+        {
+          "delay": [
+            70,
+            90
+          ],
+          "verticalAlign": "top",
+          "dx": 7,
+          "pose": "走路·2"
+        },
+        {
+          "delay": [
+            70,
+            90
+          ],
+          "verticalAlign": "top",
+          "dx": 7,
+          "pose": "走路·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "跳起": {
+      "loopMode": "infinite",
+      "groups": [
+        "移动"
+      ],
+      "keyframes": [
+        {
+          "delay": 400,
+          "anchorY": 0,
+          "verticalAlign": "top",
+          "pose": "跳起·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "蠕动": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 4000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机",
+        "移动"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            40,
+            50
+          ],
+          "verticalAlign": "top",
+          "dx": 1,
+          "pose": "蠕动·2"
+        },
+        {
+          "delay": [
+            200,
+            240
+          ],
+          "verticalAlign": "top",
+          "dx": 14,
+          "pose": "蠕动·1"
+        },
+        {
+          "delay": [
+            180,
+            200
+          ],
+          "dx": 1,
+          "pose": "蠕动·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "探头中": {
+      "loopMode": "off",
+      "groups": [
+        "探头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            70,
+            80
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头·4"
+        },
+        {
+          "delay": [
+            70,
+            80
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头·2"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "摸摸头-探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 3000,
+        "max": 4000
+      },
+      "finishCycle": true,
+      "groups": [
+        "摸摸头",
+        "探头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头摸摸头·1"
+        },
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头摸摸头·2"
+        },
+        {
+          "delay": [
+            100,
+            110
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头摸摸头·3"
+        },
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头摸摸头·4"
+        },
+        {
+          "delay": [
+            105,
+            110
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头摸摸头·5"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "投食": {
+      "loopMode": "off",
+      "nextMode": "高兴",
+      "groups": [
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·1"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·2"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·3"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·4"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·3"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "投食-探头": {
+      "loopMode": "off",
+      "nextMode": "高兴-探头",
+      "groups": [
+        "探头",
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·1"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·2"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·3"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·4"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·3"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·3"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "趴着": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 4000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": 120,
+          "verticalAlign": "top",
+          "pose": "蠕动·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "扒鱼": {
+      "loopMode": "off",
+      "nextMode": "趴着",
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            300,
+            500
+          ],
+          "verticalAlign": "top",
+          "pose": "扒鱼·1"
+        },
+        {
+          "delay": [
+            130,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "扒鱼·2"
+        },
+        {
+          "delay": [
+            160,
+            200
+          ],
+          "verticalAlign": "top",
+          "pose": "扒鱼·3"
+        },
+        {
+          "delay": [
+            130,
+            160
+          ],
+          "verticalAlign": "top",
+          "pose": "扒鱼·4"
+        },
+        {
+          "delay": 70,
+          "verticalAlign": "top",
+          "pose": "扒鱼·5"
+        },
+        {
+          "delay": 70,
+          "dx": -130,
+          "verticalAlign": "top",
+          "pose": "扒鱼·6"
+        },
+        {
+          "delay": 70,
+          "dx": -125,
+          "verticalAlign": "top",
+          "pose": "扒鱼·6"
+        },
+        {
+          "delay": 70,
+          "dx": -120,
+          "verticalAlign": "top",
+          "pose": "扒鱼·6"
+        },
+        {
+          "delay": 500,
+          "dx": -120,
+          "verticalAlign": "top",
+          "pose": "扒鱼·7"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 3000,
+        "max": 25000
+      },
+      "finishCycle": true,
+      "groups": [
+        "探头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            1000,
+            5000
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头·1"
+        },
+        {
+          "delay": [
+            30,
+            40
+          ],
+          "anchorY": 86,
+          "pose": "探头·3"
+        },
+        {
+          "delay": [
+            150,
+            300
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头·2"
+        },
+        {
+          "delay": [
+            30,
+            40
+          ],
+          "anchorY": 86,
+          "pose": "探头·3"
+        },
+        {
+          "delay": 120,
+          "anchorY": 86,
+          "pose": "探头·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "高兴": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·5"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·6"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "verticalAlign": "top",
+          "pose": "投食·7"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "高兴-探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "探头",
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·5"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·6"
+        },
+        {
+          "delay": [
+            90,
+            100
+          ],
+          "anchorY": 86,
+          "verticalAlign": "top",
+          "pose": "探头投食·7"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "外出": {
+      "type": "frames",
+      "loopMode": "infinite",
+      "groups": [
+        "角色展示"
+      ],
+      "frames": [
+        {
+          "delay": 120,
+          "res": "外出/白酥.png"
+        }
+      ]
+    },
+    "吸引": {
+      "loopMode": "infinite",
+      "groups": [
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            350,
+            600
+          ],
+          "pose": "投食吸引·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "吸引-探头": {
+      "loopMode": "infinite",
+      "groups": [
+        "探头",
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": 120,
+          "anchorY": 86,
+          "pose": "探头投食吸引·1"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "吸引落空": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "吸引落空-探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "探头",
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "宕机": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 5000
+      },
+      "finishCycle": true,
+      "groups": [
+        "待机"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "宕机-探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 1000,
+        "max": 5000
+      },
+      "finishCycle": true,
+      "groups": [
+        "探头",
+        "投喂"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "摸头低落": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "摸摸头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "pose": "思考·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    },
+    "摸头低落-探头": {
+      "loopMode": "timed",
+      "duration": {
+        "min": 2000,
+        "max": 3000
+      },
+      "finishCycle": true,
+      "groups": [
+        "摸摸头",
+        "探头"
+      ],
+      "keyframes": [
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·1"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·2"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·3"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·4"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·5"
+        },
+        {
+          "delay": [
+            60,
+            70
+          ],
+          "anchorY": 86,
+          "pose": "探头宕机·6"
+        }
+      ],
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json"
+    }
+  },
+  "thinkingGroups": [
+    "日常",
+    "思考",
+    "喵言喵语",
+    "疑惑",
+    "惊讶",
+    "高兴",
+    "低落",
+    "不满",
+    "食物"
+  ],
+  "thinkings": {
+    "t001": {
+      "text": "你盯着屏幕，而我盯着你，谁又在盯着我们呢？",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t002": {
+      "text": "存在大于本质，但小鱼干先大于一切",
+      "groups": [
+        "日常",
+        "食物"
+      ]
+    },
+    "t003": {
+      "text": "我是谁？我从哪里来？要到哪里去？",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t004": {
+      "text": "喵生三大事：吃饭，睡觉",
+      "groups": [
+        "日常",
+        "食物"
+      ]
+    },
+    "t005": {
+      "text": "如果桌面是无限的，它的尽头在哪里？",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t006": {
+      "text": "今天想通了一个道理，有些道理是想不通的",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t007": {
+      "text": "（此处应有哲学）",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t008": {
+      "text": "我刚刚想到了一个绝妙的计划，但现在已经忘了",
+      "groups": [
+        "日常",
+        "思考"
+      ]
+    },
+    "t009": {
+      "text": "我决定把今天剩下的时间都用来发呆，这是经过深思熟虑的",
+      "groups": [
+        "思考"
+      ]
+    },
+    "t010": {
+      "text": "你忙你的，我……我也忙我的",
+      "groups": [
+        "日常"
+      ]
+    },
+    "t011": {
+      "text": "为什么圆的总是比方的更值得拍？",
+      "groups": [
+        "日常"
+      ]
+    },
+    "t012": {
+      "text": "闭上眼睛的时候，耳朵就变得特别忙",
+      "groups": [
+        "日常"
+      ]
+    },
+    "t013": {
+      "text": "我决定什么都不决定",
+      "groups": [
+        "日常",
+        "思考"
+      ]
+    },
+    "t014": {
+      "text": "等。等。等。等到了。什么？",
+      "groups": [
+        "思考",
+        "疑惑"
+      ]
+    },
+    "t015": {
+      "text": "我刚才觉得自己是一个球，滚来滚去的那种",
+      "groups": [
+        "惊讶"
+      ]
+    },
+    "t016": {
+      "text": "zzzZZZ...",
+      "groups": [
+        "日常"
+      ]
+    },
+    "t017": {
+      "text": "喵？！？",
+      "groups": [
+        "喵言喵语",
+        "疑惑",
+        "惊讶"
+      ]
+    },
+    "t018": {
+      "text": "喵！",
+      "groups": [
+        "喵言喵语",
+        "惊讶"
+      ]
+    },
+    "t019": {
+      "text": "哦呜~ 哦呜~",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "t020": {
+      "text": "哦呜~",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "t021": {
+      "text": "咕噜咕咕噜...",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "t022": {
+      "text": "呼噜……呼噜……",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "t023": {
+      "text": "嗯？",
+      "groups": [
+        "思考",
+        "疑惑"
+      ]
+    },
+    "t024": {
+      "text": "……哦。",
+      "groups": [
+        "低落"
+      ]
+    },
+    "t025": {
+      "text": "咕。",
+      "groups": [
+        "喵言喵语"
+      ]
+    },
+    "t026": {
+      "text": "喵呜。",
+      "groups": [
+        "喵言喵语",
+        "高兴",
+        "低落"
+      ]
+    },
+    "t027": {
+      "text": "哈——",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t028": {
+      "text": "咔。",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t029": {
+      "text": "......",
+      "groups": [
+        "思考",
+        "疑惑",
+        "低落"
+      ]
+    },
+    "t030": {
+      "text": "……",
+      "groups": [
+        "思考",
+        "疑惑",
+        "低落"
+      ]
+    },
+    "t031": {
+      "text": "嗯。",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t032": {
+      "text": "哦。",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t033": {
+      "text": "……？",
+      "groups": [
+        "思考",
+        "疑惑"
+      ]
+    },
+    "t034": {
+      "text": "呼。",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t035": {
+      "text": "唔。",
+      "groups": [
+        "日常",
+        "喵言喵语"
+      ]
+    },
+    "t036": {
+      "text": "……啊。",
+      "groups": [
+        "喵言喵语",
+        "惊讶"
+      ]
+    },
+    "t037": {
+      "text": "(✘_✘)",
+      "groups": [
+        "惊讶"
+      ]
+    },
+    "t038": {
+      "text": "(=°Д°=)",
+      "groups": [
+        "惊讶"
+      ]
+    },
+    "t039": {
+      "text": "(◦`~´◦)",
+      "groups": [
+        "不满"
+      ]
+    },
+    "t040": {
+      "text": "(=^‥^=)",
+      "groups": [
+        "高兴"
+      ]
+    },
+    "t041": {
+      "text": "(⋟﹏⋞)",
+      "groups": [
+        "惊讶",
+        "低落",
+        "不满"
+      ]
+    },
+    "t048": {
+      "text": "……不胖……不胖……",
+      "groups": [
+        "日常",
+        "食物"
+      ]
+    },
+    "t049": {
+      "text": "我会一直看着你",
+      "groups": [
+        "日常"
+      ]
+    },
+    "t050": {
+      "text": "我有驾驶证",
+      "groups": [
+        "日常"
+      ]
+    },
+    "p001": {
+      "text": "喵喵喵",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "p002": {
+      "text": "喵",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    },
+    "p005": {
+      "text": "~o( =∩ω∩= )m",
+      "groups": [
+        "高兴"
+      ]
+    },
+    "p007": {
+      "text": "（｀へ´）",
+      "groups": [
+        "不满"
+      ]
+    },
+    "p008": {
+      "text": "（▼へ▼メ）",
+      "groups": [
+        "不满"
+      ]
+    },
+    "p009": {
+      "text": "(╬◣д◢)",
+      "groups": [
+        "不满"
+      ]
+    },
+    "l001": {
+      "text": "喵？...",
+      "groups": [
+        "喵言喵语",
+        "疑惑"
+      ]
+    },
+    "l002": {
+      "text": "喵？喵？喵？",
+      "groups": [
+        "喵言喵语",
+        "疑惑",
+        "惊讶"
+      ]
+    },
+    "d001": {
+      "text": "喵？.....",
+      "groups": [
+        "喵言喵语",
+        "疑惑",
+        "惊讶"
+      ]
+    },
+    "d002": {
+      "text": "咕噜咕噜....",
+      "groups": [
+        "喵言喵语",
+        "高兴"
+      ]
+    }
+  },
+  "resourceOrder": {},
+  "functionOrder": [
+    "f001",
+    "f010",
+    "f016",
+    "f017",
+    "f003",
+    "f008",
+    "f_roll_wind",
+    "f_roll_speed",
+    "f009",
+    "f020",
+    "f021",
+    "f018",
+    "f023",
+    "f_food_unreachable",
+    "f019",
+    "f_pat_simple",
+    "f_food_create_three",
+    "f_size_reset_four",
+    "f_menu_open",
+    "f040",
+    "f_role_encounter",
+    "f_instance_init",
+    "f_mood_recovery",
+    "f_landscape_home",
+    "f_landscape_quiet",
+    "f024",
+    "f028",
+    "f022"
+  ],
+  "appearance": {
+    "model": "baisu/2"
+  }
+}

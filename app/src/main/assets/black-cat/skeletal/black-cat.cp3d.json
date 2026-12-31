@@ -1,0 +1,149 @@
+{
+  "format": "cakepet.skeletal/1",
+  "renderer": "cursor-run/1",
+  "joints": {
+    "hip": [
+      -17,
+      0,
+      33
+    ],
+    "chest": [
+      11,
+      0,
+      34
+    ],
+    "head": [
+      23,
+      0,
+      58
+    ],
+    "fl": [
+      13,
+      7,
+      5
+    ],
+    "fr": [
+      13,
+      -7,
+      5
+    ],
+    "hl": [
+      -20,
+      7.5,
+      5
+    ],
+    "hr": [
+      -20,
+      -7.5,
+      5
+    ],
+    "tailBase": [
+      -11,
+      0,
+      7
+    ]
+  },
+  "bones": [
+    {
+      "from": "hip",
+      "to": "chest",
+      "radius": 14.5
+    },
+    {
+      "from": "chest",
+      "to": "head",
+      "radius": 13
+    },
+    {
+      "from": "chest",
+      "to": "fl",
+      "radius": 8
+    },
+    {
+      "from": "chest",
+      "to": "fr",
+      "radius": 8
+    },
+    {
+      "from": "hip",
+      "to": "hl",
+      "radius": 9.4
+    },
+    {
+      "from": "hip",
+      "to": "hr",
+      "radius": 9.4
+    },
+    {
+      "from": "hip",
+      "to": "tailBase",
+      "radius": 5.2
+    }
+  ],
+  "poses": {
+    "idle": {
+      "stride": 0,
+      "joints": {}
+    },
+    "run-1": {
+      "stride": 1,
+      "joints": {}
+    },
+    "run-2": {
+      "stride": 2,
+      "joints": {}
+    },
+    "run-3": {
+      "stride": 3,
+      "joints": {}
+    },
+    "run-4": {
+      "stride": 4,
+      "joints": {}
+    },
+    "run-5": {
+      "stride": 5,
+      "joints": {}
+    },
+    "run-6": {
+      "stride": 6,
+      "joints": {}
+    },
+    "run-7": {
+      "stride": 7,
+      "joints": {}
+    },
+    "run-8": {
+      "stride": 8,
+      "joints": {}
+    },
+    "run-9": {
+      "stride": 9,
+      "joints": {}
+    },
+    "run-10": {
+      "stride": 10,
+      "joints": {}
+    },
+    "run-11": {
+      "stride": 11,
+      "joints": {}
+    },
+    "run-12": {
+      "stride": 12,
+      "joints": {}
+    },
+    "run-13": {
+      "stride": 13,
+      "joints": {}
+    },
+    "run-14": {
+      "stride": 14,
+      "joints": {}
+    },
+    "run-15": {
+      "stride": 15,
+      "joints": {}
+    }
+  }
+}

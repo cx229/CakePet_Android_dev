@@ -1,0 +1,1410 @@
+{
+  "format": "cakepet.skeletal/1",
+  "focalLength": 3.4,
+  "scale": 1.7,
+  "yaw": 0.08,
+  "joints": {
+    "tailRoot": [
+      -0.62,
+      -0.4,
+      0
+    ],
+    "tailMid": [
+      -0.83,
+      -0.3,
+      0.02
+    ],
+    "tailTip": [
+      -0.91,
+      -0.2,
+      0.04
+    ],
+    "hip": [
+      -0.38,
+      -0.42,
+      0
+    ],
+    "shoulder": [
+      0.28,
+      -0.34,
+      0
+    ],
+    "neck": [
+      0.39,
+      -0.24,
+      0
+    ],
+    "head": [
+      0.58,
+      -0.23,
+      0
+    ],
+    "earLeft": [
+      0.54,
+      0.01,
+      -0.08
+    ],
+    "earRight": [
+      0.72,
+      -0.01,
+      0.07
+    ],
+    "backLegNear": [
+      -0.42,
+      -0.46,
+      0.15
+    ],
+    "backFootNear": [
+      -0.5,
+      -0.54,
+      0.15
+    ],
+    "backLegFar": [
+      -0.33,
+      -0.46,
+      -0.15
+    ],
+    "backFootFar": [
+      -0.27,
+      -0.54,
+      -0.15
+    ],
+    "frontLegNear": [
+      0.18,
+      -0.46,
+      0.15
+    ],
+    "frontFootNear": [
+      0.1,
+      -0.54,
+      0.15
+    ],
+    "frontLegFar": [
+      0.28,
+      -0.46,
+      -0.15
+    ],
+    "frontFootFar": [
+      0.35,
+      -0.54,
+      -0.15
+    ],
+    "belly": [
+      -0.08,
+      -0.39,
+      0
+    ],
+    "earLeftMid": [
+      0.54,
+      -0.09,
+      0.03
+    ],
+    "earRightMid": [
+      0.66,
+      -0.1,
+      -0.03
+    ],
+    "backToeNear": [
+      -0.34,
+      -0.56,
+      0.15
+    ],
+    "backToeFar": [
+      -0.12,
+      -0.56,
+      -0.15
+    ],
+    "frontToeNear": [
+      0.27,
+      -0.56,
+      0.15
+    ],
+    "frontToeFar": [
+      0.42,
+      -0.54,
+      -0.15
+    ],
+    "muzzle": [
+      0.75,
+      0.16,
+      0
+    ],
+    "headBack": [
+      0.35,
+      -0.23,
+      0
+    ]
+  },
+  "bones": [
+    {
+      "from": "hip",
+      "to": "belly",
+      "radius": 0.24,
+      "radiusTo": 0.29,
+      "part": "body",
+      "depth": 0
+    },
+    {
+      "from": "belly",
+      "to": "shoulder",
+      "radius": 0.29,
+      "radiusTo": 0.25,
+      "part": "body",
+      "depth": 0.01
+    },
+    {
+      "from": "shoulder",
+      "to": "neck",
+      "radius": 0.23,
+      "depth": 0.02,
+      "part": "neck"
+    },
+    {
+      "from": "neck",
+      "to": "head",
+      "radius": 0.19,
+      "depth": 0.03,
+      "part": "neck",
+      "radiusTo": 0.21
+    },
+    {
+      "from": "head",
+      "to": "earLeftMid",
+      "radius": 0.12,
+      "radiusTo": 0.085,
+      "part": "ear",
+      "depth": 0.04
+    },
+    {
+      "from": "earLeftMid",
+      "to": "earLeft",
+      "radius": 0.085,
+      "radiusTo": 0.018,
+      "part": "ear",
+      "depth": 0.05
+    },
+    {
+      "from": "head",
+      "to": "earRightMid",
+      "radius": 0.12,
+      "radiusTo": 0.085,
+      "part": "ear",
+      "depth": 0.04
+    },
+    {
+      "from": "earRightMid",
+      "to": "earRight",
+      "radius": 0.085,
+      "radiusTo": 0.018,
+      "part": "ear",
+      "depth": 0.05
+    },
+    {
+      "from": "tailRoot",
+      "to": "tailMid",
+      "radius": 0.07,
+      "depth": -0.1,
+      "part": "tail"
+    },
+    {
+      "from": "tailMid",
+      "to": "tailTip",
+      "radius": 0.055,
+      "depth": -0.1,
+      "part": "tail"
+    },
+    {
+      "from": "hip",
+      "to": "backLegNear",
+      "radius": 0.085,
+      "depth": 0.14,
+      "part": "body"
+    },
+    {
+      "from": "backLegNear",
+      "to": "backFootNear",
+      "radius": 0.075,
+      "depth": 0.14,
+      "part": "limb"
+    },
+    {
+      "from": "backFootNear",
+      "to": "backToeNear",
+      "radius": 0.068,
+      "radiusTo": 0.035,
+      "part": "paw",
+      "depth": 0.16
+    },
+    {
+      "from": "hip",
+      "to": "backLegFar",
+      "radius": 0.08,
+      "depth": -0.12,
+      "part": "body"
+    },
+    {
+      "from": "backLegFar",
+      "to": "backFootFar",
+      "radius": 0.07,
+      "depth": -0.12,
+      "part": "limb"
+    },
+    {
+      "from": "backFootFar",
+      "to": "backToeFar",
+      "radius": 0.063,
+      "radiusTo": 0.032,
+      "part": "paw",
+      "depth": -0.12
+    },
+    {
+      "from": "shoulder",
+      "to": "frontLegNear",
+      "radius": 0.08,
+      "depth": 0.15,
+      "part": "neck"
+    },
+    {
+      "from": "frontLegNear",
+      "to": "frontFootNear",
+      "radius": 0.07,
+      "depth": 0.15,
+      "part": "limb"
+    },
+    {
+      "from": "frontFootNear",
+      "to": "frontToeNear",
+      "radius": 0.066,
+      "radiusTo": 0.034,
+      "part": "paw",
+      "depth": 0.16
+    },
+    {
+      "from": "shoulder",
+      "to": "frontLegFar",
+      "radius": 0.075,
+      "depth": -0.13,
+      "part": "neck"
+    },
+    {
+      "from": "frontLegFar",
+      "to": "frontFootFar",
+      "radius": 0.065,
+      "depth": -0.13,
+      "part": "limb"
+    },
+    {
+      "from": "frontFootFar",
+      "to": "frontToeFar",
+      "radius": 0.062,
+      "radiusTo": 0.03,
+      "part": "paw",
+      "depth": -0.12
+    },
+    {
+      "from": "headBack",
+      "to": "head",
+      "radius": 0.29,
+      "radiusTo": 0.3,
+      "part": "head",
+      "depth": 0.035
+    }
+  ],
+  "poses": {
+    "idle": {
+      "joints": {}
+    },
+    "walk-a": {
+      "joints": {
+        "backFootNear": [
+          -0.58,
+          -0.52,
+          0.15
+        ],
+        "backFootFar": [
+          -0.18,
+          -0.53,
+          -0.15
+        ],
+        "frontFootNear": [
+          0.2,
+          -0.53,
+          0.15
+        ],
+        "frontFootFar": [
+          0.22,
+          -0.52,
+          -0.15
+        ],
+        "backLegNear": [
+          -0.45,
+          -0.44,
+          0.15
+        ],
+        "backLegFar": [
+          -0.32,
+          -0.43,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.16,
+          -0.43,
+          0.15
+        ],
+        "frontLegFar": [
+          0.3,
+          -0.41,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.42,
+          -0.55,
+          0.15
+        ],
+        "backToeFar": [
+          -0.02,
+          -0.55,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.36,
+          -0.55,
+          0.15
+        ],
+        "frontToeFar": [
+          0.38,
+          -0.55,
+          -0.15
+        ],
+        "tailTip": [
+          -0.84,
+          -0.02,
+          0.05
+        ]
+      }
+    },
+    "walk-b": {
+      "joints": {
+        "backFootNear": [
+          -0.25,
+          -0.53,
+          0.15
+        ],
+        "backFootFar": [
+          -0.39,
+          -0.52,
+          -0.15
+        ],
+        "frontFootNear": [
+          0.02,
+          -0.52,
+          0.15
+        ],
+        "frontFootFar": [
+          0.46,
+          -0.53,
+          -0.15
+        ],
+        "backLegNear": [
+          -0.36,
+          -0.42,
+          0.15
+        ],
+        "backLegFar": [
+          -0.31,
+          -0.43,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.18,
+          -0.4,
+          0.15
+        ],
+        "frontLegFar": [
+          0.34,
+          -0.43,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.09,
+          -0.55,
+          0.15
+        ],
+        "backToeFar": [
+          -0.23,
+          -0.55,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.18,
+          -0.55,
+          0.15
+        ],
+        "frontToeFar": [
+          0.62,
+          -0.55,
+          -0.15
+        ],
+        "tailTip": [
+          -0.93,
+          -0.12,
+          0.02
+        ]
+      }
+    },
+    "sit": {
+      "joints": {
+        "hip": [
+          -0.28,
+          -0.45,
+          0
+        ],
+        "belly": [
+          -0.03,
+          -0.34,
+          0
+        ],
+        "shoulder": [
+          0.1,
+          -0.25,
+          0
+        ],
+        "neck": [
+          0.12,
+          -0.11,
+          0
+        ],
+        "head": [
+          0.14,
+          -0.08,
+          0
+        ],
+        "headBack": [
+          -0.09,
+          -0.08,
+          0
+        ],
+        "earLeft": [
+          0.07,
+          0.19,
+          -0.08
+        ],
+        "earRight": [
+          0.25,
+          0.17,
+          0.07
+        ],
+        "earLeftMid": [
+          0.07,
+          0.09,
+          0.03
+        ],
+        "earRightMid": [
+          0.19,
+          0.08,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.32,
+          -0.38,
+          0.15
+        ],
+        "backFootNear": [
+          -0.06,
+          -0.5,
+          0.15
+        ],
+        "backLegFar": [
+          -0.28,
+          -0.38,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.04,
+          -0.5,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.12,
+          -0.37,
+          0.15
+        ],
+        "frontFootNear": [
+          0.14,
+          -0.52,
+          0.15
+        ],
+        "frontLegFar": [
+          0.2,
+          -0.37,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.22,
+          -0.52,
+          -0.15
+        ],
+        "backToeNear": [
+          0.02,
+          -0.52,
+          0.15
+        ],
+        "backToeFar": [
+          0.04,
+          -0.52,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.3,
+          -0.54,
+          0.15
+        ],
+        "frontToeFar": [
+          0.34,
+          -0.54,
+          -0.15
+        ],
+        "tailRoot": [
+          -0.48,
+          -0.44,
+          0
+        ],
+        "tailMid": [
+          -0.66,
+          -0.34,
+          0.02
+        ],
+        "tailTip": [
+          -0.69,
+          -0.2,
+          0.04
+        ]
+      }
+    },
+    "lie": {
+      "joints": {
+        "hip": [
+          -0.42,
+          -0.49,
+          0
+        ],
+        "belly": [
+          -0.12,
+          -0.47,
+          0
+        ],
+        "shoulder": [
+          0.22,
+          -0.45,
+          0
+        ],
+        "neck": [
+          0.38,
+          -0.39,
+          0
+        ],
+        "head": [
+          0.56,
+          -0.37,
+          0
+        ],
+        "headBack": [
+          0.33,
+          -0.37,
+          0
+        ],
+        "earLeft": [
+          0.51,
+          -0.1,
+          -0.08
+        ],
+        "earRight": [
+          0.69,
+          -0.12,
+          0.07
+        ],
+        "earLeftMid": [
+          0.51,
+          -0.2,
+          0.03
+        ],
+        "earRightMid": [
+          0.63,
+          -0.21,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.5,
+          -0.51,
+          0.15
+        ],
+        "backFootNear": [
+          -0.62,
+          -0.53,
+          0.15
+        ],
+        "backLegFar": [
+          -0.4,
+          -0.51,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.53,
+          -0.53,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.19,
+          -0.5,
+          0.15
+        ],
+        "frontFootNear": [
+          0.22,
+          -0.53,
+          0.15
+        ],
+        "frontLegFar": [
+          0.3,
+          -0.49,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.34,
+          -0.53,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.72,
+          -0.54,
+          0.15
+        ],
+        "backToeFar": [
+          -0.61,
+          -0.54,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.34,
+          -0.55,
+          0.15
+        ],
+        "frontToeFar": [
+          0.46,
+          -0.54,
+          -0.15
+        ],
+        "tailRoot": [
+          -0.62,
+          -0.46,
+          0
+        ],
+        "tailMid": [
+          -0.82,
+          -0.34,
+          0.02
+        ],
+        "tailTip": [
+          -0.94,
+          -0.22,
+          0.04
+        ]
+      }
+    },
+    "probe-rest": {
+      "joints": {
+        "hip": [
+          -0.75,
+          -0.49,
+          0
+        ],
+        "belly": [
+          -0.39,
+          -0.45,
+          0
+        ],
+        "shoulder": [
+          -0.03,
+          -0.4,
+          0
+        ],
+        "neck": [
+          0.2,
+          -0.32,
+          0
+        ],
+        "head": [
+          0.38,
+          -0.28,
+          0
+        ],
+        "headBack": [
+          0.15,
+          -0.28,
+          0
+        ],
+        "earLeft": [
+          0.33,
+          -0.01,
+          -0.08
+        ],
+        "earRight": [
+          0.51,
+          -0.03,
+          0.07
+        ],
+        "earLeftMid": [
+          0.33,
+          -0.11,
+          0.03
+        ],
+        "earRightMid": [
+          0.45,
+          -0.12,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.83,
+          -0.48,
+          0.15
+        ],
+        "backFootNear": [
+          -1.05,
+          -0.53,
+          0.15
+        ],
+        "backLegFar": [
+          -0.75,
+          -0.48,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.98,
+          -0.53,
+          -0.15
+        ],
+        "frontLegNear": [
+          -0.02,
+          -0.44,
+          0.15
+        ],
+        "frontFootNear": [
+          0.03,
+          -0.53,
+          0.15
+        ],
+        "frontLegFar": [
+          0.06,
+          -0.44,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.12,
+          -0.53,
+          -0.15
+        ],
+        "backToeNear": [
+          -1.13,
+          -0.5,
+          0.15
+        ],
+        "backToeFar": [
+          -1.06,
+          -0.5,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.1,
+          -0.52,
+          0.15
+        ],
+        "frontToeFar": [
+          0.18,
+          -0.52,
+          -0.15
+        ],
+        "tailRoot": [
+          -1.02,
+          -0.48,
+          0
+        ],
+        "tailMid": [
+          -1.22,
+          -0.37,
+          0.02
+        ],
+        "tailTip": [
+          -1.35,
+          -0.23,
+          0.04
+        ]
+      }
+    },
+    "probe-peek": {
+      "joints": {
+        "hip": [
+          -0.75,
+          -0.49,
+          0
+        ],
+        "belly": [
+          -0.39,
+          -0.45,
+          0
+        ],
+        "shoulder": [
+          -0.03,
+          -0.4,
+          0
+        ],
+        "neck": [
+          0.25,
+          -0.26,
+          0
+        ],
+        "head": [
+          0.47,
+          -0.22000000000000003,
+          0
+        ],
+        "headBack": [
+          0.24,
+          -0.22000000000000003,
+          0
+        ],
+        "earLeft": [
+          0.42,
+          0.049999999999999996,
+          -0.08
+        ],
+        "earRight": [
+          0.6,
+          0.03,
+          0.07
+        ],
+        "earLeftMid": [
+          0.42,
+          -0.05,
+          0.03
+        ],
+        "earRightMid": [
+          0.54,
+          -0.06,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.83,
+          -0.48,
+          0.15
+        ],
+        "backFootNear": [
+          -1.05,
+          -0.53,
+          0.15
+        ],
+        "backLegFar": [
+          -0.75,
+          -0.48,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.98,
+          -0.53,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.06,
+          -0.38,
+          0.15
+        ],
+        "frontFootNear": [
+          0.03,
+          -0.53,
+          0.15
+        ],
+        "frontLegFar": [
+          0.13,
+          -0.38,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.12,
+          -0.53,
+          -0.15
+        ],
+        "backToeNear": [
+          -1.13,
+          -0.5,
+          0.15
+        ],
+        "backToeFar": [
+          -1.06,
+          -0.5,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.1,
+          -0.52,
+          0.15
+        ],
+        "frontToeFar": [
+          0.18,
+          -0.52,
+          -0.15
+        ],
+        "tailRoot": [
+          -1.02,
+          -0.48,
+          0
+        ],
+        "tailMid": [
+          -1.22,
+          -0.37,
+          0.02
+        ],
+        "tailTip": [
+          -1.35,
+          -0.23,
+          0.04
+        ]
+      }
+    },
+    "lift-low": {
+      "joints": {
+        "hip": [
+          -0.06,
+          -0.37,
+          0
+        ],
+        "belly": [
+          0.01,
+          -0.13,
+          0
+        ],
+        "shoulder": [
+          0.06,
+          0.08,
+          0
+        ],
+        "neck": [
+          0.09,
+          0.26,
+          0
+        ],
+        "head": [
+          0.12,
+          0.34,
+          0
+        ],
+        "headBack": [
+          -0.11,
+          0.34,
+          0
+        ],
+        "earLeft": [
+          0.05,
+          0.59,
+          -0.08
+        ],
+        "earRight": [
+          0.23,
+          0.57,
+          0.07
+        ],
+        "earLeftMid": [
+          0.05,
+          0.49,
+          0.03
+        ],
+        "earRightMid": [
+          0.17,
+          0.48,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.18,
+          -0.22,
+          0.15
+        ],
+        "backFootNear": [
+          -0.28,
+          -0.47,
+          0.15
+        ],
+        "backLegFar": [
+          -0.1,
+          -0.24,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.12,
+          -0.48,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.19,
+          0.02,
+          0.15
+        ],
+        "frontFootNear": [
+          0.08,
+          -0.18,
+          0.15
+        ],
+        "frontLegFar": [
+          0.24,
+          0.01,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.36,
+          -0.15,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.38,
+          -0.51,
+          0.15
+        ],
+        "backToeFar": [
+          -0.22,
+          -0.52,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.02,
+          -0.21,
+          0.15
+        ],
+        "frontToeFar": [
+          0.45,
+          -0.18,
+          -0.15
+        ],
+        "tailRoot": [
+          -0.2,
+          -0.33,
+          0
+        ],
+        "tailMid": [
+          -0.36,
+          -0.12,
+          0.02
+        ],
+        "tailTip": [
+          -0.52,
+          0.1,
+          0.04
+        ]
+      }
+    },
+    "lift-high": {
+      "joints": {
+        "hip": [
+          -0.06,
+          -0.37,
+          0
+        ],
+        "belly": [
+          0.01,
+          -0.13,
+          0
+        ],
+        "shoulder": [
+          0.07,
+          0.12,
+          0
+        ],
+        "neck": [
+          0.12,
+          0.3,
+          0
+        ],
+        "head": [
+          0.14,
+          0.38,
+          0
+        ],
+        "headBack": [
+          -0.09,
+          0.38,
+          0
+        ],
+        "earLeft": [
+          0.05,
+          0.59,
+          -0.08
+        ],
+        "earRight": [
+          0.23,
+          0.57,
+          0.07
+        ],
+        "earLeftMid": [
+          0.05,
+          0.49,
+          0.03
+        ],
+        "earRightMid": [
+          0.17,
+          0.48,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.18,
+          -0.22,
+          0.15
+        ],
+        "backFootNear": [
+          -0.28,
+          -0.47,
+          0.15
+        ],
+        "backLegFar": [
+          -0.1,
+          -0.24,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.12,
+          -0.48,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.19,
+          0.02,
+          0.15
+        ],
+        "frontFootNear": [
+          0.03,
+          -0.1,
+          0.15
+        ],
+        "frontLegFar": [
+          0.24,
+          0.01,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.4,
+          -0.06,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.38,
+          -0.51,
+          0.15
+        ],
+        "backToeFar": [
+          -0.22,
+          -0.52,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.02,
+          -0.21,
+          0.15
+        ],
+        "frontToeFar": [
+          0.45,
+          -0.18,
+          -0.15
+        ],
+        "tailRoot": [
+          -0.2,
+          -0.33,
+          0
+        ],
+        "tailMid": [
+          -0.36,
+          -0.12,
+          0.02
+        ],
+        "tailTip": [
+          -0.59,
+          0.2,
+          0.04
+        ]
+      }
+    },
+    "hop": {
+      "joints": {
+        "hip": [
+          -0.38,
+          -0.16,
+          0
+        ],
+        "belly": [
+          -0.08,
+          -0.1,
+          0
+        ],
+        "shoulder": [
+          0.28,
+          -0.05,
+          0
+        ],
+        "neck": [
+          0.4,
+          0.18,
+          0
+        ],
+        "head": [
+          0.58,
+          0.23,
+          0
+        ],
+        "headBack": [
+          0.35,
+          0.23,
+          0
+        ],
+        "earLeft": [
+          0.54,
+          0.49,
+          -0.08
+        ],
+        "earRight": [
+          0.72,
+          0.47,
+          0.07
+        ],
+        "earLeftMid": [
+          0.54,
+          0.39,
+          0.03
+        ],
+        "earRightMid": [
+          0.66,
+          0.37,
+          -0.03
+        ],
+        "backLegNear": [
+          -0.42,
+          -0.25,
+          0.15
+        ],
+        "backFootNear": [
+          -0.56,
+          -0.37,
+          0.15
+        ],
+        "backLegFar": [
+          -0.33,
+          -0.26,
+          -0.15
+        ],
+        "backFootFar": [
+          -0.18,
+          -0.38,
+          -0.15
+        ],
+        "frontLegNear": [
+          0.18,
+          -0.16,
+          0.15
+        ],
+        "frontFootNear": [
+          0.1,
+          -0.35,
+          0.15
+        ],
+        "frontLegFar": [
+          0.28,
+          -0.16,
+          -0.15
+        ],
+        "frontFootFar": [
+          0.42,
+          -0.37,
+          -0.15
+        ],
+        "backToeNear": [
+          -0.4,
+          -0.39,
+          0.15
+        ],
+        "backToeFar": [
+          -0.02,
+          -0.4,
+          -0.15
+        ],
+        "frontToeNear": [
+          0.26,
+          -0.38,
+          0.15
+        ],
+        "frontToeFar": [
+          0.58,
+          -0.39,
+          -0.15
+        ],
+        "tailRoot": [
+          -0.62,
+          -0.08,
+          0
+        ],
+        "tailMid": [
+          -0.83,
+          0.12,
+          0.02
+        ],
+        "tailTip": [
+          -0.86,
+          0.48,
+          0.05
+        ]
+      }
+    }
+  },
+  "blend": 0.035,
+  "outlineWidth": 0.026,
+  "palette": {
+    "fur": [
+      255,
+      255,
+      255
+    ],
+    "light": [
+      255,
+      255,
+      255
+    ],
+    "shade": [
+      247,
+      247,
+      247
+    ],
+    "outline": [
+      14,
+      17,
+      22
+    ],
+    "eye": [
+      8,
+      10,
+      14
+    ],
+    "pupil": [
+      3,
+      4,
+      7
+    ],
+    "glint": [
+      255,
+      255,
+      255
+    ],
+    "ear": [
+      240,
+      240,
+      240
+    ],
+    "nose": [
+      8,
+      10,
+      14
+    ],
+    "eyeSize": 1.08
+  },
+  "horizontalScale": 0.51
+}

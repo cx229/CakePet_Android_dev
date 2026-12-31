@@ -1,0 +1,557 @@
+{
+  "version": "1.21",
+  "id": "cakepet_cursor_animals",
+  "name": "黑猫 · 骨骼动作",
+  "shortName": "黑猫",
+  "note": "双击撒娇，拖动提起，抛掷翻滚。可在形象页试播所有动作。",
+  "anchorRes": 192,
+  "sourceRes": 1000,
+  "decodeTarget": 256,
+  "appearance": {
+    "animal": "cat",
+    "pattern": "socks",
+    "fur": "09090E",
+    "fur2": "FCF6E6",
+    "inner": "5C3B52",
+    "eyeSize": 1.08,
+    "pupilSize": 0.69,
+    "eye": "FFB92E",
+    "pupil": "050406",
+    "nose": false,
+    "chub": 1,
+    "head": 1.055,
+    "ears": 0.92,
+    "tail": 1,
+    "fluff": 1.12,
+    "accessory": "none",
+    "accessoryColor": "E25853",
+    "outlineWidth": 1,
+    "outline": "FCFBF5",
+    "accent": "FA6887",
+    "word": "喵！"
+  },
+  "modeGroups": [
+    "骨骼动作"
+  ],
+  "modes": {
+    "站立": {
+      "type": "skeletal",
+      "motion": "idle",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "行走": {
+      "type": "skeletal",
+      "motion": "walk",
+      "dx": 2,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "奔跑": {
+      "type": "skeletal",
+      "motion": "run",
+      "dx": 3,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "坐下": {
+      "type": "skeletal",
+      "motion": "sit",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "加载中": {
+      "type": "skeletal",
+      "motion": "loading",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "睡觉": {
+      "type": "skeletal",
+      "motion": "sleep",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "醒来": {
+      "type": "skeletal",
+      "motion": "wake",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "左爪轻拍": {
+      "type": "skeletal",
+      "motion": "leftPaw",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "右爪轻拍": {
+      "type": "skeletal",
+      "motion": "rightPaw",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "双爪扑击": {
+      "type": "skeletal",
+      "motion": "bothPaws",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "提起": {
+      "type": "skeletal",
+      "motion": "drag",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "摔倒": {
+      "type": "skeletal",
+      "motion": "fall",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "撒娇": {
+      "type": "skeletal",
+      "motion": "purr",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "伸懒腰": {
+      "type": "skeletal",
+      "motion": "stretch",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "叫唤": {
+      "type": "skeletal",
+      "motion": "meow",
+      "dx": 0,
+      "loopMode": "off",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "翻滚": {
+      "type": "skeletal",
+      "motion": "roll",
+      "dx": 2,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "玩毛线球": {
+      "type": "skeletal",
+      "motion": "play",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "扑发条鼠": {
+      "type": "skeletal",
+      "motion": "playMouse",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "拍羽毛": {
+      "type": "skeletal",
+      "motion": "playFeather",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    },
+    "抱玩具鱼": {
+      "type": "skeletal",
+      "motion": "playFish",
+      "dx": 0,
+      "loopMode": "infinite",
+      "groups": [
+        "骨骼动作"
+      ]
+    }
+  },
+  "functionGroups": [
+    "待机与移动",
+    "玩家交互",
+    "首页展示"
+  ],
+  "compoundConditions": {
+    "c_ready": {
+      "name": "可以互动",
+      "description": "角色未被拖动、抛掷或飞跃，可用于普通互动的条件判断。",
+      "group": "角色状态",
+      "scope": "role",
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.flying]",
+              "==",
+              false
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "functions": {
+    "stand": {
+      "name": "待机与移动",
+      "groups": [
+        "待机与移动"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "compare": [
+              "[self.dragging]",
+              "==",
+              false
+            ]
+          },
+          {
+            "compare": [
+              "[self.throwing]",
+              "==",
+              false
+            ]
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "站立",
+            "坐下",
+            "睡觉",
+            "玩毛线球",
+            "扑发条鼠",
+            "拍羽毛",
+            "抱玩具鱼"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "行走",
+            "奔跑"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.config.moveEnabled]",
+              "==",
+              true
+            ]
+          }
+        }
+      ]
+    },
+    "drag": {
+      "name": "拖动角色",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "compare": [
+          "[self.dragging]",
+          "==",
+          true
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "提起"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "roll": {
+      "name": "抛掷",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "compare": [
+          "[self.throwing]",
+          "==",
+          true
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "翻滚"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "fall": {
+      "name": "抛掷落地",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "event": "physics.throwEnded"
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摔倒"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "pat": {
+      "name": "摸摸头",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "signal": {
+              "event": "input.clicks",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.count]",
+                    "==",
+                    2
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "撒娇"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "f_menu_open": {
+      "name": "打开菜单",
+      "scope": "role",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "any": [
+          {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "vibration.play",
+          "duration": 30,
+          "conditions": {
+            "signal": {
+              "event": "input.holdReached",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    "==",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "menu.open",
+          "conditions": {
+            "signal": {
+              "event": "input.holdReleased",
+              "filters": [
+                {
+                  "compare": [
+                    "[event.seconds]",
+                    ">=",
+                    0.5
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "f040": {
+      "name": "菜单动作",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "menu.actionSelected"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "站立",
+            "行走",
+            "奔跑",
+            "坐下",
+            "加载中",
+            "睡觉",
+            "醒来",
+            "左爪轻拍",
+            "右爪轻拍",
+            "双爪扑击",
+            "提起",
+            "摔倒",
+            "撒娇",
+            "伸懒腰",
+            "叫唤",
+            "翻滚",
+            "玩毛线球",
+            "扑发条鼠",
+            "拍羽毛",
+            "抱玩具鱼"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "preview": {
+      "name": "首页展示",
+      "scope": "preview",
+      "groups": [
+        "首页展示"
+      ],
+      "conditions": {
+        "all": []
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "站立"
+          ],
+          "interrupt": true
+        }
+      ]
+    }
+  },
+  "thinkings": {}
+}
