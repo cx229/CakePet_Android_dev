@@ -32,12 +32,32 @@ jobs:
         run: |
           sdkmanager --channel=3 'platforms;android-37.0' 'build-tools;37.0.0'
           sdkmanager 'emulator' 'system-images;android-30;default;x86_64'
-          echo no | avdmanager create avd -n rig -k 'system-images;android-30;default;x86_64'
           sudo setfacl -m u:"$USER":rw /dev/kvm
       - name: Check Android JNI, Canvas and GLES output
         run: |
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/cake-avd"
+          mkdir -p "$ANDROID_AVD_HOME/rig.avd"
+          printf 'path=%s/rig.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/rig.ini"
+          cat > "$ANDROID_AVD_HOME/rig.avd/config.ini" <<'AVD'
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.ramSize=2048
+          hw.lcd.width=480
+          hw.lcd.height=800
+          hw.lcd.density=160
+          image.sysdir.1=system-images/android-30/default/x86_64/
+          AVD
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x rig
           "$ANDROID_HOME/emulator/emulator" @rig -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
-          timeout 300 bash -c 'adb wait-for-device; until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..100}; do
+            kill -0 "$pid" || { tail -50 emulator.log; exit 1; }
+            if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          adb shell getprop sys.boot_completed | grep -q 1
           bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest
       - uses: actions/upload-artifact@v4
         if: always()
