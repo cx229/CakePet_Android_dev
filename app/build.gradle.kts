@@ -73,3 +73,16 @@ dependencies {
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)
 }
+
+// Produce the JNI libraries before AGP snapshots its jniLibs inputs.
+val compileCakeRig by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    inputs.files(rootProject.fileTree("rig") {
+        include("*.cs", "*.csproj", "build.sh")
+    })
+    inputs.file("src/main/assets/CatTemplates.json")
+    outputs.dir(layout.buildDirectory.dir("rig"))
+    commandLine("bash", "rig/build.sh")
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rig"))
+tasks.named("preBuild") { dependsOn(compileCakeRig) }

@@ -1,0 +1,115 @@
+using System.Drawing;
+
+using System.Globalization;
+using System.Numerics;
+using System.Text.Json;
+using CakePet.Core;
+
+namespace CakePet.Windows.CursorRig;
+
+internal readonly record struct CatLook(Color Fur,Color Line,Color Iris,Color Pupil,Color Mark,
+    string Pattern,float Stroke,Color IrisTop,Color Pad,bool Gradient,bool WrapPaw,bool WrapTail,bool Pads,string Still,Color Mouth,string Food,bool Yuan,bool Nuomi,bool Bow,bool Snow,bool EarTag,Color Wrap,bool Wolf,bool Visor,
+    bool Coffee,bool Shades,bool Scarf)
+{
+    public string? FishArt=>Food switch {"芝麻酥"=>"Food.Sesame","雪花酥"=>"Food.Snow",_=>null};
+    public bool Milk=>Food=="milk";
+    public Color WrapSeam(bool tail)=>Wrap.ToArgb()==Color.White.ToArgb()
+        ? (tail?Color.FromArgb(155,163,172):Color.FromArgb(160,162,164))
+        : Color.FromArgb(Wrap.R*2/3,Wrap.G/2,Wrap.B/2);
+    public Color Detail=>Snow?Color.FromArgb(160,160,162):Fur.GetBrightness()>.82f&&Line.R<12?Color.FromArgb(42,52,68):Line;
+    public static CatLook Read(JsonElement form)
+    {
+        string Text(string key,string fallback)=>form.ValueKind==JsonValueKind.Object&&
+            form.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:fallback;
+        string preset=Text("preset",Text("still","白酥"));
+        string food=CatTemplates.Food(form);
+        Color Paint(string key)
+        {
+            string hex=Text(key,"").TrimStart('#');
+            if(hex.Length!=6||!int.TryParse(hex,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out var value))
+                value=Convert.ToInt32(CatTemplates.Default(key,key=="mouthColor"?preset:null),16);
+            return Color.FromArgb(value>>16,(value>>8)&255,value&255);
+        }
+        bool Flag(string key)=>form.ValueKind==JsonValueKind.Object&&form.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;
+        float width=form.ValueKind==JsonValueKind.Object&&form.TryGetProperty("lineWidth",out var w)&&
+            w.ValueKind==JsonValueKind.Number&&w.TryGetSingle(out float n)&&float.IsFinite(n)?Math.Clamp(n,.6f,1.6f):1;
+        return new(Paint("furColor"),Paint("outlineColor"),Paint("irisColor"),Paint("pupilColor"),
+            Paint("markColor"),Text("pattern","plain"),11*width,Paint("irisTop"),Paint("padColor"),
+            Flag("gradientEyes"),Flag("wrapPaw"),Flag("wrapTail"),Flag("pads"),
+            Text("still","白酥") switch {"芝麻酥"=>"芝麻酥","元咪"=>"元咪","糯米团"=>"糯米团","雪花酥"=>"雪花酥","狼咪"=>"狼咪","咖啡喵"=>"咖啡喵",_=>"白酥"},Paint("mouthColor"),
+            food,Text("faceStyle","")=="yuan",Text("faceStyle","")=="nuomi",Flag("bow"),
+            Text("faceStyle","")=="snow",Flag("earTag"),Paint("wrapColor"),
+            Text("faceStyle","")=="wolf",Flag("visor"),
+            Text("faceStyle","")=="coffee",Flag("shades"),Flag("scarf"));
+    }
+}
+
+internal sealed partial class CatSurface
+{
+    // Paint inside the deformed contour. Head markings travel with the skull,
+    // the saddle with the spine and the tail bands with the two ribbon edges.
+    private void Coat(List<PointF> points,int joint)
+    {
+        using var skin=new GraphicsPath();
+        skin.AddPolygon(points.ToArray());
+        g.FillPath(fur,skin);
+        if(look.Coffee&&joint==5)CoffeeEars(skin);
+        if(look.Wolf)
+        {
+            if(joint==5)WolfHeadColors(skin);
+            if(look.Pattern=="tabby")
+            {
+                WolfStripes(skin,joint);
+                return;
+            }
+        }
+        if(look.Pattern=="mask"&&joint==5)
+        {
+            var original=g.Save();
+            g.SetClip(skin,CombineMode.Intersect);
+            var head=bones[5];
+            using var transform=new Matrix(head.M11,head.M12,head.M21,head.M22,head.M31,head.M32);
+            using var shade=new SolidBrush(look.Mark);
+            // Project the ellipse into head space using the two actual eye centres.
+            Matrix3x2.Invert(head,out var inv);
+            var a=Vector2.Transform(bones[8].Translation,inv);
+            var b=Vector2.Transform(bones[9].Translation,inv);
+            float radius=Math.Max(1,Math.Abs(b.X-a.X)*.5f);
+            var center=(a+b)*.5f;
+            using var mask=new GraphicsPath();
+            mask.AddEllipse(center.X-radius,center.Y-48,2*radius,96);
+            // Keep the clip and the ellipse in the same coordinate system.
+            mask.Transform(transform);
+            g.FillPath(shade,mask);
+            g.Restore(original);
+            return;
+        }
+        if(look.Pattern is not ("tabby" or "spots"))return;
+        var state=g.Save();
+        g.SetClip(skin,CombineMode.Intersect);
+        var m=bones[joint];
+        using var local=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
+        g.MultiplyTransform(local,MatrixOrder.Prepend);
+        using var brush=new SolidBrush(look.Mark);
+        if(look.Pattern=="spots")
+        {
+            if(joint==5)g.FillEllipse(brush,-206,-215,146,177);
+            else {g.FillEllipse(brush,-166,-125,125,136);g.FillEllipse(brush,-55,-76,57,52);}
+        }
+        else
+        {
+            for(int i=-1;i<=1;i++)
+            {
+                float x=i*(joint==5?51:90);
+                float y=(joint==5?-59:-8)-Math.Abs(i)*20;
+                using var stripe=new GraphicsPath();
+                int w=joint==5?20:33;
+                stripe.AddBezier(x-w,-215,x-w,-130,x-w,y,x,y);
+                stripe.AddBezier(x,y,x+w,y,x+w,-130,x+w,-215);
+                stripe.CloseFigure();
+                g.FillPath(brush,stripe);
+            }
+        }
+        g.Restore(state);
+    }
+}

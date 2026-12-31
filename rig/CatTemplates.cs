@@ -1,0 +1,106 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace CakePet.Core;
+
+public static class CatTemplates
+{
+    private static readonly JsonObject Palettes=Load();
+    private static JsonObject Load()
+    {
+        using var stream=typeof(CatTemplates).Assembly.GetManifestResourceStream("CakePet.CatTemplates")!;
+        return JsonNode.Parse(stream)!.AsObject();
+    }
+    public static string[] Names=>Palettes.Select(p=>p.Key).ToArray();
+    public static string Default(string field)=>Default(field,null);
+    public static string Default(string field,string? preset)=>
+        Palettes[preset!=null&&Palettes.ContainsKey(preset)?preset:"白酥"]![field]!.ToString();
+
+    // Presets supply a default. An explicit selection survives a coat change.
+    public static string Food(JsonElement form)
+    {
+        string Field(string key)=>form.ValueKind==JsonValueKind.Object&&
+            form.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:"";
+        string choice=Field("foodChoice");
+        if(choice is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵")return choice;
+        string art=Field("foodArt");
+        if(art=="咖啡喵"||art==""&&(Field("preset")=="咖啡喵"||Field("faceStyle")=="coffee"))return "咖啡喵";
+        if(art=="狼咪"||art==""&&(Field("preset")=="狼咪"||Field("faceStyle")=="wolf"))return "狼咪";
+        // The initial snow preset inherited sesame art. Explicit choices above still win.
+        if(art=="雪花酥"||art is ("" or "芝麻酥")&&(Field("preset")=="雪花酥"||Field("faceStyle")=="snow"))
+            return "雪花酥";
+        if(art=="糯米团"||art==""&&Field("preset")=="糯米团")return "糯米团";
+        if(art=="芝麻酥"||art==""&&Field("preset")=="芝麻酥")return "芝麻酥";
+        // Early Yuan packages shipped with the white fish placeholder.
+        return art=="milk"||Field("faceStyle")=="yuan"?"milk":"白酥";
+    }
+
+    // Export a complete palette with the package, independent of installed presets.
+    public static void Apply(JsonObject form,string name)
+    {
+        var palette=Palettes[name]?.AsObject()??throw new InvalidDataException("找不到形象模板");
+        form["model"]="baisu/2";
+        form["preset"]=name;
+        form.Remove("faceStyle");
+        form.Remove("bow");
+        form.Remove("earTag");
+        form.Remove("visor");
+        form.Remove("shades");
+        form.Remove("scarf");
+        foreach(var pair in palette)form[pair.Key]=pair.Value?.DeepClone();
+    }
+    // Recognize the unmodified experimental preset. Leave custom colours intact.
+    public static bool OldSesame(JsonElement form)
+    {
+        bool Same(string key,string value)=>form.ValueKind==JsonValueKind.Object&&form.TryGetProperty(key,out var field)&&
+            field.ValueKind==JsonValueKind.String&&field.ValueEquals(value);
+        return Same("preset","芝麻酥")&&Same("pattern","tabby")&&Same("furColor","555666")&&
+            Same("irisColor","FFDC91")&&Same("outlineColor","191921")&&Same("pupilColor","201B23")&&Same("markColor","858595");
+    }
+    public static JsonElement Upgrade(JsonElement form)
+    {
+        // Only migrate the complete, unedited R2 palette. Preserve accessories
+        // and any user-selected colours or switches on custom pets.
+        bool Match(string key,string value)=>form.ValueKind==JsonValueKind.Object&&
+            form.TryGetProperty(key,out var x)&&x.ValueKind==JsonValueKind.String&&x.ValueEquals(value);
+        if(Match("preset","元咪")&&Match("faceStyle","yuan")&&
+            Match("furColor","FFF8EF")&&Match("markColor","FAD9CE"))
+        {
+            var yuan=JsonNode.Parse(form.GetRawText())!.AsObject();
+            foreach(string field in new[]{"furColor","markColor"})
+                yuan[field]=Palettes["元咪"]![field]!.DeepClone();
+            using var upgraded=JsonDocument.Parse(yuan.ToJsonString());return upgraded.RootElement.Clone();
+        }
+        bool previous=Match("preset","芝麻酥")&&Match("pattern","mask")&&Match("furColor","475972")&&
+            Match("markColor","293343")&&Match("irisTop","992331")&&Match("irisColor","FFCE61")&&
+            Match("pupilColor","08070A");
+        if(!OldSesame(form)&&!previous)return form;
+        var obj=JsonNode.Parse(form.GetRawText())!.AsObject();
+        if(previous)
+        {
+            foreach(string key in new[]{"furColor","markColor","irisTop","irisColor","pupilColor"})
+                obj[key]=Palettes["芝麻酥"]![key]!.DeepClone();
+        }
+        else Apply(obj,"芝麻酥");
+        using var doc=JsonDocument.Parse(obj.ToJsonString());
+        return doc.RootElement.Clone();
+    }
+    public static bool NeedsClock(JsonElement form,string mode)
+    {
+        if(!HasAttachments(form))return false;
+        foreach(var item in form.GetProperty("attachments").EnumerateArray())
+        {
+            if(item.ValueKind!=JsonValueKind.Object)continue;
+            if(item.TryGetProperty("mode",out var filter)&&filter.ValueKind==JsonValueKind.String&&
+                !filter.ValueEquals("")&&!filter.ValueEquals(mode))continue;
+            if(item.TryGetProperty("clip",out _)||
+                item.TryGetProperty("res",out var res)&&res.ValueKind==JsonValueKind.String&&
+                res.GetString()!.EndsWith(".gif",StringComparison.OrdinalIgnoreCase))return true;
+            foreach(string key in new[]{"start","duration"})
+                if(item.TryGetProperty(key,out var n)&&n.ValueKind==JsonValueKind.Number&&n.TryGetDouble(out var ms)&&ms>0)return true;
+        }
+        return false;
+    }
+    public static bool HasAttachments(JsonElement form)=>form.ValueKind==JsonValueKind.Object &&
+        form.TryGetProperty("attachments",out var items)&&items.ValueKind==JsonValueKind.Array&&items.GetArrayLength()>0;
+}
