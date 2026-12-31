@@ -152,7 +152,9 @@ class PetService : Service() {
         val roleId: String = "",
         val foodFunctionId: String? = null,
         val foodLifecycle: Boolean = false
-    )
+    ) {
+        internal val queue by lazy { RigPlayback() }
+    }
     private val fishLayers = mutableListOf<FishLayer>()
     private val fishFunctionEngines = mutableMapOf<ImageView, FunctionEngine>()
     // Stable window identities, independent of FishLayer.copy() and of other fingers.
@@ -1436,20 +1438,21 @@ class PetService : Service() {
 
     private fun tickFishModes(dtMs: Long) {
         for (layer in fishLayers) {
-            if (layer.animation?.advance(dtMs)?.changed == true || layer.animation?.skeletal == true) syncFishFrame(layer, roleConfig(layer.roleId))
+            if (layer.animation?.advance(dtMs)?.visualChanged == true) syncFishFrame(layer, roleConfig(layer.roleId))
         }
     }
 
     private fun syncFishFrame(layer: FishLayer, c: PetConfigData) {
         val clip = layer.animation ?: return
-        val bitmap = clip.currentBitmap() ?: return
+        clip.requestBitmap(layer.queue) { bitmap ->
+            if (layer.animation === clip) layer.iv.setImageBitmap(bitmap)
+        }
         val (w, h) = fishDisplaySize(clip, c)
         val (ax, ay) = fishAnchor(clip, w, h)
         val x = (layer.lp.x + layer.frameAnchorX - ax).toInt()
         val y = (layer.lp.y + layer.frameAnchorY - ay).toInt()
         layer.frameAnchorX = ax
         layer.frameAnchorY = ay
-        layer.iv.setImageBitmap(bitmap)
         layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
         if (setWindowGeometry(layer.lp, x, y, w, h)) {
             try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
@@ -2640,7 +2643,7 @@ class PetService : Service() {
         }
         if (disp != null && dlp != null && inst.displayAdded) {
             if (displayChanged) updateDisplay(disp, dlp)
-            disp.invalidate()
+            disp.invalidateIfChanged(displayChanged)
         }
     }
 

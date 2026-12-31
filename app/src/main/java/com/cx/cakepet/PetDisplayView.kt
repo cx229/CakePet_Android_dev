@@ -9,6 +9,14 @@ class PetDisplayView(context: Context, private val petView: PetView) : View(cont
     private var bufferSide = petView.displayBufferSide()
     var displayLeft = 0f
     var displayTop = 0f
+    private var stamp: PetView.DisplayStamp? = null
+    internal fun invalidateIfChanged(geometryChanged: Boolean) {
+        val next = petView.displayStamp()
+        if (geometryChanged || stamp != next) {
+            stamp = next
+            invalidate()
+        }
+    }
     internal fun syncBufferSize() {
         val side = petView.displayBufferSide()
         if (side != bufferSide) { bufferSide = side; requestLayout() }

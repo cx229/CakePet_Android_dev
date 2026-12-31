@@ -18,6 +18,11 @@ class CakePetApplication : Application() {
             private set
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) RigFrames.clear()
+    }
+
     override fun onCreate() {
         super.onCreate()
         appCtx = this

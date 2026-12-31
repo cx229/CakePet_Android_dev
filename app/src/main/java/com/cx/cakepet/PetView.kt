@@ -1778,8 +1778,9 @@ class PetView @JvmOverloads constructor(
         } else if (frameAccumulator >= FRAME_INTERVAL) {
             frameAccumulator = 0f
             val dtMs = (FRAME_INTERVAL * 1000f).toLong().coerceAtLeast(1)
-            if (imageManager.nextFrame(dtMs).changed) {
-                syncCurrentBitmap()
+            val changed = imageManager.nextFrame(dtMs).changed
+            if (changed || (imageManager.skeletal && flying && leapTargetInited)) syncCurrentBitmap()
+            if (changed) {
                 // 帧偏移位移（对齐 PC anchor_pos += offset）：扒鱼这类一次性位移模式
                 // 每帧切换时把当前帧的 dx/dy 累加到物理坐标，实现单循环帧驱动位移。
                 // 镜像支持：图片资源朝右，flipX=true 时显示朝左，位移方向也需反向
@@ -1955,9 +1956,9 @@ class PetView @JvmOverloads constructor(
         val oldSize = getBaseBitmapSize()
         val oldAnchor = getBaseAnchorScaled()
         val (fw, fh) = imageManager.currentBitmapSize()
-        currentBitmap = imageManager.currentBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
+        imageManager.requestBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
             if (flying && leapTargetInited) kotlin.math.hypot(leapTargetX - physics.x, leapTargetY - physics.y) /
-                kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f)
+                kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f) { currentBitmap = it }
         lastFrameW = fw
         lastFrameH = fh
         currentFrameAnchor = imageManager.currentAnchor()
@@ -2756,6 +2757,14 @@ class PetView @JvmOverloads constructor(
     // 渲染输出（共享画布专用）：由 PetStageView 在同一 onDraw 内统一调用，
     // 使“位图 + 位置”在同一次提交中完成，消除浮窗几何(WMS) 与 View 绘制(RenderThread) 的 vsync 竞态。
     // 调用方负责 canvas.translate 到本宠物窗口左上角；本方法在本地 (0,0)-(width,height) 空间内绘制。
+    // Window position is handled by WindowManager. Only changes inside the
+    // display buffer need a new draw, even if physics moves the window.
+    internal data class DisplayStamp(val bitmap: Bitmap?, val rotation: Float, val flip: Boolean,
+                                     val alpha: Float, val scale: Float, val border: Boolean,
+                                     val anchor: Pair<Int, Int>?)
+    internal fun displayStamp() = DisplayStamp(currentBitmap, stateRotation, renderFlipX, petAlpha,
+        scaleFactor, showImageBorder, if (showImageBorder) currentFrameAnchor else null)
+
     fun render(canvas: Canvas) {
         val (fw, fh) = getBaseBitmapSize()
         val rs = computeRenderState() ?: return
@@ -3089,6 +3098,7 @@ class PetView @JvmOverloads constructor(
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         clearHold(); cancelTapSequence(); pressing=false
+        imageManager.cancelRendering()
         imageManager.clearCache()
     }
 

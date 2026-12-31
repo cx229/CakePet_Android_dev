@@ -1682,8 +1682,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private var rigOverlay = false
     private fun editorRig(): RigPack {
         if (rigRoot !== root || rigCache == null) {
-            rigCache = if (linkedReadOnly) RigPack(this, linkedPack.rootPath, RoleSource.ASSETS, root)
-                else RigPack(this, id, RoleSource.FILES, root)
+            val snapshot = JSONObject(root.toString())
+            rigCache = if (linkedReadOnly) RigPack(this, linkedPack.rootPath, RoleSource.ASSETS, snapshot)
+                else RigPack(this, id, RoleSource.FILES, snapshot)
             rigRoot = root
         }
         return requireNotNull(rigCache)
@@ -2415,9 +2416,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setBackgroundResource(R.drawable.bg_thumb_border)
                     val transform = frames.optJSONObject(0)?.optString("transform", "none") ?: "none"
-                    setImageBitmap(thumbnails.getOrPut(source + "|" + transform) {
-                        (if (RigModes.token(source)) editorRig().render(source) else thumb(File(draft, source)))?.let { transformedThumb(it, transform) }
-                    })
+                    bindThumbnail(this, source, transform, thumbnails)
                 }, LinearLayout.LayoutParams(px(54), px(54)))
                 val label = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -3286,9 +3285,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
                 (labels.getChildAt(2) as TextView).text = source
                 val transform = frame.optString("transform", "none")
-                image.setImageBitmap(thumbs.getOrPut(source + "|" + transform) {
-                    (if (RigModes.token(source)) editorRig().render(source) else thumb(File(draft, source)))?.let { transformedThumb(it, transform) }
-                })
+                bindThumbnail(image, source, transform, thumbs)
                 image.scaleX = 1f
                 val at = holder.bindingAdapterPosition - 1
                 select.setOnCheckedChangeListener(null)
@@ -3419,14 +3416,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
     /** Render actual ModeClip state; never infer frame timings from the UI clock. */
     private fun renderModePreview(view: RoleAnimationPreview, manager: ImageModeManager,
                                   clip: ImageModeManager.ModeClip, start: String,
-                                  status: String) {
+                                  status: String, refresh: Boolean = true) {
         val duration = if (clip.debugLoopKind == "timed") {
             val min = clip.debugDurationMinMs ?: 3000L
             val max = clip.debugDurationMaxMs ?: min
             "（$min–${max}ms）"
         } else ""
         view.update(
-            clip.currentBitmap(overlay = rigOverlay && screen == "mode"),
+            view.frameFor(clip, rigOverlay && screen == "mode", refresh),
             manager.previewContentBounds(clip.currentResName, clip.currentVerticalAlign, clip.currentTransform),
             clip.currentAnchor(), clip.debugMotionX, clip.debugMotionY,
             manager.currentPack.anchorRes,
@@ -3476,12 +3473,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val tick = object : Runnable {
             override fun run() {
                 if (screen != "mode" || modeId != key || !view.isAttachedToWindow) return
+                if (!view.isShown || view.windowVisibility != View.VISIBLE) {
+                    handler.postDelayed(this, 250)
+                    return
+                }
                 val step = clip.advance(50, allowModeSwitch = true)
                 renderModePreview(view, manager, clip, key, when {
                     step.ended -> "已结束"
                     step.timerRequested -> "等待调度"
                     else -> "播放中"
-                })
+                }, step.visualChanged)
                 if (!step.ended && !step.timerRequested) handler.postDelayed(this, 50)
             }
         }
@@ -3540,12 +3541,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val runner = object : Runnable {
                 override fun run() {
                     if (!preview.isAttachedToWindow || currentKey() != activeKey) return
+                    if (!preview.isShown || preview.windowVisibility != View.VISIBLE) {
+                        handler.postDelayed(this, 250)
+                        return
+                    }
                     val step = clip.advance(50, allowModeSwitch = true)
                     renderModePreview(preview, manager, clip, activeKey, when {
                         step.ended -> "已结束"
                         step.timerRequested -> "等待调度"
                         else -> "播放中"
-                    })
+                    }, step.visualChanged)
                     if (!step.ended && !step.timerRequested) handler.postDelayed(this, 50)
                 }
             }
@@ -4528,6 +4533,40 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (value.isEmpty()) frame.remove(name)
         else frame.put(name, value.toIntOrNull() ?: throw IllegalArgumentException("$name 请输入整数"))
     }
+    private fun bindThumbnail(view: ImageView, source: String, transform: String,
+                              cache: MutableMap<String, android.graphics.Bitmap?>) {
+        val key = source + "|" + transform
+        if (!RigModes.token(source)) {
+            view.setImageBitmap(cache.getOrPut(key) { thumb(File(draft, source))?.let { transformedThumb(it, transform) } })
+            return
+        }
+        cache[key]?.let { view.setImageBitmap(it); return }
+        // Only a thumbnail that actually enters the viewport needs a native render.
+        view.setImageDrawable(object : android.graphics.drawable.Drawable() {
+            private var requested = false
+            override fun draw(canvas: android.graphics.Canvas) {
+                if (requested || !view.isAttachedToWindow) return
+                requested = true
+                view.post {
+                    if (view.drawable !== this) return@post
+                    if (!view.isAttachedToWindow) { requested = false; return@post }
+                    val pack = editorRig()
+                    RigPlayback().request(null, {
+                        pack.render(source)?.let { transformedThumb(it, transform) }
+                    }) {
+                        if (view.drawable === this && rigCache === pack) {
+                            cache[key] = it
+                            view.setImageBitmap(it)
+                        }
+                    }
+                }
+            }
+            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
+        })
+    }
+
     private fun transformedThumb(source: android.graphics.Bitmap, transform: String): android.graphics.Bitmap {
         if (transform == "none") return source
         val matrix = android.graphics.Matrix()

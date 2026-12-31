@@ -37,6 +37,7 @@ public static unsafe class Bridge
             }
             if(!Packs.TryGetValue(id,out var p))return -1;
             string name=Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
+            if(op==7)return p.Playback(name);
             if(op==1)return p.Modes.ContainsKey(name)?1:0;
             var player=r.ReadInt64();var frame=r.ReadInt32();var age=r.ReadInt32();var duration=r.ReadInt32();
             var now=r.ReadInt64();var x=r.ReadDouble();int facing=r.ReadInt32();float flight=r.ReadSingle();
@@ -44,7 +45,7 @@ public static unsafe class Bridge
             using var w=new BinaryWriter(output,Encoding.UTF8,true);
             Graphics.Output=w;
             try{
-                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op==3,op==4))return -2;
+                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6,op==4,op is 5 or 6))return -2;
                 w.Write(0);return (int)output.Position;
             }finally{Graphics.Output=null!;SkeletalRigAsset.Models=null;}
         }

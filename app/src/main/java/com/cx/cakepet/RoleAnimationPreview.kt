@@ -96,7 +96,34 @@ class RoleAnimationPreview(context: Context) : View(context) {
         return if (nodes.isEmpty()) 1 else
             ((nodes.last().baseline - widthPx / 2f - dp(16f)) / dp(18f)).toInt() + 1
     }
-    fun resetReference() { anchorReferenceSet = false }
+    private val queue by lazy { RigPlayback() }
+    private var bound: ImageModeManager.ModeClip? = null
+    fun resetReference() {
+        anchorReferenceSet = false
+        if (bound != null) queue.cancel()
+        bound = null
+        image = null
+    }
+    override fun onDetachedFromWindow() {
+        resetReference()
+        super.onDetachedFromWindow()
+    }
+    internal fun frameFor(clip: ImageModeManager.ModeClip, overlay: Boolean, refresh: Boolean): Bitmap? {
+        if (bound !== clip) resetReference()
+        else if (!refresh) return image
+        bound = clip
+        if (!clip.skeletal) {
+            queue.cancel()
+            return clip.currentBitmap()
+        }
+        clip.requestBitmap(queue, overlay = overlay) {
+            if (bound === clip && isAttachedToWindow && image !== it) {
+                image = it
+                invalidate()
+            }
+        }
+        return image
+    }
 
     fun update(bitmap: Bitmap?, contentBounds: RectF, at: Pair<Int, Int>,
                offsetX: Int, offsetY: Int, canvasResolution: Int, playback: State) {
@@ -110,8 +137,8 @@ class RoleAnimationPreview(context: Context) : View(context) {
         dx = offsetX
         dy = offsetY
         resolution = canvasResolution.coerceAtLeast(1)
+        if (state.chain != playback.chain) requestLayout()
         state = playback
-        requestLayout()
         invalidate()
     }
     override fun onMeasure(wSpec: Int, hSpec: Int) {

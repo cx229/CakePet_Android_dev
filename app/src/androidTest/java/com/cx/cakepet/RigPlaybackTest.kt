@@ -56,4 +56,104 @@ class RigPlaybackTest {
             assertTrue(visible(manager.staticDisplayFrame()?.first))
         }
     }
+
+    private fun manager(base: String = "baishu-rig") =
+        ImageModeManager(ctx, loadPackMeta(ctx, base, RoleSource.ASSETS))
+
+    @Test fun idleHoldsOneBitmapAndKeepsTheBlink() {
+        val m = manager()
+        val clip = requireNotNull(m.createClip("静坐"))
+        RigFrames.clear()
+        val before = m.rigRenderCount
+        val first = requireNotNull(clip.currentBitmap())
+        repeat(60) {
+            assertFalse(clip.advance(33).visualChanged)
+            assertSame(first, clip.currentBitmap())
+        }
+        assertEquals(1L, m.rigRenderCount - before)
+        assertTrue(clip.previewWait() > 33L)
+        fun nextPose(): Bitmap {
+            assertTrue(clip.advance(clip.debugFrameDurationMs - clip.debugFrameElapsedMs, false).visualChanged)
+            assertTrue(clip.debugFrameDurationMs in 120L..160L)
+            clip.advance(clip.debugFrameDurationMs - 1L, false)
+            return requireNotNull(clip.currentBitmap())
+        }
+        val half = nextPose()
+        val shut = nextPose()
+        assertFalse(first.sameAs(half))
+        assertFalse(half.sameAs(shut))
+        assertTrue(half.sameAs(nextPose()))
+        assertTrue(first.sameAs(nextPose()))
+    }
+
+    @Test fun replaySharesWalkAndRollWithoutSharingTheCursor() {
+        val m = manager()
+        val other = manager()
+        RigFrames.clear()
+        for (name in listOf("走路", "翻滚")) {
+            fun cycle(owner: ImageModeManager): List<Bitmap> {
+                val clip = requireNotNull(owner.createClip(name))
+                val images = mutableListOf<Bitmap>()
+                repeat(clip.debugFrameCount) { i ->
+                    assertEquals(i, clip.currentFrameIndex)
+                    images.add(requireNotNull(clip.currentBitmap()))
+                    clip.advance(clip.debugFrameDurationMs/2 + 1, false)
+                    if (name == "走路") images.add(requireNotNull(clip.currentBitmap()))
+                    clip.advance(clip.debugFrameDurationMs - clip.debugFrameElapsedMs, false)
+                }
+                return images
+            }
+            val first = cycle(m)
+            val warm = m.rigRenderCount
+            assertEquals(6, first.size)
+            first.zip(cycle(other)).forEach { (a,b) -> assertSame(a,b) }
+            assertEquals(warm, m.rigRenderCount)
+            assertNotSame(first.first(), other.createClip(name)!!.currentBitmap(overlay = true))
+        }
+        assertTrue(RigFrames.bytes() in 1..(16 shl 20))
+        RigFrames.clear()
+        assertEquals(0, RigFrames.bytes())
+    }
+
+    @Test fun foodHoldsCarryStaysLiveAndPngStaysIndependent() {
+        val m = manager()
+        val food = requireNotNull(m.createClip("食物"))
+        val still = requireNotNull(food.currentBitmap())
+        repeat(5) {
+            assertFalse(food.advance(1000).visualChanged)
+            assertSame(still, food.currentBitmap())
+        }
+        val carry = requireNotNull(m.createClip("轻晃提起"))
+        val a = requireNotNull(carry.currentBitmap())
+        assertTrue(carry.advance(55).visualChanged)
+        assertNotSame(a, requireNotNull(carry.currentBitmap(x = 65.0)))
+        val png = manager("白酥")
+        val clip = requireNotNull(png.createClip("静坐"))
+        assertFalse(clip.skeletal)
+        val first = requireNotNull(clip.currentBitmap())
+        assertFalse(clip.advance(33).visualChanged)
+        assertSame(first, clip.currentBitmap())
+        assertEquals(0L, png.rigRenderCount)
+    }
+
+    @Test fun cancelledRenderCannotOverwriteNewPlayback() {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val stale = java.util.concurrent.atomic.AtomicBoolean()
+        val correct = java.util.concurrent.atomic.AtomicBoolean()
+        val clip = requireNotNull(manager().createClip("静坐"))
+        val main = android.os.Looper.getMainLooper()
+        RigFrames.clear()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val queue = RigPlayback()
+            clip.requestBitmap(queue) { stale.set(true) }
+            queue.cancel()
+            clip.requestBitmap(queue) {
+                correct.set(android.os.Looper.myLooper() === main && visible(it))
+                done.countDown()
+            }
+        }
+        assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        assertFalse(stale.get())
+        assertTrue(correct.get())
+    }
 }

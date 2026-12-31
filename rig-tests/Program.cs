@@ -40,6 +40,8 @@ foreach (var preset in CatTemplates.Names.Append("black-cat")) {
     foreach(var (name,mode) in modes) {
         if(Call(1,name,w=>{})!=1) throw new Exception("Missing mode " + name);
         if (mode!["type"]?.ToString()!="skeletal") continue;
+        int kind = Call(7,name,w=>{});
+        if(kind < 1 || kind > 5) throw new Exception($"Invalid profile {name} {kind}");
         var keys = mode["keyframes"]?.AsArray();
         int frames = keys?.Count ?? SkeletalMotion.Find(mode["motion"]!.ToString())!.Count;
         for(int i=0;i<frames;i++) {
@@ -48,9 +50,9 @@ foreach (var preset in CatTemplates.Names.Append("black-cat")) {
                 var delay = keys[i]!["delay"]!;
                 duration = (delay is JsonArray a ? a[0] : delay)!.GetValue<int>();
             }
-            foreach(var pass in new[]{2,3}) {
+            foreach(var pass in kind == 3 ? new[]{2,3} : new[]{2,3,5,6}) {
                 var size = Call(pass,name,w=>{
-                    w.Write(id); w.Write(i); w.Write(pass==2?0:duration/2); w.Write(duration);
+                    w.Write(id); w.Write(i); w.Write(pass==2 ? 0 : pass==6 ? duration : duration/2); w.Write(duration);
                     w.Write(now); w.Write(now/10d); w.Write(i%2==0?1:-1); w.Write(-1f); w.Write(256);
                 });
                 if(size<=4||size>=1024*1024) throw new Exception($"Invalid frame {preset} {name}/{i} {size}");

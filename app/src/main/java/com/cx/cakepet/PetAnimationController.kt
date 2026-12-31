@@ -66,10 +66,23 @@ class PetAnimationController(private val assets: ImageModeManager) {
     internal val displayCanvasSide: Int get() = assets.displayCanvasSide
     fun currentBitmapSize(): Pair<Int, Int> = clip?.currentBitmapSize()
         ?: displayFallback()?.first?.let(assets::bitmapLogicalSize) ?: assets.globalMaxSize()
-    private val player = RigPack.nextId()
+    private val player by lazy(LazyThreadSafetyMode.NONE) { RigPack.nextId() }
+    private var renderQueue: RigPlayback? = null
+    internal fun cancelRendering() { renderQueue?.cancel() }
+    internal fun previewWait(): Long = if (frozenDisplay) 500L else clip?.previewWait() ?: 100L
+    internal fun requestBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f, show: (Bitmap?) -> Unit) {
+        val cursor = clip
+        if (cursor == null || !cursor.skeletal) {
+            cancelRendering()
+            show(currentBitmap())
+            return
+        }
+        val queue = renderQueue ?: RigPlayback().also { renderQueue = it }
+        cursor.requestBitmap(queue, player, x, facing, flight) { if (clip === cursor) show(it) }
+    }
     val skeletal get() = clip?.skeletal == true
     fun currentBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f): Bitmap? =
-        clip?.currentBitmap(player, x, facing, flight) ?: displayFallback()?.first
+        clip?.currentBitmap(if (skeletal) player else 0L, x, facing, flight) ?: displayFallback()?.first
     fun currentAnchor(): Pair<Int, Int> = clip?.currentAnchor() ?: displayFallback()?.second ?: (80 to 160)
     fun previewFrame(res: String): Bitmap? = assets.previewFrame(res)
     fun currentResName(): String? = clip?.currentResName
@@ -397,7 +410,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
             if (endMode == null && onConfiguredSelection != null) {
                 val selected = onConfiguredSelection?.invoke() == true
                 if (!selected) { frozenDisplay = true; frameMotionPending = false }
-                return ImageModeManager.FrameStep(selected || step.changed)
+                return ImageModeManager.FrameStep(selected || step.visualChanged || step.changed)
             }
             val desired = endMode ?: activeStateMode() ?: pickStandbyMode(getMode())
             if (desired == current.currentModeId) {
@@ -415,7 +428,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         }
         if (loopBoundary && !queuedLoopBoundary && onConfiguredLoopBoundary?.invoke() == true)
             return ImageModeManager.FrameStep(true)
-        return ImageModeManager.FrameStep(step.changed || skeletal)
+        return ImageModeManager.FrameStep(step.visualChanged || (step.changed && current.hasFrameMotion))
     }
 
     fun clearCache() = assets.clearCache()

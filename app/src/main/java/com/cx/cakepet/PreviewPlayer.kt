@@ -7,6 +7,11 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.widget.ImageView
+import android.os.SystemClock
+import android.view.View
+import android.graphics.drawable.Drawable
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /**
  * 通用动态预览播放器：直接驱动 ImageModeManager 自带的“无重力静止池”状态机，
@@ -62,14 +67,35 @@ class PreviewPlayer(
             engine.dispatch("animation.selection")
             serial != mgr.configuredPlaybackSerial
         }
-        running = true
-        lastTick = System.currentTimeMillis()
-        renderCurrent()
         imageView.contentDescription = "角色预览 · 动画"
-        postTick()
+        startTicks()
         return true
     }
-    private val FRAME_MS = 33L   // 约 30fps 推进状态机，足够平滑且省电
+    private companion object {
+        val owners = WeakHashMap<ImageView, WeakReference<PreviewPlayer>>()
+    }
+    private val tickTask = Runnable { tick() }
+    private val visibleRect = android.graphics.Rect()
+    private val attachment = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = restart()
+        override fun onViewDetachedFromWindow(v: View) = pause()
+    }
+    private fun startTicks() {
+        owners[imageView]?.get()?.stop()
+        owners[imageView] = WeakReference(this)
+        running = true
+        imageView.addOnAttachStateChangeListener(attachment)
+        restart()
+    }
+    private fun pause() {
+        handler.removeCallbacks(tickTask)
+        mgr.cancelRendering()
+        lastTick = 0L
+    }
+    private fun restart() {
+        pause()
+        if (running && imageView.isAttachedToWindow) handler.post(tickTask)
+    }
 
     /** Each source is a normal Functions pool with full frame/chain playback. */
     fun start(source: String = PersonalizationPrefs.STATIC_POOL) {
@@ -91,11 +117,8 @@ class PreviewPlayer(
         mgr.useStaticPool = source == PersonalizationPrefs.STATIC_POOL
         mgr.setActiveStateFunction(path)
         mgr.setMode(startMode)
-        running = true
-        lastTick = System.currentTimeMillis()
-        renderCurrent()
         imageView.contentDescription = "角色预览 · 动画"
-        postTick()
+        startTicks()
     }
 
     fun showBlank() {
@@ -124,17 +147,16 @@ class PreviewPlayer(
         mgr.useStaticPool = true
         mgr.setActiveStateFunction(path)
         mgr.setMode(startMode)
-        running = true
-        lastTick = System.currentTimeMillis()
-        renderCurrent()
         imageView.contentDescription = "已召唤 · 展示动画"
-        postTick()
+        startTicks()
     }
 
     fun stop() {
         running = false
         previewScene = ""
-        handler.removeCallbacksAndMessages(null)
+        pause()
+        imageView.removeOnAttachStateChangeListener(attachment)
+        if (owners[imageView]?.get() === this) owners.remove(imageView)
     }
 
     /** Missing optional summoned preview: do not display a fake sprite. */
@@ -154,36 +176,70 @@ class PreviewPlayer(
     fun triggerPat() {
         if (functionEngine != null) functionEngine.dispatch("input.tap")
         else mgr.modeOf("pat_head", "pat_head")?.let { mgr.playOnce(it) }
-    }
-
-    private fun postTick() {
-        handler.postDelayed({ tick() }, FRAME_MS)
+        restart()
     }
 
     private fun tick() {
-        if (!running) return
-        val now = System.currentTimeMillis()
-        // 真实 dt 推进正式状态机：动作内帧循环、timeNext 定时与随机切换、一次性动作回池
-        // 全部按 modes.json/内建配置执行；changed 为 true 表示帧或动作发生切换，需要重绘。
-        val dt = (now - lastTick).coerceAtLeast(0L)
+        if (!running || !imageView.isAttachedToWindow) return
+        if (!imageView.isShown || imageView.windowVisibility != View.VISIBLE ||
+            !imageView.getLocalVisibleRect(visibleRect)) {
+            pause()
+            handler.postDelayed(tickTask, 250L)
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        val dt = now - lastTick
+        val initial = lastTick == 0L
         lastTick = now
-        val changed = mgr.nextFrame(dt).changed
-        if (changed) renderCurrent()
-        postTick()
+        if (initial || mgr.nextFrame(dt).changed) renderCurrent()
+        handler.postDelayed(tickTask, mgr.previewWait())
     }
 
+    private val sprite by lazy { PreviewSprite(boxPx) }
     private fun renderCurrent() {
-        // Use the same actual frame dimensions and anchor as the live pet.
-        val frame = mgr.currentBitmap() ?: return
         val anchor = mgr.currentAnchor()
-        val logicalSize = mgr.currentBitmapSize()
-        val key = Triple(frame, anchor, logicalSize)
-        if (mgr.skeletal) composedCache.clear()
-        val bmp = composedCache.getOrPut(key) {
-            composePreviewBitmap(frame, boxPx, anchor, logicalSize)
+        val size = mgr.currentBitmapSize()
+        mgr.requestBitmap { frame ->
+            if (!running || frame == null || !imageView.isAttachedToWindow) return@requestBitmap
+            if (mgr.skeletal) {
+                sprite.setFrame(frame, anchor, size)
+                if (imageView.drawable !== sprite) imageView.setImageDrawable(sprite)
+            } else {
+                composedCache.getOrPut(Triple(frame, anchor, size)) {
+                    composePreviewBitmap(frame, boxPx, anchor, size)
+                }?.let { imageView.setImageBitmap(it) }
+            }
         }
-        if (bmp != null) imageView.setImageBitmap(bmp)
     }
+}
+
+// Draw the already cached pose directly into the preview, with the same
+// logical canvas and foot anchor as the original PNG composition.
+private class PreviewSprite(private val box: Int) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dst = RectF()
+    private var frame: Bitmap? = null
+    fun setFrame(bitmap: Bitmap, anchor: Pair<Int, Int>, size: Pair<Int, Int>) {
+        frame = bitmap
+        val left = box / 2f - anchor.first * 1.4f
+        val top = box - anchor.second * 1.4f
+        dst.set(left, top, left + size.first * 1.4f, top + size.second * 1.4f)
+        invalidateSelf()
+    }
+    override fun draw(canvas: Canvas) {
+        val bitmap = frame ?: return
+        val point = canvas.save()
+        canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+        canvas.scale(bounds.width().toFloat()/box, bounds.height().toFloat()/box)
+        canvas.clipRect(0, 0, box, box)
+        canvas.drawBitmap(bitmap, null, dst, paint)
+        canvas.restoreToCount(point)
+    }
+    override fun getIntrinsicWidth() = box
+    override fun getIntrinsicHeight() = box
+    override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
+    override fun setColorFilter(filter: android.graphics.ColorFilter?) { paint.colorFilter = filter; invalidateSelf() }
 }
 
 /**

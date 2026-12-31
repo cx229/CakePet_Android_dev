@@ -7,6 +7,8 @@ import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicLong
@@ -21,19 +23,34 @@ internal class RigPack(
     private val root: JSONObject
 ) {
     companion object {
+        // Simultaneous instances of the same material share read-only inputs
+        // and cached frames, never a cursor, velocity or animation clock.
+        private data class Source(val path: String, val type: RoleSource, val revision: Long)
+        private val sessions by lazy { android.util.LruCache<Source, WeakReference<RigPack>>(12) }
+        @Synchronized fun playback(ctx: Context, base: String, source: RoleSource, root: JSONObject,
+                                   text: String, refresh: Boolean = false): RigPack {
+            val key = Source(base, source, RolePackEditing.revision(base))
+            if (!refresh) sessions.get(key)?.get()?.let { if (it.manifest == text) return it }
+            return RigPack(ctx.applicationContext, base, source, root).also {
+                it.manifest = text
+                sessions.put(key, WeakReference(it))
+            }
+        }
         private val serial = AtomicLong()
         fun nextId() = serial.incrementAndGet()
         private fun buffer(n: Int) = ByteBuffer.allocateDirect(n).order(ByteOrder.LITTLE_ENDIAN)
         private val nested = ThreadLocal.withInitial { buffer(1024 * 1024) }
         private val scratch = ThreadLocal.withInitial { buffer(1024 * 1024) }
     }
-    private val id = nextId()
-    private val availability = mutableMapOf<String, Boolean>()
+    private var manifest: String? = null
+    internal val id = nextId()
+    internal val renders = AtomicLong()
+    private val profiles = ConcurrentHashMap<String, Int>()
     private val pictures = android.util.LruCache<String, Bitmap>(12)
     @Suppress("DEPRECATION")
     private val movies = android.util.LruCache<String, Movie>(4)
     private val side = root.optInt("decodeTarget", 256).coerceIn(128, 512)
-    private var opened = false
+    @Volatile private var opened = false
 
     private fun open(path: String): InputStream {
         require(path.isNotEmpty() && !path.startsWith('/') && !path.contains('\\') &&
@@ -45,7 +62,7 @@ internal class RigPack(
         return file.inputStream()
     }
 
-    private fun load(out: ByteBuffer): Boolean {
+    @Synchronized private fun load(out: ByteBuffer): Boolean {
         val models = JSONObject()
         val modes = root.getJSONObject("modes")
         val paths = mutableSetOf<String>()
@@ -77,13 +94,23 @@ internal class RigPack(
 
     private fun request(op: Int, name: String): ByteBuffer {
         val bytes = name.toByteArray()
-        return buffer(16 + bytes.size + if (op == 1) 0 else 48)
+        return buffer(16 + bytes.size + if (op == 1 || op == 7) 0 else 48)
             .putLong(id).putInt(op).putInt(bytes.size).put(bytes)
     }
 
-    fun ready(res: String): Boolean = availability.getOrPut(RigModes.name(res)) {
-        runCatching { call(request(1, RigModes.name(res)), scratch.get()!!) == 1 }
-            .onFailure { Log.e("CakeRig", "骨骼引擎不可用", it) }.getOrDefault(false)
+    fun ready(res: String): Boolean = profile(RigModes.name(res)) > 0
+    fun profile(name: String): Int = profiles.getOrPut(name) {
+        runCatching { call(request(7, name), scratch.get()!!).coerceAtLeast(0) }
+            .onFailure { Log.e("CakeRig", "骨骼引擎不可用", it) }.getOrDefault(0)
+    }
+
+    // No player history, random timing or screen coordinates enter a cacheable sample.
+    fun sample(key: RigFrames.Key, transform: (Bitmap, String) -> Bitmap): Bitmap? {
+        RigFrames.get(key)?.let { return it }
+        return runCatching {
+            draw(key.mode, key.index, 0, key.age.toLong(), key.duration.toLong(), 0.0,
+                1, -1f, 0, if (key.overlay) 6 else 5)?.let { transform(it, key.transform) }
+        }.onFailure { Log.e("CakeRig", "预渲染失败 $key", it) }.getOrNull()?.also { RigFrames.put(key, it) }
     }
 
     fun render(res: String, player: Long = nextId(), age: Long = 0, delay: Long = 120,
@@ -95,6 +122,7 @@ internal class RigPack(
 
     private fun draw(name: String, frame: Int, player: Long, age: Long, delay: Long, x: Double,
                      facing: Int, flight: Float, now: Long, op: Int): Bitmap? {
+        renders.incrementAndGet()
         val input = request(op, name).putLong(player).putInt(frame).putInt(age.toInt())
             .putInt(delay.toInt()).putLong(now).putDouble(x).putInt(facing).putFloat(flight).putInt(side)
         val out = if (op == 4) nested.get()!! else scratch.get()!!
@@ -120,7 +148,7 @@ internal class RigPack(
     }
 
     @Suppress("DEPRECATION")
-    private fun image(c: Canvas, key: String, width: Float, time: Long, tint: Int, edge: Int, center: Boolean) {
+    @Synchronized private fun image(c: Canvas, key: String, width: Float, time: Long, tint: Int, edge: Int, center: Boolean) {
         val path = when {
             key.startsWith("@Wind.") -> "白酥/风滚草/${key.drop(6)}.png"
             key.startsWith("@Still.") -> "baishu-rig/外出/${key.drop(7)}.png"

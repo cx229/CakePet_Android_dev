@@ -77,9 +77,12 @@ public sealed class RolePackage
                         string res=(rigged?m.GetProperty("rig"):f.GetProperty("res")).GetString()!;
                         if(rigged && !SkeletalRigAsset.IsAsset(res)) throw new InvalidDataException();
                         string pose=f.TryGetProperty("pose",out var p)?p.GetString()??"idle":"idle";
-                        int delay=120;
-                        if(f.TryGetProperty("delay",out var d))delay=(d.ValueKind==JsonValueKind.Array?d[0]:d).GetInt32();
-                        var frame=new Frame(res,new(delay,delay),0,0,-1,null,"bottom","none",pose);
+                        int delay=120,maximum=120;
+                        if(f.TryGetProperty("delay",out var d)){
+                            delay=(d.ValueKind==JsonValueKind.Array?d[0]:d).GetInt32();
+                            maximum=d.ValueKind==JsonValueKind.Array?d[1].GetInt32():delay;
+                        }
+                        var frame=new Frame(res,new(delay,maximum),0,0,-1,null,"bottom","none",pose);
                         if(SkeletalRigAsset.IsAsset(res)){
                             var model=Models[res];var data=model.GetProperty("poses").GetProperty(pose);
                             if(CatPose.IsCat(model)){
@@ -96,13 +99,59 @@ public sealed class RolePackage
             }catch(Exception){ /* Skip the entire broken clip; never shift frame indices. */ }
         }
     }
+    // Query once per mode. Only deterministic, view-independent samples may be
+    // shared. Values are mirrored by RigTimeline in the Android player.
+    public int Playback(string mode)
+    {
+        if(!Modes.TryGetValue(mode,out var clip))return 0;
+        if(SkeletalMotion.FromResource(clip.Frames[0].Resource)!=null)return 5;
+        if(clip.Frames.All(f=>f.Cat==null))return 1;
+        if(HasCatAttachments || clip.Frames.Any(f=>f.Cat is not {} k || k.Drive=="carry" || k.Hang>0))
+            return 3;
+        if(clip.Frames.Any(f=>f.Cat!.Drive=="stride"))return 4;
+        if(clip.Frames.Any(f=>!f.Cat!.Driven && f.Cat.Side*(1-f.Cat.Flat)*(1-f.Cat.Reach)*(1-f.Cat.Dizzy)>0))
+            return 3;
+        return clip.Frames.Count==1 || clip.Frames.All(f=>!f.Cat!.HasBody) ? 1 : 2;
+    }
+
+    // A reproducible sample must not depend on a previous viewer, clock or cache
+    // hit. Keep the authored contact poses exactly, including eyes and tail.
+    static CatPose SampleClip(Mode clip,Frame f,int age,int duration)
+    {
+        var key=f.Cat!;
+        var stride=key.Drive=="stride";
+        if(!stride && (f.Index==0 || age>=duration || !key.HasBody))
+            return key.Timed(f.Mode,0);
+        var track=new CatTransition();
+        long clock=1000;
+        // Warm the locomotion springs across the loop seam. For other poses
+        // only the preceding authored key contributes to the interpolation.
+        for(int back=stride ? 3 : 1;back>0;back--){
+            int i=(f.Index+3*clip.Frames.Count-back)%clip.Frames.Count;
+            var previous=clip.Frames[i];
+            if(previous.Cat is not {} pose)continue;
+            int interval=(int)Math.Clamp(((long)previous.Delay.Min+previous.Delay.Max)/2,1,200);
+            track.Sample(pose,f.Mode,interval,0,clock,true);
+            if(stride)track.Sample(pose,f.Mode,interval,interval/2,clock+interval/2,true);
+            if(stride)clock+=interval;
+        }
+        // Start the key before sampling its elapsed time, so the previous
+        // key's dwell does not count as a step towards the new spring target.
+        if(key.Driven)track.Sample(key,f.Mode,duration,0,clock,true);
+        return track.Sample(key,f.Mode,duration,age,clock+age,true)!;
+    }
+
     readonly Dictionary<long,CatTransition> players=new();
-    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child)
+    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false)
     {
         if(!Modes.TryGetValue(mode,out var clip)||(uint)index>=clip.Frames.Count)return false;
         var f=clip.Frames[index];
         SkeletalRigAsset.Models=Models;
         if(f.Cat is {} key){
+            if(sampled){
+                CatSurface.Draw(SampleClip(clip,f,age,duration),Appearance,side,1,overlay,this);
+                return true;
+            }
             if(!players.TryGetValue(player,out var transition)){
                 if(players.Count>=64)players.Remove(players.Keys.First());
                 players[player]=transition=new();

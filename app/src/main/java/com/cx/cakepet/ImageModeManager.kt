@@ -70,13 +70,15 @@ class ImageModeManager(
         val dx: Int = 0,
         val dy: Int = 0,
         val verticalAlign: String = "bottom",
-        val transform: String = "none"
+        val transform: String = "none",
+        val sampleDuration: Int = 120
     )
 
     /** 帧推进结果：changed=是否换帧。动画只管切图，绝不控制位置（位移由物理循环负责）。 */
     data class FrameStep(val changed: Boolean)
     data class ClipStep(val changed: Boolean, val ended: Boolean = false,
-                        val timerRequested: Boolean = false, val modeChanged: Boolean = false)
+                        val timerRequested: Boolean = false, val modeChanged: Boolean = false,
+                        val visualChanged: Boolean = changed)
 
     /** 一个动画模式 */
     private data class ImageModeDef(
@@ -86,7 +88,8 @@ class ImageModeManager(
         val durationMin: Long? = null,
         val durationMax: Long? = null,
         val finishCycle: Boolean = true,
-        val nextModeName: String? = null
+        val nextModeName: String? = null,
+        val sampleEvery: Int = 1
     ) {
         val loop: Boolean get() = loopMode != "off"
     }
@@ -107,6 +110,7 @@ class ImageModeManager(
     // and cache image-bound results so one broken alternative cannot be selected.
     private val playableModeCache = mutableMapOf<String, Boolean>()
     private var rigPack: RigPack? = null
+    internal val rigRenderCount: Long get() = rigPack?.renders?.get() ?: 0L
     private val imageReadyCache = mutableMapOf<String, Boolean>()
     private fun isPlayableCandidate(start: String): Boolean {
         return playableModeCache.getOrPut(start) {
@@ -186,7 +190,7 @@ class ImageModeManager(
      * 从 assets 下的 JSON 配置加载动画模式（帧序列/延迟/锚点/待机池等）。
      * 解析失败由调用方捕获并回退到内建模式，本函数不抛未处理异常。
      */
-    private fun loadModesFromJson(path: String) {
+    private fun loadModesFromJson(path: String, refresh: Boolean = false) {
         val text = openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
         val root = parseJsonc(text).also(PackSpace::normalize)
         // 包级元数据：全部来自 modes.jsonc 根节点（覆盖 currentPack/Skeleton 默认值，实现资产与程序解耦）。
@@ -203,7 +207,7 @@ class ImageModeManager(
         modes.clear()
         playableModeCache.clear()
         imageReadyCache.clear()
-        rigPack = RigPack(ctx, currentPack.base, currentPack.source, root)
+        rigPack = null
         val modesObj = root.getJSONObject("modes")
         val kit = modesObj.keys()
         while (kit.hasNext()) {
@@ -224,17 +228,26 @@ class ImageModeManager(
                 for (i in 0 until framesArr.length()) {
                     val f = framesArr.getJSONObject(i)
                     val res = f.getString("res")
-                    val delay = parseDelay(f.get("delay"))
+                    val rawDelay = f.get("delay")
+                    val delay = parseDelay(rawDelay)
+                    if (RigModes.token(res) && rigPack == null)
+                        rigPack = RigPack.playback(ctx, currentPack.base, currentPack.source, root, text, refresh)
+                    val duration = if (rawDelay is JSONArray)
+                        (rawDelay.getDouble(0) + rawDelay.getDouble(1)) / 2 else (rawDelay as Number).toDouble()
                     val anchorX = f.optInt("anchorX", -1)
                     val anchorY = if (f.has("anchorY") && !f.isNull("anchorY")) f.getInt("anchorY") else null
                     val dx = if (f.has("dx")) f.getInt("dx") else 0
                     val dy = if (f.has("dy")) f.getInt("dy") else 0
                     val align = f.optString("verticalAlign", "bottom")
                     frames.add(Frame(res, delay, anchorX, anchorY, dx, dy, align,
-                        f.optString("transform", "none")))
+                        f.optString("transform", "none"), duration.toInt().coerceIn(1, 400)))
                 }
                 if (frames.isNotEmpty()) registerMode(ImageModeDef(name, frames, loopMode, durationMin,
-                    durationMax, finishCycle, nextModeName))
+                    durationMax, finishCycle, nextModeName, when (m.optString("motion")) {
+                        "idle", "sit", "sleep" -> 4
+                        "roll", "run", "" -> 1
+                        else -> 2
+                    }))
             } catch (e: Exception) {
                 Log.w("ImageModeManager", "跳过不可播放的可选动作: $name", e)
             }
@@ -386,12 +399,76 @@ class ImageModeManager(
             currentResName + "|" + currentVerticalAlign + "|" + currentTransform
         val currentAnchorX: Int get() = def.frames[frameIndex].anchorX
         val currentAnchorY: Int? get() = def.frames[frameIndex].anchorY
-        private val rigPlayer = RigPack.nextId()
+        private val rigPlayer by lazy(LazyThreadSafetyMode.NONE) { RigPack.nextId() }
+        private var lastDef: ImageModeDef? = null
+        private var lastProfile = 0
         val skeletal: Boolean get() = RigModes.token(currentResName)
-        fun currentBitmap(player: Long = rigPlayer, x: Double = 0.0, facing: Int = 1, flight: Float = -1f, overlay: Boolean = false): Bitmap? =
-            if (skeletal) rigPack?.render(currentResName, player, elapsed, frameDelay, x, facing, flight, overlay = overlay)
-                ?.let { transformBitmap(it, currentTransform) }
-            else loadBitmap(currentResName, currentVerticalAlign, currentTransform)
+        private fun profile(): Int {
+            if (!skeletal) return 0
+            if (lastDef !== def) {
+                lastProfile = rigPack?.profile(def.name) ?: 0
+                lastDef = def
+            }
+            return lastProfile
+        }
+        private fun visualSlot(): Int = RigTimeline.slot(profile(), frameIndex, elapsed, frameDelay,
+            def.frames[frameIndex].sampleDuration)
+
+        // Long holds do not need a 30 Hz preview timer. Still stop at a key or
+        // timed-loop boundary, and leave the service's physics clock alone.
+        internal fun previewWait(): Long {
+            if (!skeletal) return 33L
+            val profile = profile()
+            if (profile == RigTimeline.LIVE || profile == RigTimeline.STRIDE ||
+                profile == RigTimeline.PROCEDURAL ||
+                (profile == RigTimeline.TWEEN && frameIndex != 0 && elapsed < 160)) return 33L
+            val untilTimer = if (def.durationMin != null && !pendingFinish) timeTarget - timeElapsed else Long.MAX_VALUE
+            return minOf(frameDelay - elapsed, untilTimer).coerceIn(16L, 1000L)
+        }
+        private fun key(pack: RigPack, flight: Float, overlay: Boolean): RigFrames.Key? {
+            val kind = profile()
+            if (kind == 0 || kind == RigTimeline.LIVE || flight >= 0f) return null
+            val index = frameIndex - frameIndex % def.sampleEvery
+            val duration = def.frames[index].sampleDuration
+            val age = RigTimeline.sampleAge(kind, index, visualSlot(), duration)
+            return RigFrames.Key(pack.id, def.name, index, age, duration, overlay, currentTransform)
+        }
+
+        // Capture values on the UI thread. A worker must never read a moving cursor.
+        private fun renderer(pack: RigPack, key: RigFrames.Key?, player: Long, x: Double, facing: Int,
+                             flight: Float, overlay: Boolean): () -> Bitmap? {
+            if (key != null) return { pack.sample(key, ::transformBitmap) }
+            val res = currentResName
+            val transform = currentTransform
+            val age = elapsed
+            val duration = frameDelay
+            val now = android.os.SystemClock.uptimeMillis()
+            return { pack.render(res, player, age, duration, x, facing, flight, now, overlay)
+                ?.let { transformBitmap(it, transform) } }
+        }
+
+        internal fun requestBitmap(queue: RigPlayback, player: Long = rigPlayer, x: Double = 0.0,
+                                   facing: Int = 1, flight: Float = -1f, overlay: Boolean = false,
+                                   show: (Bitmap) -> Unit) {
+            if (!skeletal) {
+                queue.cancel()
+                currentBitmap()?.let(show)
+                return
+            }
+            val pack = rigPack ?: return
+            val key = key(pack, flight, overlay)
+            val mode = def
+            queue.request(key, renderer(pack, key, player, x, facing, flight, overlay)) { bitmap ->
+                if (def === mode && rigPack === pack && skeletal) show(bitmap)
+            }
+        }
+
+        fun currentBitmap(player: Long = 0L, x: Double = 0.0, facing: Int = 1, flight: Float = -1f,
+                          overlay: Boolean = false): Bitmap? {
+            if (!skeletal) return loadBitmap(currentResName, currentVerticalAlign, currentTransform)
+            val pack = rigPack ?: return null
+            return renderer(pack, key(pack, flight, overlay), if (player == 0L) rigPlayer else player, x, facing, flight, overlay)()
+        }
         fun currentBitmapSize(): Pair<Int, Int> = rawBitmapSize(currentResName, currentTransform)
         fun currentAnchor(): Pair<Int, Int> = frameAnchor(currentResName,
             currentAnchorX, currentAnchorY, currentVerticalAlign, currentTransform)
@@ -441,6 +518,9 @@ class ImageModeManager(
         /** Frames always play sequentially; only the Mode controls looping and transitions. */
         fun advance(dtMs: Long, allowModeSwitch: Boolean = true): ClipStep {
             if (isEnded || dtMs <= 0L) return ClipStep(false, isEnded)
+            val previousDef = def
+            val previousIndex = frameIndex
+            val previousSlot = if (skeletal) visualSlot() else -1
             var remaining = dtMs
             var changed = false
             var modeChanged = false
@@ -494,7 +574,13 @@ class ImageModeManager(
                     }
                 }
             }
-            return ClipStep(changed, isEnded, timerRequested, modeChanged)
+            val visual = when {
+                !skeletal || previousDef !== def -> changed
+                profile() == RigTimeline.LIVE -> changed || previousSlot != visualSlot()
+                else -> previousIndex / def.sampleEvery != frameIndex / def.sampleEvery ||
+                    previousSlot != visualSlot()
+            }
+            return ClipStep(changed, isEnded, timerRequested, modeChanged, visual)
         }
     }
 
@@ -509,7 +595,8 @@ class ImageModeManager(
         modes.clear()
         playableModeCache.clear()
         imageReadyCache.clear()
-        pack.configPath?.let { loadModesFromJson(it) }
+        rigPack = null
+        pack.configPath?.let { loadModesFromJson(it, refresh) }
         val (w, h) = globalMaxSize()
         globalW = w
         globalH = h
@@ -655,7 +742,15 @@ class ImageModeManager(
     /** Decode source PNG, transform it, then align inside a transparent canvas. */
     private fun loadBitmap(resName: String, alignment: String = "bottom",
                            transform: String = "none"): Bitmap? {
-        if (RigModes.token(resName)) return rigPack?.render(resName)?.let { transformBitmap(it, transform) }
+        if (RigModes.token(resName)) {
+            val pack = rigPack ?: return null
+            val name = RigModes.name(resName)
+            val index = RigModes.index(resName)
+            val duration = modes[name]?.frames?.getOrNull(index)?.sampleDuration ?: return null
+            if (pack.profile(name) == RigTimeline.LIVE)
+                return pack.render(resName)?.let { transformBitmap(it, transform) }
+            return pack.sample(RigFrames.Key(pack.id, name, index, duration, duration, false, transform), ::transformBitmap)
+        }
         val key = Triple(resName, alignment, transform)
         bitmapCache[key]?.let { return it }
         val path = currentPack.resolve(resName) ?: return null
