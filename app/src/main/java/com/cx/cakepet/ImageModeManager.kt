@@ -118,8 +118,8 @@ class ImageModeManager(
                 if (mode.frames.isEmpty()) return@getOrPut false
                 for (frame in mode.frames) {
                     if (frame.resName.isBlank()) return@getOrPut false
-                    val valid = imageReadyCache.getOrPut(frame.resName) {
-                        if (RigModes.token(frame.resName)) rigPack?.ready(frame.resName) == true else {
+                    val valid = imageReadyCache.getOrPut(frame.resName) checkImage@{
+                        if (RigModes.token(frame.resName)) return@checkImage rigPack?.ready(frame.resName) == true
                         val resource = currentPack.resolve(frame.resName)
                         if (resource == null) false else {
                             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -128,7 +128,6 @@ class ImageModeManager(
                                 opts.outWidth > 0 && opts.outHeight > 0
                             }.getOrDefault(false)
                         }
-                    }
                     }
                     if (!valid) return@getOrPut false
                 }

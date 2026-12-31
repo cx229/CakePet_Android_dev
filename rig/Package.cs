@@ -17,7 +17,6 @@ public static class SkeletalRigAsset
     public static bool IsAsset(string path)=>path.EndsWith(".cp3d.json",StringComparison.OrdinalIgnoreCase);
     [ThreadStatic] public static Dictionary<string,JsonElement>? Models;
     public static JsonElement Model(string path)=>Models![path];
-    public static void Invalidate(string path){}
     public static bool Validate(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || root.GetProperty("format").GetString() != "cakepet.skeletal/1") return false;
@@ -76,6 +75,7 @@ public sealed class RolePackage
                     foreach(var f in list.EnumerateArray())
                     {
                         string res=(rigged?m.GetProperty("rig"):f.GetProperty("res")).GetString()!;
+                        if(rigged && !SkeletalRigAsset.IsAsset(res)) throw new InvalidDataException();
                         string pose=f.TryGetProperty("pose",out var p)?p.GetString()??"idle":"idle";
                         int delay=120;
                         if(f.TryGetProperty("delay",out var d))delay=(d.ValueKind==JsonValueKind.Array?d[0]:d).GetInt32();
@@ -110,7 +110,7 @@ public sealed class RolePackage
             var sample=CatTransition.ResolveFacing(this,key,mode,facing)!;
             var pose=transition.Sample(sample,mode,duration,age,now,true)!;
             pose=transition.Follow(pose,x,now,facing)!;
-            if(flight>=0){
+            if(flight>=0 && pose.Reach>.3f){
                 var landing=Math.Clamp(1-flight/.14f,0,1);
                 pose=pose.Flight(Math.Clamp(1-pose.Elapsed/215f,0,1)*(1-landing),landing);
             }

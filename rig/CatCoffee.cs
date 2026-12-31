@@ -6,15 +6,27 @@ namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface
 {
-    private void CoffeeCheeks(List<PointF> rim)
+    private void CoffeeCheeks(List<PointF> rim,float prone)
     {
-        // One point per cheek, on the same path as the face and its ink.
-        ReadOnlySpan<float> tuft=[0,4,11,20,13,6,2,0];
+        // Round the lower face in head space. Keep the ear joins, pen breaks
+        // and chin contact with the ground at their usual contour indices.
+        PointF H(float x,float y)=>At(5,x,y);
+        float chin=164-14*prone,center=15*pose.Side;
+        var jaw=new Contour(rim[40]);
+        jaw.To(H(188,-50),H(199,-19),H(199,20),11);
+        jaw.To(H(199,65),H(173,99),H(134,123),9);
+        jaw.To(H(95,147),H(center+48,chin),H(center,chin));
+        jaw.To(H(center-48,chin),H(-95,147),H(-134,123));
+        jaw.To(H(-173,99),H(-199,65),H(-199,20),9);
+        jaw.To(H(-199,-19),H(-188,-50),rim[120],11);
+        for(int i=1;i<80;i++)rim[40+i]=jaw.Points[i];
+
+        ReadOnlySpan<float> tuft=[1,4,9,5,2];
         for(int i=0;i<tuft.Length;i++)
         {
             var delta=Vector2.TransformNormal(new Vector2(tuft[i],0),bones[5]);
-            rim[52+i]=P(V(rim[52+i])+delta);
-            rim[108-i]=P(V(rim[108-i])-delta);
+            rim[51+i]=P(V(rim[51+i])+delta);
+            rim[109-i]=P(V(rim[109-i])-delta);
         }
     }
 
@@ -50,7 +62,7 @@ internal sealed partial class CatSurface
         PointF H(float x,float y)=>At(5,x,y);
         using var whisker=Stroke(look.Line,5);
         for(int s=-1;s<=1;s+=2)
-            g.DrawBezier(whisker,H(s*175,78),H(s*194,71),H(s*213,72),H(s*231,77));
+            g.DrawBezier(whisker,H(s*177,54),H(s*191,49),H(s*205,48),H(s*221,51));
         if(!look.Shades)return;
         var state=g.Save();
         var head=bones[5];
@@ -72,41 +84,29 @@ internal sealed partial class CatSurface
         g.Restore(state);
     }
 
-    // Work in eye space. The wing follows the outer corner as the lid closes.
-    private void CoffeeEye(int joint,float open)
+    // A round pink eye with a slight lift at the outer corner.
+    private void CoffeeEye(int joint,float open,Brush iris,Brush pupil)
     {
         float sign=joint==8?-1:1;
-        float h=48*open;
+        float h=55*open;
         PointF L(float x,float y)=>new(sign*x,y*h);
         using var eye=new GraphicsPath();
-        eye.AddBezier(L(-50,-.35f),L(-21,-1.08f),L(21,-1.23f),L(51,-.77f));
-        eye.AddBezier(L(51,-.77f),L(59,.32f),L(28,1),L(-1,1));
-        eye.AddBezier(L(-1,1),L(-33,1),L(-52,.45f),L(-50,-.35f));
-        using var white=new SolidBrush(Color.FromArgb(255,231,238));
-        using var iris=new SolidBrush(look.Iris);
-        using var inner=new SolidBrush(look.IrisTop);
-        using var pupil=new SolidBrush(look.Pupil);
-        g.FillPath(white,eye);
+        eye.AddBezier(L(-52,0),L(-52,-.53f),L(-27,-.88f),L(5,-.94f));
+        eye.AddBezier(L(5,-.94f),L(38,-1),L(52,-.71f),L(52,-.13f));
+        eye.AddBezier(L(52,-.13f),L(52,.54f),L(30,1),L(0,1));
+        eye.AddBezier(L(0,1),L(-30,1),L(-52,.55f),L(-52,0));
+        g.FillPath(iris,eye);
         var state=g.Save();
         g.SetClip(eye,CombineMode.Intersect);
-        float x=-5*sign+12*pose.Gaze-5*sign*pose.Hang;
-        float y=-(.18f+.17f*pose.Gaze+.11f*pose.Hang)*h;
-        g.FillEllipse(iris,x-48,y-1.12f*h,96,2.24f*h);
-        g.FillEllipse(inner,x-38,y-.9f*h,76,1.8f*h);
-        g.FillEllipse(pupil,x-29,y-.71f*h,58,1.42f*h);
-        g.FillEllipse(Brushes.White,x-12,y-.29f*h,19,.43f*h);
+        float x=12*pose.Gaze-6*sign*pose.Hang;
+        float y=-(.06f+.16f*pose.Gaze+.1f*pose.Hang)*h;
+        g.FillEllipse(pupil,x-34,y-.69f*h,68,1.38f*h);
+        g.FillEllipse(Brushes.White,x+1,y-.44f*h,21,21*open);
         g.Restore(state);
-        using var rim=Stroke(look.Line,5);
+        using var rim=Stroke(look.Line,8);
         g.DrawPath(rim,eye);
-        using var lash=new GraphicsPath();
-        lash.AddBezier(L(-53,-.29f),L(-24,-1.23f),L(23,-1.32f),L(47,-.99f));
-        lash.AddLine(L(47,-.99f),L(63,-1.05f));
-        lash.AddLine(L(63,-1.05f),L(50,-.36f));
-        lash.AddBezier(L(50,-.36f),L(36,-.98f),L(-11,-1.03f),L(-53,-.29f));
-        using var ink=new SolidBrush(look.Line);
-        g.FillPath(ink,lash);
-        using var brow=Stroke(look.Line,4);
-        g.DrawBezier(brow,L(-33,-1.02f),L(-20,-1.21f),L(4,-1.4f),L(18,-1.38f));
+        using var lash=Stroke(look.Line,10);
+        g.DrawBezier(lash,L(13,-.94f),L(34,-.94f),L(42,-.74f),L(55,-.85f));
     }
 
     private void CoffeeScarf()

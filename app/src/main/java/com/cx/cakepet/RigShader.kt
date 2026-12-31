@@ -27,7 +27,7 @@ internal object RigShader {
 
     private fun shader(type: Int, src: String): Int {
         val id = glCreateShader(type)
-        glShaderSource(id, src)
+        glShaderSource(id, src.trimStart())
         glCompileShader(id)
         val ok = IntArray(1)
         glGetShaderiv(id, GL_COMPILE_STATUS, ok, 0)

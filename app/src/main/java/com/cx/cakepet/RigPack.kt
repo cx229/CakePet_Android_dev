@@ -24,11 +24,13 @@ internal class RigPack(
         private val serial = AtomicLong()
         fun nextId() = serial.incrementAndGet()
         private fun buffer(n: Int) = ByteBuffer.allocateDirect(n).order(ByteOrder.LITTLE_ENDIAN)
+        private val nested = ThreadLocal.withInitial { buffer(1024 * 1024) }
         private val scratch = ThreadLocal.withInitial { buffer(1024 * 1024) }
     }
     private val id = nextId()
     private val availability = mutableMapOf<String, Boolean>()
     private val pictures = android.util.LruCache<String, Bitmap>(12)
+    @Suppress("DEPRECATION")
     private val movies = android.util.LruCache<String, Movie>(4)
     private val side = root.optInt("decodeTarget", 256).coerceIn(128, 512)
     private var opened = false
@@ -95,7 +97,7 @@ internal class RigPack(
                      facing: Int, flight: Float, now: Long, op: Int): Bitmap? {
         val input = request(op, name).putLong(player).putInt(frame).putInt(age.toInt())
             .putInt(delay.toInt()).putLong(now).putDouble(x).putInt(facing).putFloat(flight).putInt(side)
-        val out = if (op == 4) buffer(1024 * 1024) else scratch.get()!!
+        val out = if (op == 4) nested.get()!! else scratch.get()!!
         val length = call(input, out)
         if (length <= 0) return null
         out.limit(length)

@@ -10,6 +10,11 @@ internal object RigModes {
     fun name(res: String) = res.removePrefix(PREFIX).substringAfter('/')
     fun index(res: String) = res.removePrefix(PREFIX).substringBefore('/').toInt()
     fun skeletal(m: JSONObject) = m.has("motion") || m.has("keyframes") || m.optString("type") == "skeletal"
+    private fun defaultStep(id: String) = when (id) {
+        "walk", "roll" -> 2
+        "run" -> 3
+        else -> 0
+    }
     val durations = linkedMapOf(
         "idle" to 4000,
         "walk" to 700,
@@ -41,7 +46,7 @@ internal object RigModes {
             return JSONArray().apply {
                 for (ms in 0 until duration step 25) put(JSONObject()
                     .put("res", "$PREFIX${ms/25}/$name").put("delay", minOf(25, duration-ms))
-                    .put("dx", m.optInt("dx")).put("dy", m.optInt("dy")))
+                    .put("dx", m.optInt("dx", defaultStep(motion))).put("dy", m.optInt("dy")))
             }
         }
         raw ?: return null

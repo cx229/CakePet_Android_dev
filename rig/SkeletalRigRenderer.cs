@@ -22,13 +22,11 @@ internal static class SkeletalRigRenderer
     private sealed record Model(Dictionary<string,V> Joints,Bone[] Bones,float Yaw,float Focal,float Scale,float XScale,float Blend,float Outline,Rgb Fur,Rgb Light,Rgb Shade,Rgb Edge,Rgb Eye,Rgb Pupil,Rgb Glint,Rgb Ear,Rgb Nose,float EyeSize);
     private readonly record struct Segment(float Ax,float Ay,float Az,float Bx,float By,float Bz,float Ra,float Rb,float Depth,string Part,Rgb Color);
     private static readonly Dictionary<string,Model> Models=new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<(string,string,int,int),byte[]> Cache=new();
 
     public static byte[] Render(string path,string? pose,int side,int facing, CursorRig.Style? appearance = null, JsonElement form = default)
     {
         pose=string.IsNullOrWhiteSpace(pose)?"idle":pose;
-        var full=path;var key=(full,pose,side,facing);
-        
+        var full=path;
         var root=CakePet.Core.SkeletalRigAsset.Model(full);var poseRoot=root.GetProperty("poses").GetProperty(pose);
         if (root.TryGetProperty("renderer", out var renderer) && renderer.ValueEquals("cursor-run/1"))
             return CursorRig.RunCycle.Render(poseRoot, side, facing, appearance);
@@ -67,19 +65,6 @@ internal static class SkeletalRigRenderer
         }
         DrawFace(pixels,side,model,joints,yaw,facing);
         Graphics.Raster(pixels);return pixels;
-    }
-
-    private static long cachedBytes;
-    private static byte[] SaveFrame((string,string,int,int) key, byte[] pixels)
-    {
-        if (Cache.Count >= 192 || cachedBytes + pixels.LongLength > 48L * 1024 * 1024)
-        {
-            Cache.Clear();
-            cachedBytes = 0;
-        }
-        Cache[key] = pixels;
-        cachedBytes += pixels.LongLength;
-        return pixels;
     }
 
     private static List<Segment> BuildSegments(Model model,Dictionary<string,V> joints,float yaw,int side)
@@ -185,5 +170,6 @@ internal static class SkeletalRigRenderer
     private static float SmoothStep(float a,float b,float x){float t=Math.Clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);}
     private static byte Byte(float x)=>(byte)Math.Clamp((int)MathF.Round(x),0,255);
     private static Rgb Mix(Rgb a,Rgb b,float t)=>new(Byte(a.R+(b.R-a.R)*t),Byte(a.G+(b.G-a.G)*t),Byte(a.B+(b.B-a.B)*t));
-    public static void Invalidate(string path){var full=path;CakePet.Core.SkeletalRigAsset.Invalidate(full);Models.Remove(full);foreach(var key in Cache.Keys.Where(k=>string.Equals(k.Item1,full,StringComparison.OrdinalIgnoreCase)).ToArray())if(Cache.Remove(key,out var removed))cachedBytes-=removed.LongLength;}
+    public static void Invalidate(string path) => Models.Remove(path);
+
 }
