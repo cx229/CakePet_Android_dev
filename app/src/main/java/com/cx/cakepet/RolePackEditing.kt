@@ -101,13 +101,20 @@ object RolePackEditing {
     fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String): String =
         duplicate(ctx, source, displayName, newId())
 
-    internal fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String, id: String): String {
+    fun createRig(ctx: Context, display: String, name: String): String {
+        val folder = if (name == "黑猫") "black-cat" else "baishu-rig"
+        return duplicate(ctx, RoleDescriptor(folder, name, folder, -1), display, newId(), name)
+    }
+
+    internal fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String, id: String,
+                           preset: String? = null): String {
         require(displayName.isNotBlank() && displayName.length <= 60) { "请填写有效的素材包名称" }
         val target = dir(ctx, id)
         try {
             if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
             else check(dir(ctx, source.rootPath).copyRecursively(target))
             val json = prepareEditable(target, id, displayName.trim())
+            if (preset != null && preset != "黑猫") RigPresets.apply(ctx, json, preset)
             // A copied template already has a name: the dialog input must win.
             json.put("name", displayName.trim())
             File(target, "modes.jsonc").let { manifest ->

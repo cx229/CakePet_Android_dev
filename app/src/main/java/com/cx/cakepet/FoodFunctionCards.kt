@@ -48,11 +48,12 @@ internal object FoodFunctionCards {
             val actions = if (FoodLifecycle.isLifecycle(fn)) FoodLifecycle.stageOrNull(fn,FoodLifecycle.CREATED)?.optJSONArray("actions") else fn.optJSONArray("actions")
             val mode = ActionTree.leaves(actions).filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.firstOrNull()
-            val res = mode?.let { root.optJSONObject("modes")?.optJSONObject(it)?.optJSONArray("frames")?.optJSONObject(0)?.optString("res") }
+            val res = mode?.let { key -> root.optJSONObject("modes")?.optJSONObject(key)?.let { RigModes.frames(key, it) }?.optJSONObject(0)?.optString("res") }
             val image = ImageView(host).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 val bitmap = res?.takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." } }?.let { path ->
                     runCatching {
+                        if (RigModes.token(path)) return@runCatching RigPack(host, pack.rootPath, pack.source, root).render(path)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         openPackResource(host,pack.rootPath,pack.source,path)?.use { BitmapFactory.decodeStream(it,null,bounds) }
                         var sample = 1

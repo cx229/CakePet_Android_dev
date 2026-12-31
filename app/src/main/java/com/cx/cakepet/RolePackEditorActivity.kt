@@ -313,7 +313,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun linkedReadonlyMode(key: String) {
         val mode = root.optJSONObject("modes")?.optJSONObject(key) ?: return
         editor(key, compact = true, readOnly = true) { form ->
-            val frames = mode.optJSONArray("frames")
+            val frames = RigModes.frames(key, mode)
             addDialogPreview(form, key)
             val playback = dialogSection()
             playback.addView(detailSectionHeader("播放循环", when (playbackKind(mode)) {
@@ -528,13 +528,22 @@ open class RolePackEditorActivity : AppCompatActivity() {
         for (candidate in candidates.shuffled()) {
             val chain = modeChain(candidate, modes).distinct().filter { modes.optJSONObject(it) != null }
             for (mode in chain.shuffled()) {
-                val frames = modes.optJSONObject(mode)?.optJSONArray("frames") ?: continue
+                val frames = modes.optJSONObject(mode)?.let { RigModes.frames(mode, it) } ?: continue
                 for (index in (0 until frames.length()).shuffled()) {
                     val frame = frames.optJSONObject(index) ?: continue
                     val res = frame.optString("res")
                     if (res.isBlank() || res.startsWith("/") || res.contains('\\') ||
                         res.split('/').any { it == ".." }) continue
                     val bitmap = runCatching {
+                        if (RigModes.token(res)) {
+                            val rig = if (modes === root.optJSONObject("modes")) editorRig() else {
+                                val manifest = if (assetRoot != null) assets.open("$assetRoot/modes.jsonc").bufferedReader().use { it.readText() }
+                                    else File(fileRoot ?: draft, "modes.jsonc").readText()
+                                RigPack(this, assetRoot ?: (fileRoot ?: draft).name,
+                                    if (assetRoot == null) RoleSource.FILES else RoleSource.ASSETS, parseJsonc(manifest))
+                            }
+                            return@runCatching rig.render(res)
+                        }
                         if (assetRoot != null) {
                             val path = "$assetRoot/$res"
                             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1254,7 +1263,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         require(!linkedMode || !linkedReadOnly && linkedApproved) { "请先确认共享素材修改" }
         val candidate = JSONObject(root.toString())
         edit(candidate)
-        val visualsChanged = root.optJSONObject("modes")?.toString() != candidate.optJSONObject("modes")?.toString() ||
+        val visualsChanged = root.optJSONObject("appearance")?.toString() != candidate.optJSONObject("appearance")?.toString() ||
+            root.optJSONObject("modes")?.toString() != candidate.optJSONObject("modes")?.toString() ||
             root.opt("anchorRes") != candidate.opt("anchorRes") || root.opt("sourceRes") != candidate.opt("sourceRes") || root.opt("decodeTarget") != candidate.opt("decodeTarget")
         val functionsChanged = root.optJSONObject("functions")?.toString() != candidate.optJSONObject("functions")?.toString() ||
             root.optJSONObject(CompoundConditions.FIELD)?.toString()!=candidate.optJSONObject(CompoundConditions.FIELD)?.toString()
@@ -1650,6 +1660,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val probe = JSONObject().put("modes", root.optJSONObject("modes"))
             .put("functions", JSONObject().put("probe", JSONArray().put(modeId)))
         MaterialFunctionSupport.available(probe, listOf("probe")) { relative ->
+            if (RigModes.token(relative)) return@available editorRig().ready(relative)
             runCatching {
                 val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 if (linkedReadOnly) {
@@ -1666,6 +1677,222 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }.getOrDefault(false)
         }
     }
+    private var rigRoot: JSONObject? = null
+    private var rigCache: RigPack? = null
+    private var rigOverlay = false
+    private fun editorRig(): RigPack {
+        if (rigRoot !== root || rigCache == null) {
+            rigCache = if (linkedReadOnly) RigPack(this, linkedPack.rootPath, RoleSource.ASSETS, root)
+                else RigPack(this, id, RoleSource.FILES, root)
+            rigRoot = root
+        }
+        return requireNotNull(rigCache)
+    }
+    private fun rigFrames(name: String): JSONArray =
+        RigModes.frames(name, root.getJSONObject("modes").getJSONObject(name)) ?: JSONArray()
+
+    private fun appearanceMenu() {
+        val cat = root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true ||
+            ids().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
+        val options = if (cat) listOf("切换形象模板", "专属食物", "身体比例", "颜色", "挂件与图层", "完整形象参数")
+                      else listOf("完整形象参数")
+        optionsDialog("骨骼形象", options) { index ->
+            when (options[index]) {
+                "切换形象模板" -> {
+                    val names = RigPresets.palettes(this).keys().asSequence().toList()
+                    optionsDialog("切换形象模板", names) { i ->
+                        change { RigPresets.apply(this, it, names[i]) }
+                        home()
+                    }
+                }
+                "专属食物" -> {
+                    val foods = listOf("", "白酥", "芝麻酥", "milk", "糯米团", "雪花酥", "狼咪", "咖啡喵")
+                    optionsDialog("专属食物", foods.map { when (it) { "" -> "跟随模板"; "milk" -> "奶茶"; else -> it } }) { i ->
+                        editAppearance { if (i == 0) it.remove("foodChoice") else it.put("foodChoice", foods[i]) }
+                    }
+                }
+                "身体比例" -> appearanceFields(false)
+                "颜色" -> appearanceFields(true)
+                else -> {
+                    val attachments = options[index] == "挂件与图层"
+                    editor(options[index]) { box ->
+                        val form = root.optJSONObject("appearance") ?: JSONObject()
+                        val initial = if (attachments) (form.optJSONArray("attachments") ?: JSONArray()).toString(2)
+                            else form.toString(2)
+                        val input = entry(box, "JSON", initial, multiline = true, helper = if (attachments)
+                            """示例  [{"kind":"bell","mount":"脖子","width":100}]。可用 res 指定图片，或用 clip 指定动画。""" else null)
+                        val save: () -> Unit = {
+                            if (attachments) {
+                                val items = JSONArray(input.text.toString())
+                                require(items.length() <= 24) { "最多 24 个挂件" }
+                                for (i in 0 until items.length()) items.getJSONObject(i)
+                                editAppearance { it.put("attachments", items) }
+                            } else {
+                                val next = JSONObject(input.text.toString())
+                                change { it.put("appearance", next) }
+                                home()
+                            }
+                        }
+                        save
+                    }
+                }
+            }
+        }
+    }
+
+    private fun editAppearance(update: (JSONObject) -> Unit) {
+        change { json ->
+            val form = json.optJSONObject("appearance") ?: JSONObject().also { json.put("appearance", it) }
+            update(form)
+        }
+        home()
+    }
+
+    private fun appearanceFields(colors: Boolean) {
+        val fields = if (colors) linkedMapOf("furColor" to "毛色", "outlineColor" to "描边", "markColor" to "花纹",
+            "irisColor" to "虹膜", "pupilColor" to "瞳孔", "padColor" to "肉垫", "mouthColor" to "嘴巴")
+        else linkedMapOf("headSize" to "头部大小", "headWidth" to "头宽", "bodyWidth" to "身体宽度",
+            "eyeSize" to "眼睛大小", "eyeSpacing" to "眼距", "earSize" to "耳朵大小",
+            "pawSize" to "爪子大小", "tailLength" to "尾长", "lineWidth" to "线宽")
+        editor(if (colors) "颜色 · 六位色值" else "身体比例 · 1 为原始值") { box ->
+            val form = root.optJSONObject("appearance") ?: JSONObject()
+            val defaults = RigPresets.palettes(this).getJSONObject("白酥")
+            val inputs = fields.mapValues { (key,label) ->
+                entry(box, label, form.optString(key, if (colors) defaults.optString(key) else "1"))
+            }
+            val save: () -> Unit = {
+                editAppearance { target ->
+                    inputs.forEach { (k,field) ->
+                        val value = field.text.toString().trim().removePrefix("#")
+                        if (colors) {
+                            require(value.matches(Regex("[0-9a-fA-F]{6}"))) { "请输入六位十六进制色值" }
+                            target.put(k, value)
+                        } else {
+                            val n = value.toDouble()
+                            require(n.isFinite() && n > 0) { "比例必须是正数" }
+                            target.put(k, n)
+                        }
+                    }
+                }
+            }
+            save
+        }
+    }
+
+    private fun rigFile(relative: String): File {
+        val file = File(draft, relative).canonicalFile
+        require(file.toPath().startsWith(draft.canonicalFile.toPath()) &&
+            relative.endsWith(".cp3d.json", true) && file.isFile) { "骨骼文件不存在" }
+        return file
+    }
+    private fun editRigMode(key: String, m: JSONObject, preview: RoleAnimationPreview) {
+        action(if (rigOverlay) "隐藏骨骼" else "显示骨骼") {
+            rigOverlay = !rigOverlay
+            showMode(key)
+        }
+        preview.post { if (preview.isAttachedToWindow && screen == "mode" && modeId == key) animate(preview, key) }
+        if (m.has("motion")) {
+            action("程序动作 · ${m.optString("motion")}") {
+                val names = RigModes.durations.keys.toList()
+                optionsDialog("程序动作", names) { i ->
+                    change { it.getJSONObject("modes").getJSONObject(key).put("motion", names[i]) }
+                    showMode(key)
+                }
+            }
+            action("逐帧位移") {
+                editor("逐帧位移") { box ->
+                    val x = entry(box,"横向",m.optInt("dx").toString())
+                    val y = entry(box,"纵向",m.optInt("dy").toString())
+                    val save: () -> Unit = {
+                        change { it.getJSONObject("modes").getJSONObject(key)
+                            .put("dx", x.text.toString().toInt()).put("dy", y.text.toString().toInt()) }
+                        showMode(key)
+                    }
+                    save
+                }
+            }
+            return
+        }
+        val model = runCatching { JSONObject(rigFile(m.getString("rig")).readText()) }.getOrNull()
+        val poses = model?.optJSONObject("poses")
+        val frames = m.optJSONArray("keyframes")
+        if (poses == null || frames == null) {
+            panel.addView(text("无法读取骨骼或关键帧，请检查模型文件。", 14f))
+            return
+        }
+        val names = poses.keys().asSequence().toList()
+        fun update(edit: (JSONArray) -> Unit) {
+            change { edit(it.getJSONObject("modes").getJSONObject(key).getJSONArray("keyframes")) }
+            showMode(key)
+        }
+        action("添加关键帧") {
+            optionsDialog("选择姿势", names) { i ->
+                update { it.put(JSONObject().put("pose", names[i]).put("delay", 120)) }
+            }
+        }
+        for (index in 0 until frames.length()) {
+            val frame = frames.optJSONObject(index) ?: continue
+            val pose = frame.optString("pose")
+            action("${index+1}   $pose   ·   ${frame.opt("delay")} ms") {
+                val choices = mutableListOf("时长、位移与锚点","更换姿势","复制关键帧","编辑姿势副本")
+                if (index > 0) choices.add("上移")
+                if (index+1 < frames.length()) choices.add("下移")
+                if (frames.length() > 1) choices.add("删除")
+                optionsDialog("关键帧 · $pose", choices) { selected ->
+                    when (choices[selected]) {
+                        "更换姿势" -> optionsDialog("选择姿势", names) { i ->
+                            update { it.getJSONObject(index).put("pose", names[i]) }
+                        }
+                        "删除" -> update { it.remove(index) }
+                        "复制关键帧" -> update { a ->
+                            for (j in a.length() downTo index+1) a.put(j, a.get(j-1))
+                        }
+                        "上移", "下移" -> update { a ->
+                            val j = index + if (choices[selected] == "上移") -1 else 1
+                            val old = a.get(j)
+                            a.put(j, a.get(index)).put(index, old)
+                        }
+                        "编辑姿势副本" -> editor("编辑姿势副本 · 仅替换当前帧") { box ->
+                            val target = entry(box,"姿势名称", "$pose-${poses.length()+1}")
+                            val data = entry(box,"关节 [X, Y, Z] 与表情参数", poses.getJSONObject(pose).toString(2), multiline = true)
+                            val save: () -> Unit = {
+                                val name = target.text.toString().trim()
+                                require(name.isNotBlank() && !poses.has(name)) { "请填写未使用的姿势名称" }
+                                val next = JSONObject(model.toString())
+                                next.getJSONObject("poses").put(name, JSONObject(data.text.toString()))
+                                resourceChange { _, json, tx ->
+                                    val file = rigFile(m.getString("rig"))
+                                    tx.replace(file) { it.writeText(next.toString()) }
+                                    json.getJSONObject("modes").getJSONObject(key).getJSONArray("keyframes")
+                                        .getJSONObject(index).put("pose", name)
+                                    val validation = RigPack(this, id, RoleSource.FILES, json)
+                                    require(validation.ready(RigModes.frames(key, m)!!.getJSONObject(0).getString("res"))) { "姿势数据无效" }
+                                }
+                                showMode(key)
+                            }
+                            save
+                        }
+                        else -> editor("关键帧 · $pose") { box ->
+                            val duration = entry(box,"时长（毫秒或 [最小,最大]）",frame.opt("delay").toString())
+                            val fields = listOf("dx","dy","anchorX","anchorY").associateWith { entry(box,it,frame.optString(it)) }
+                            val save: () -> Unit = {
+                                val raw = duration.text.toString().trim()
+                                val delay: Any = if (raw.startsWith("[")) JSONArray(raw).also {
+                                    require(it.length()==2 && it.getInt(0)>0 && it.getInt(1)>=it.getInt(0))
+                                } else raw.toInt().also { require(it > 0) }
+                                update { a ->
+                                    val f = a.getJSONObject(index).put("delay",delay)
+                                    fields.forEach { (k,v) -> putOptionalInt(f,k,v) }
+                                }
+                            }
+                            save
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun home() {
         section("素材包编辑", "home")
         val roleName = root.optString("name").ifBlank { "角色" }
@@ -1723,6 +1950,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     "已补齐 $repaired 项缺失结构；点击查看提示并在对应编辑页修复",
                     android.R.drawable.ic_dialog_alert) { showPackRepairReport() }
             }
+        }
+        if (ids().any { RigModes.skeletal(root.getJSONObject("modes").getJSONObject(it)) }) {
+            menuCard("骨骼形象", "切换模板、食物，编辑形象参数与挂件", android.R.drawable.ic_menu_edit) { appearanceMenu() }
         }
         menuCard("基本信息", "定义了「$roleName」的身份与信息", android.R.drawable.ic_menu_info_details) { info() }
         menuCard("功能", "编辑「$roleName」的条件、行为与执行规则", android.R.drawable.ic_menu_manage) { functions() }
@@ -2167,7 +2397,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             fun fillChildren() {
             for (key in names) {
                 val mode = root.getJSONObject("modes").getJSONObject(key)
-                val frames = mode.getJSONArray("frames")
+                val frames = rigFrames(key)
                 val source = frames.optJSONObject(0)?.optString("res").orEmpty()
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -2186,7 +2416,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     setBackgroundResource(R.drawable.bg_thumb_border)
                     val transform = frames.optJSONObject(0)?.optString("transform", "none") ?: "none"
                     setImageBitmap(thumbnails.getOrPut(source + "|" + transform) {
-                        thumb(File(draft, source))?.let { transformedThumb(it, transform) }
+                        (if (RigModes.token(source)) editorRig().render(source) else thumb(File(draft, source)))?.let { transformedThumb(it, transform) }
                     })
                 }, LinearLayout.LayoutParams(px(54), px(54)))
                 val label = LinearLayout(this).apply {
@@ -2432,6 +2662,38 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun newMode(group: String? = null) {
+        val catalog = root.getJSONObject("modes")
+        val rigs = ids().mapNotNull { catalog.getJSONObject(it).optString("rig").takeIf(String::isNotBlank) }.distinct()
+        val procedural = ids().any { catalog.getJSONObject(it).has("motion") }
+        if (rigs.isEmpty() && !procedural) return newImageMode(group)
+        val choices = listOf("图片帧") + rigs + if (procedural) listOf("程序动作") else emptyList()
+        optionsDialog("动画类型", choices) { i ->
+            if (i == 0) return@optionsDialog newImageMode(group)
+            val rig = rigs.getOrNull(i-1)
+            val poses = if (rig == null) RigModes.durations.keys.toList() else
+                JSONObject(rigFile(rig).readText()).getJSONObject("poses").keys().asSequence().toList()
+            optionsDialog("选择初始姿势", poses) { j ->
+                editor("新建骨骼动画") { box ->
+                    val field = entry(box, "动画名称", "")
+                    val save: () -> Unit = {
+                        val name = field.text.toString().trim()
+                        validId(name)
+                        require(!catalog.has(name)) { "动画名称已存在" }
+                        val mode = JSONObject().put("type","skeletal").put("loopMode","off")
+                            .put("groups",JSONArray().apply { if (group != null) put(group) })
+                        if (rig == null) mode.put("motion",poses[j])
+                        else mode.put("rig",rig).put("keyframes",JSONArray().put(
+                            JSONObject().put("pose",poses[j]).put("delay",120)))
+                        change { it.getJSONObject("modes").put(name, mode) }
+                        showMode(name)
+                    }
+                    save
+                }
+            }
+        }
+    }
+
+    private fun newImageMode(group: String?) {
         editor("新建动画") { box ->
             val key = entry(box, "动画名称", "")
             val save: () -> Unit = {
@@ -2491,7 +2753,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         lateinit var redraw: () -> Unit
         lateinit var dialogPreview: RoleAnimationPreview
         val dialog = editor(initialKey, compact = true, readOnly = true,
-            readOnlyActionLabel = "编辑动画 · ${root.getJSONObject("modes").getJSONObject(initialKey).getJSONArray("frames").length()}帧",
+            readOnlyActionLabel = "编辑动画 · ${rigFrames(initialKey).length()}帧",
             extraAction = { openModeEditorFromDetail(currentKey) }) { form ->
             // Preview is a stable child; only the property cards are redrawn.
             dialogPreview = addDialogPreview(form, currentKey) { currentKey }
@@ -2568,7 +2830,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     // A renamed Mode needs a new playback clip using its new key.
                     previewRefreshers[dialogPreview]?.invoke()
                     dialog.findViewById<TextView>(R.id.btn_positive).text =
-                        "编辑动画 · ${root.getJSONObject("modes").getJSONObject(renamed).getJSONArray("frames").length()}帧"
+                        "编辑动画 · ${rigFrames(renamed).length()}帧"
                     if (screen == "modes") modes()
                 } }
             }
@@ -2795,6 +3057,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             topMargin = px(9)
             bottomMargin = px(8)
         })
+        if (RigModes.skeletal(m)) {
+            editRigMode(key, m, preview)
+            return
+        }
         var frames = m.getJSONArray("frames")
         val frameHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3021,7 +3287,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 (labels.getChildAt(2) as TextView).text = source
                 val transform = frame.optString("transform", "none")
                 image.setImageBitmap(thumbs.getOrPut(source + "|" + transform) {
-                    thumb(File(draft, source))?.let { transformedThumb(it, transform) }
+                    (if (RigModes.token(source)) editorRig().render(source) else thumb(File(draft, source)))?.let { transformedThumb(it, transform) }
                 })
                 image.scaleX = 1f
                 val at = holder.bindingAdapterPosition - 1
@@ -3160,7 +3426,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             "（$min–${max}ms）"
         } else ""
         view.update(
-            clip.currentBitmap(),
+            clip.currentBitmap(overlay = rigOverlay && screen == "mode"),
             manager.previewContentBounds(clip.currentResName, clip.currentVerticalAlign, clip.currentTransform),
             clip.currentAnchor(), clip.debugMotionX, clip.debugMotionY,
             manager.currentPack.anchorRes,
@@ -3782,8 +4048,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val original = File(working, name).canonicalFile
                 require(original.toPath().startsWith(working.canonicalFile.toPath())) { "非法资源路径" }
                 val parent = requireNotNull(original.parentFile)
-                val stem = original.nameWithoutExtension
-                val ext = original.extension
+                val rigAsset = name.endsWith(".cp3d.json", true)
+                val stem = if (rigAsset) original.name.dropLast(10) else original.nameWithoutExtension
+                val ext = if (rigAsset) "cp3d.json" else original.extension
                 var target = original
                 var n = 1
                 while (target.exists() && (!target.isFile || !target.readBytes().contentEquals(bytes))) {
@@ -3827,6 +4094,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val prepared = linkedMapOf<String, JSONObject>()
             reachable.forEach { name ->
                 val entry = JSONObject(sourceModes.getJSONObject(name).toString())
+                if (entry.has("rig")) entry.put("rig", image(entry.getString("rig")))
+                if (RigModes.skeletal(entry) && !candidate.has("appearance"))
+                    source.optJSONObject("appearance")?.let { candidate.put("appearance", JSONObject(it.toString())) }
                 val frames = entry.optJSONArray("frames") ?: JSONArray()
                 for (i in 0 until frames.length()) {
                     val frame = frames.getJSONObject(i)
@@ -4657,6 +4927,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun displayReady(): Boolean = FunctionAvailability.displayFrames(root).any { frame ->
         val res = frame.optString("res")
+        if (RigModes.token(res)) return@any editorRig().ready(res)
         runCatching {
             val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             if (linkedReadOnly) assets.open("${linkedPack.rootPath}/$res").use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
@@ -5003,6 +5274,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(diagnosticRoot !== root || diagnosticCache==null) {
             diagnosticRoot=root
             diagnosticCache=PackDiagnostics(root) { res ->
+                if (RigModes.token(res)) return@PackDiagnostics if (editorRig().ready(res)) null else "骨骼模型或姿势无法读取"
                 diagnosticImages.getOrPut(res) {
                     (if(linkedReadOnly) PackDiagnostics.imageProblem(this,linkedPack.rootPath,RoleSource.ASSETS,res)
                     else PackDiagnostics.imageProblem(this,id,RoleSource.FILES,res)).orEmpty()
@@ -9563,7 +9835,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val prefix = "$relative/"
             val modes = candidate.getJSONObject("modes")
             modes.keys().forEach { mode ->
-                val frames = modes.getJSONObject(mode).getJSONArray("frames")
+                val frames = modes.getJSONObject(mode).optJSONArray("frames") ?: return@forEach
                 for (i in 0 until frames.length()) {
                     val frame = frames.getJSONObject(i)
                     val before = frame.optString("res")

@@ -113,11 +113,17 @@ class RoleManageActivity : AppCompatActivity() {
     }
 
     private fun newRole() {
-        askMaterialName("创建素材包", "") { name ->
-            val id = RolePackEditing.duplicate(this, RoleRegistry.DEFAULT, name)
-            startActivity(android.content.Intent(this, RolePackEditorActivity::class.java)
-                .putExtra("role_id", id))
-        }
+        val choices = listOf("白酥（图片帧）") + RigPresets.palettes(this).keys().asSequence().toList() + "黑猫"
+        AlertDialog.Builder(this).setTitle("选择素材包模板")
+            .setItems(choices.mapIndexed { i, name -> if (i == 0) name else "$name（骨骼）" }.toTypedArray()) { _, i ->
+                val name = choices[i]
+                askMaterialName("创建素材包", if (i == 0) "" else name) { display ->
+                    val id = if (i == 0) RolePackEditing.duplicate(this, RoleRegistry.DEFAULT, display)
+                        else RolePackEditing.createRig(this, display, name)
+                    startActivity(android.content.Intent(this, RolePackEditorActivity::class.java)
+                        .putExtra("role_id", id))
+                }
+            }.setNegativeButton("取消", null).show()
     }
 
     private fun copyRole(role: RoleDescriptor) {

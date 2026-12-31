@@ -277,6 +277,7 @@ class ImageModeManager(
         while (next != null && visited.add(next)) {
             val def = modes[next] ?: break
             for (frame in def.frames) {
+                if (RigModes.token(frame.resName) && frames.isNotEmpty()) continue
                 val visualKey = frame.resName + "|" + frame.verticalAlign + "|" + frame.transform
                 if (visualKey !in frames) {
                     loadBitmap(frame.resName, frame.verticalAlign, frame.transform)?.let {
@@ -388,8 +389,8 @@ class ImageModeManager(
         val currentAnchorY: Int? get() = def.frames[frameIndex].anchorY
         private val rigPlayer = RigPack.nextId()
         val skeletal: Boolean get() = RigModes.token(currentResName)
-        fun currentBitmap(player: Long = rigPlayer, x: Double = 0.0, facing: Int = 1, flight: Float = -1f): Bitmap? =
-            if (skeletal) rigPack?.render(currentResName, player, elapsed, frameDelay, x, facing, flight)
+        fun currentBitmap(player: Long = rigPlayer, x: Double = 0.0, facing: Int = 1, flight: Float = -1f, overlay: Boolean = false): Bitmap? =
+            if (skeletal) rigPack?.render(currentResName, player, elapsed, frameDelay, x, facing, flight, overlay = overlay)
                 ?.let { transformBitmap(it, currentTransform) }
             else loadBitmap(currentResName, currentVerticalAlign, currentTransform)
         fun currentBitmapSize(): Pair<Int, Int> = rawBitmapSize(currentResName, currentTransform)
