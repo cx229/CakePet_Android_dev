@@ -58,7 +58,9 @@ internal class StudioStyle(val ctx:Context) {
             "比例" to "M4 10 V4 H10 M14 20 H20 V14 M4 14 V20 H10 M14 4 H20 V10 M5 19 L19 5",
             "道具" to "M4 8 H20 V20 H4 Z M3 12 H21 M12 8 V20 M12 8 C2 8 7 -3 12 8 C17 -3 22 8 12 8"
         )
-    fun icon(name:String,desc:String,active:Boolean=false,action:()->Unit)=object:View(ctx){
+    // A tooltip alone can consume touches even if isClickable is false. Compound
+    // controls keep their one touch target and accessibility label on the parent.
+    fun glyph(name:String,active:Boolean=false):View=object:View(ctx){
         val glyph=PathParser.createPathFromPathData(pathData.getValue(name))!!
         val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style=if(name=="play")Paint.Style.FILL else Paint.Style.STROKE
@@ -66,15 +68,19 @@ internal class StudioStyle(val ctx:Context) {
             color=if(active&&name.length==2)accent else if(active) Color.WHITE else ink
         }
         init {
-            contentDescription=desc;isSelected=active
-            background=studioShape(if(active)fill else card,dp(13))
-            setOnClickListener {action()};tooltipText=desc
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         override fun onDraw(c:Canvas) {
             val scale=min(min(width,height)*.63f,dp(23).toFloat())/24f
             c.save();c.translate(width/2f-12*scale,height/2f-12*scale);c.scale(scale,scale)
             c.drawPath(glyph,pen);c.restore()
         }
+    }
+    fun icon(name:String,desc:String,active:Boolean=false,action:()->Unit)=glyph(name,active).apply {
+        importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        contentDescription=desc;isSelected=active
+        background=studioShape(if(active)fill else card,dp(13))
+        setOnClickListener {action()};tooltipText=desc
     }
     fun tile(name:String,pic:ImageView,on:Boolean=false,h:Int=60,badge:String="",click:()->Unit):LinearLayout {
         val item=LinearLayout(ctx).apply {

@@ -1,6 +1,10 @@
 package com.cx.cakepet
 
 import android.graphics.Bitmap
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.test.core.app.ActivityScenario
@@ -63,6 +67,48 @@ class RigPlaybackTest {
             RoleStore.setHomeRoles(ctx, original)
             RoleStore.removeUserRole(ctx, next)
             RolePackEditing.dir(ctx, next).deleteRecursively()
+        }
+    }
+
+    // Exercise Android hit testing. performClick() on the parent misses a child
+    // consuming ACTION_DOWN (notably a non-clickable icon with a tooltip).
+    @Test fun appearanceTabsAcceptTouchesOnIconsAndLabels() {
+        RoleStore.ensureInitialRole(ctx)
+        val role=RoleStore.getHomeRoles(ctx).first()
+        val intent=android.content.Intent(ctx,RolePackEditorActivity::class.java)
+            .putExtra("role_id",role.templateId)
+            .putExtra("source_instance_id",role.instanceId)
+            .putExtra("initial_appearance",true)
+        val inst=InstrumentationRegistry.getInstrumentation()
+        val panels=linkedMapOf("五官" to "基础眼型","表情" to "双眼同步","装扮" to "耳部",
+            "比例" to "身体与四肢","道具" to "道具展示","外观" to "毛色")
+        ActivityScenario.launch<RolePackEditorActivity>(intent).use { scenario ->
+            for(part in 0..1) for((name,marker) in panels) {
+                val rect=android.graphics.Rect()
+                awaitUi(scenario) { host ->
+                    val tab=byName(host,name) as? LinearLayout
+                    host.hasWindowFocus() && tab?.isLaidOut==true &&
+                        tab.getChildAt(part).getGlobalVisibleRect(rect) && !rect.isEmpty
+                }
+                val start=SystemClock.uptimeMillis()
+                fun send(action:Int){
+                    val event=MotionEvent.obtain(start,SystemClock.uptimeMillis(),action,
+                        rect.exactCenterX(),rect.exactCenterY(),0)
+                    event.source=InputDevice.SOURCE_TOUCHSCREEN
+                    try { inst.sendPointerSync(event) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN)
+                SystemClock.sleep(45)
+                send(MotionEvent.ACTION_UP)
+                inst.waitForIdleSync()
+                scenario.onActivity { host ->
+                    val target=name+if(part==0)"图标" else "文字"
+                    assertTrue(target,byName(host,name)?.isSelected==true)
+                    val results=ArrayList<View>()
+                    host.window.decorView.findViewsWithText(results,marker,View.FIND_VIEWS_WITH_TEXT)
+                    assertTrue(target+" 未打开 "+marker,results.any { it.isShown })
+                }
+            }
         }
     }
 

@@ -516,7 +516,7 @@ internal class LookStudio(
         val links=box().apply{
             background=studioShape(ui.card,px(16),ui.edge,px(1))
             contentDescription="关联功能 "+refs.size
-            addView(ui.icon("link","关联功能"){}.apply{isClickable=false;isFocusable=false;background=null;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},px(30),px(32))
+            addView(ui.glyph("link"),px(30),px(32))
             addView(ui.label(refs.size.toString(),13,true).apply{setPadding(0,0,px(10),0)},-2,px(32))
             setOnClickListener{
                 if(refs.isEmpty())note("没有关联功能") else AlertDialog.Builder(host).setTitle(subject+" · 关联功能")
@@ -708,10 +708,10 @@ internal class LookStudio(
                 if(active)background=studioShape(ui.soft,px(14))
                 setOnClickListener{switchTab(indices[n])}
             }
-            item.addView(ui.icon(name,name,active){switchTab(indices[n])}.apply {
-                background=null;isClickable=false;isFocusable=false;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },px(36),px(29))
-            item.addView(ui.label(name,12,active,if(active)ui.accent else ui.subtle),-1,px(19))
+            item.addView(ui.glyph(name,active),px(36),px(29))
+            item.addView(ui.label(name,12,active,if(active)ui.accent else ui.subtle).apply {
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },-1,px(19))
             tabs.addView(item,LinearLayout.LayoutParams(0,-1,1f))
         }
     }
