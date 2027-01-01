@@ -28,6 +28,7 @@ public sealed partial class CatPose
 {
     internal string Drive { get; private set; }="";
     internal float Phase { get; private set; }
+    public bool TurningJoy {get;private set;}
     internal bool Driven=>Drive is "stride" or "rest" or "carry";
 
     // Optional contact offsets in leg lengths. Three beats, four feet per beat.
@@ -118,6 +119,9 @@ public sealed partial class CatPose
             var result=key.TargetCopy();
             bool moving=key.Drive=="stride";
             bool carry=key.Drive=="carry";
+            // The default rest spring averages out opposing 100 ms keys.
+            // Drive just the head chain faster. Ear tips trail the skull.
+            bool turningJoy=key.TurningJoy;
             for(int i=0;i<Count;i++)
             {
                 var a=prev.local[i];
@@ -130,6 +134,11 @@ public sealed partial class CatPose
                     >=11=>19+79*stride*stride*stride*stride, _=>21
                 };
                 float damping=i is 6 or 7 ? .62f : i>=23 ? .84f : .96f;
+                if(turningJoy&&i is >=4 and <=10)
+                {
+                    rate=i switch{6 or 7=>30,4=>37,_=>42};
+                    damping=i is 6 or 7 ? .72f : .88f;
+                }
                 if(carry)
                 {
                     // Respond first at the grab point. Keep the independently
@@ -151,6 +160,7 @@ public sealed partial class CatPose
             {
                 float a=prev.shape[i],b=target.shape[i];
                 float rate=i switch {0=>68,5=>20,8=>key.Drive=="rest"?15:17,10=>22,_=>22};
+                if(turningJoy&&i==13)rate=42;
                 if(carry&&i is 5 or 8 or 10)rate=40;
                 for(int n=0;n<steps;n++)
                     QuadrupedMotion.Spring(ref a,ref rates[i],b,rate,1,dt);
