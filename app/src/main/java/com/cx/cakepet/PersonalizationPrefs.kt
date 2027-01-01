@@ -11,6 +11,22 @@ object PersonalizationPrefs {
     private const val PRESENCE = "home_preview_mode"
     private const val SINGLE_CROSS_ROLE_THINKING = "single_cross_role_thinking"
 
+    fun edgeMenuEnabled(context: Context) = prefs(context).getBoolean("edge_menu", true)
+
+    fun setEdgeMenuEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("edge_menu", enabled).apply()
+        PetService.instance?.syncEdgeMenu()
+    }
+
+    internal fun edgeDock(context: Context): EdgeDock = with(prefs(context)) {
+        EdgeDock(getBoolean("edge_right", true), getFloat("edge_position", EdgeDock().position))
+    }
+
+    internal fun saveEdgeDock(context: Context, dock: EdgeDock) {
+        prefs(context).edit().putBoolean("edge_right", dock.right)
+            .putFloat("edge_position", dock.position).apply()
+    }
+
     fun singleCrossRoleThinking(context: Context): Boolean =
         prefs(context).getBoolean(SINGLE_CROSS_ROLE_THINKING, false)
 

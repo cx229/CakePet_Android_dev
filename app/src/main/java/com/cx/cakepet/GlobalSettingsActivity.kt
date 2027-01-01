@@ -144,6 +144,14 @@ class GlobalSettingsActivity : AppCompatActivity() {
         val nextRow = findViewById<View>(R.id.row_next)
         when (page) {
             PAGE_SETTINGS -> {
+                findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.sw_edge_menu).apply {
+                    isChecked = PersonalizationPrefs.edgeMenuEnabled(this@GlobalSettingsActivity)
+                    setOnCheckedChangeListener { _, checked ->
+                        PersonalizationPrefs.setEdgeMenuEnabled(this@GlobalSettingsActivity, checked)
+                    }
+                    this@GlobalSettingsActivity.findViewById<View>(R.id.row_edge_menu)
+                        .setOnClickListener { isChecked = !isChecked }
+                }
                 findViewById<androidx.appcompat.widget.SwitchCompat>(R.id.sw_single_cross_role_thinking).apply {
                     isChecked = PersonalizationPrefs.singleCrossRoleThinking(this@GlobalSettingsActivity)
                     setOnCheckedChangeListener { _, checked ->

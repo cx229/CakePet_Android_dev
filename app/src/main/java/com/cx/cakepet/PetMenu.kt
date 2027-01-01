@@ -63,31 +63,9 @@ class PetMenu(
             height = WindowManager.LayoutParams.WRAP_CONTENT
         }
 
-    // 长按菜单是 TYPE_APPLICATION_OVERLAY 浮窗，使用 Service 上下文 inflate；而 AppCompat 的
-    // setDefaultNightMode 只“伪装”Activity 自身的 resources，不会同步到 Service 的全局
-    // resources，因此必须手动用覆盖 Configuration 的方式把 night 状态（系统夜间 + 用户强制开关）
-    // 应用到 inflate 用的 Context，否则浮窗不会跟随夜间模式（尤其是“强制”开关）。
-    private fun nightAwareContext(): Context {
-        val cfg = service.currentConfig(roleId)
-        val base = service
-        val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val night = when {
-            cfg.forceNightOn -> true
-            cfg.forceNightOff -> false
-            else -> systemNight
-        }
-        val cw = ContextThemeWrapper(base, R.style.Theme_CakePet)
-        val config = Configuration(base.resources.configuration)
-        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-            if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        cw.applyOverrideConfiguration(config)
-        return cw
-    }
-
     fun show() {
         if (root != null) return
-        val ctx = nightAwareContext()
+        val ctx = service.menuContext(roleId)
         // 长按打开浮窗时记录当前宠物的显示信息（位置/当前自动帧/脚朝向）：定格用这份快照，
         // 而非再次让用户选择；之后活体继续动也不影响已定格图层。
         val snap = petView.captureFreeze()
@@ -434,4 +412,26 @@ class PetMenu(
         }
         return v
     }
+}
+
+// 长按菜单是 TYPE_APPLICATION_OVERLAY 浮窗，使用 Service 上下文 inflate；而 AppCompat 的
+// setDefaultNightMode 只“伪装”Activity 自身的 resources，不会同步到 Service 的全局
+// resources，因此必须手动用覆盖 Configuration 的方式把 night 状态（系统夜间 + 用户强制开关）
+// 应用到 inflate 用的 Context，否则浮窗不会跟随夜间模式（尤其是“强制”开关）。
+internal fun PetService.menuContext(roleId: String? = null): Context {
+    val cfg = currentConfig(roleId)
+    val base = this
+    val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+    val night = when {
+        cfg.forceNightOn -> true
+        cfg.forceNightOff -> false
+        else -> systemNight
+    }
+    val cw = ContextThemeWrapper(base, R.style.Theme_CakePet)
+    val config = Configuration(base.resources.configuration)
+    config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+        if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+    cw.applyOverrideConfiguration(config)
+    return cw
 }
