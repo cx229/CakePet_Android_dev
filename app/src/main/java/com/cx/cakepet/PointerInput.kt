@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Window
 
@@ -40,7 +41,7 @@ internal object PointerInput : Application.ActivityLifecycleCallbacks {
             MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS -> Unit
             else -> return
         }
-        x=e.rawX; y=e.rawY; paused=e.isCtrlPressed
+        x=e.rawX; y=e.rawY; paused=(e.metaState and KeyEvent.META_CTRL_ON)!=0
         if(paused)return
         val next=when(e.actionMasked) {
             MotionEvent.ACTION_SCROLL -> {
@@ -61,6 +62,11 @@ internal object PointerInput : Application.ActivityLifecycleCallbacks {
     override fun onActivityCreated(activity:Activity,state:Bundle?) {
         val previous=activity.window.callback ?: return
         activity.window.callback=object:Window.Callback by previous {
+            override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+                if(event.keyCode==KeyEvent.KEYCODE_CTRL_LEFT || event.keyCode==KeyEvent.KEYCODE_CTRL_RIGHT)
+                    paused=event.action==KeyEvent.ACTION_DOWN
+                return previous.dispatchKeyEvent(event)
+            }
             override fun dispatchGenericMotionEvent(event:MotionEvent):Boolean {
                 observe(event)
                 return previous.dispatchGenericMotionEvent(event)
