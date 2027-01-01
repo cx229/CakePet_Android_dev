@@ -76,8 +76,8 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
         if(!eyes)return trim(image)
         val l=points[-2]?:return image
         val r=points[-1]?:return image
-        val w=(abs(l[4]-r[4])+52).roundToInt().coerceIn(86,image.width)
-        val h=w*2/3
+        val w=(abs(l[4]-r[4])+42).roundToInt().coerceIn(76,image.width)
+        val h=(w*.54f).roundToInt().coerceIn(43,image.height)
         return Bitmap.createBitmap(image,((l[4]+r[4]-w)/2).toInt().coerceIn(0,image.width-w),
             ((l[5]+r[5]-h)/2).toInt().coerceIn(0,image.height-h),w,h)
     }

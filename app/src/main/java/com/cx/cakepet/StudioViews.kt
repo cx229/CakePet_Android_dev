@@ -38,6 +38,8 @@ internal class StudioStyle(val ctx:Context) {
         setOnClickListener{click()};isSelected=on
     }
     private val pathData=mapOf(
+            "adjust" to "M3 6 H8 M13 6 H21 M3 12 H14 M19 12 H21 M3 18 H6 M11 18 H21 M8 4 V8 H12 V4 Z M14 10 V14 H18 V10 Z M6 16 V20 H10 V16 Z",
+            "filter" to "M3 5 H21 L14 13 V19 L10 21 V13 Z",
             "back" to "M14 6 L8 12 L14 18","next" to "M10 6 L16 12 L10 18",
             "play" to "M8 5 L19 12 L8 19 Z","pause" to "M8 6 V18 M16 6 V18",
             "loop" to "M3 12 V10 Q3 6 7 6 H20 L17 3 M21 12 V14 Q21 18 17 18 H4 L7 21",
@@ -86,7 +88,7 @@ internal class StudioStyle(val ctx:Context) {
         if(badge.isNotEmpty())frame.addView(label(badge,10,true,accent).apply {
             background=studioShape(soft,dp(6));setPadding(dp(4),0,dp(4),0)
         },FrameLayout.LayoutParams(-2,dp(17),Gravity.TOP or Gravity.START))
-        if(on)frame.addView(label("✓",11,true,Color.WHITE).apply {background=studioShape(fill,dp(10))},
+        if(on && h>46)frame.addView(label("✓",11,true,Color.WHITE).apply {background=studioShape(fill,dp(10))},
             FrameLayout.LayoutParams(dp(18),dp(18),Gravity.TOP or Gravity.END))
         item.addView(frame,-1,dp(h))
         item.addView(label(name,12,on,if(on)accent else ink),-1,dp(21))
@@ -119,6 +121,8 @@ internal class StudioStyle(val ctx:Context) {
 
 /** A gesture owns either the camera or the selected accessory until all fingers lift. */
 internal class StudioViewport(context:Context):ImageView(context) {
+    var onZoom:((Boolean)->Unit)?=null
+    private var enlarged=false
     var centerIdle=false
     var zoom=1f
     var shiftX=0f
@@ -131,7 +135,7 @@ internal class StudioViewport(context:Context):ImageView(context) {
     private var angle=0f
     private var count=0
     private var wore=false
-    val side get()=min(width,height).coerceAtLeast(1).toFloat()
+    val side get()=min(width,height).coerceAtLeast(1).toFloat()*(if(centerIdle)1.1f else 1f)
     init {scaleType=ScaleType.MATRIX}
     private val gestures=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
         override fun onDown(e:MotionEvent)=true
@@ -139,6 +143,10 @@ internal class StudioViewport(context:Context):ImageView(context) {
     })
     fun fit(){zoom=1f;shiftX=0f;shiftY=0f;sync()}
     fun sync(){
+        if(enlarged!=(zoom>1.05f)){
+            enlarged=zoom>1.05f
+            onZoom?.invoke(enlarged)
+        }
         val bmp=drawable?:return
         val size=side*zoom
         val maxX=max(0f,(size-width)/2)

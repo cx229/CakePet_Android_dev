@@ -1463,6 +1463,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
             viewport, FrameLayout.LayoutParams(-1, -2))
         val dialog = android.app.Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
         frame.findViewById<View>(R.id.btn_close_x).setOnClickListener { dialog.dismiss() }
+        val colors=StudioStyle(this)
+        for((id,main) in listOf(R.id.btn_negative to false,R.id.btn_positive to true)){
+            frame.findViewById<com.google.android.material.button.MaterialButton>(id).apply{
+                cornerRadius=px(15)
+                elevation=0f
+                strokeWidth=0
+                backgroundTintList=android.content.res.ColorStateList.valueOf(if(!main)colors.soft
+                    else if(confirmLabel=="删除")getColor(R.color.cp_danger) else colors.fill)
+                setTextColor(if(main)android.graphics.Color.WHITE else colors.accent)
+            }
+        }
         frame.findViewById<TextView>(R.id.btn_negative).apply {
             text = if (readOnly) "关闭" else "取消"
             setOnClickListener { dialog.dismiss() }
@@ -6643,21 +6654,32 @@ open class RolePackEditorActivity : AppCompatActivity() {
             background=studioShape(functionStyle.card,px(16),functionStyle.edge,px(1))
             setPadding(px(15),0,px(15),0)
         }
-        panel.addView(query,-1,px(46))
+        val search=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        search.addView(query,LinearLayout.LayoutParams(0,px(46),1f))
+        val resultCount=functionStyle.label("",12,true,functionStyle.subtle).apply{visibility=View.GONE}
+        search.addView(resultCount,-2,px(42))
+        panel.addView(search,LinearLayout.LayoutParams(-1,px(46)).apply {bottomMargin=px(6)})
         val refreshSearch=mutableListOf<(String)->Unit>()
         val filterOptions=v2FilterOptions()
         v2Filters.retainAll(filterOptions.keys)
-        functionItem(panel,"条件筛选",if(v2Filters.isEmpty()) "全部功能" else v2Filters.mapNotNull { filterOptions[it] }.joinToString(" · ",transform=::v2ConditionLabel),0) {
+        val filter=FrameLayout(this)
+        search.addView(filter,LinearLayout.LayoutParams(px(48),px(46)).apply {leftMargin=px(5)})
+        filter.addView(functionStyle.icon("filter","条件筛选",v2Filters.isNotEmpty()){
             editor("条件筛选",compact=true) { form ->
-                form.addView(v2Text("筛选同一条件组合中同时具备所选条件的功能。", 12f).apply { setTextColor(getColor(R.color.cp_note)) })
                 val chosen=v2Filters.toMutableSet()
+                val checks=mutableListOf<CheckBox>()
+                form.addView(functionStyle.chip("清空筛选"){checks.forEach{it.isChecked=false}})
                 filterOptions.forEach { (key,node) -> form.addView(CheckBox(this).apply {
+                    checks.add(this)
                     text=v2ConditionLabel(node); isChecked=key in chosen
                     setOnCheckedChangeListener { _,on -> if(on) chosen.add(key) else chosen.remove(key) }
                 }) }
                 ({ v2Filters.clear(); v2Filters.addAll(chosen); v2Functions() })
             }
-        }
+        },-1,-1)
+        if(v2Filters.isNotEmpty())filter.addView(functionStyle.label(v2Filters.size.toString(),11,true,functionStyle.accent).apply {
+            background=studioShape(functionStyle.soft,px(10))
+        },FrameLayout.LayoutParams(px(20),px(20),Gravity.TOP or Gravity.END))
         val entries = v2Entries().filter { (_,fn) ->
             val condition = fn.optJSONObject("conditions")
             val selected = v2Filters.mapNotNull { filterOptions[it] }
@@ -6757,7 +6779,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             if(all)section.addView(found,-1,px(40))
             section.addView(children,LinearLayout.LayoutParams(-1,-2))
             refreshSearch.add { value->
-                found.visibility=if(value.isNotBlank())View.VISIBLE else View.GONE
+                found.visibility=View.GONE
+                if(all)resultCount.visibility=View.GONE
                 folderCard.visibility=if(value.isBlank())View.VISIBLE else View.GONE
                 if(value.isBlank()){
                     section.visibility=View.VISIBLE
@@ -6774,7 +6797,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             if(match)count++
                             row.visibility=if(match)View.VISIBLE else View.GONE
                         }
-                        found.text=if(count>0)"找到 "+count+" 个功能" else "没有匹配的功能，试试其他词或清除筛选"
+                        if(count==0){
+                            found.visibility=View.VISIBLE
+                            found.text="没有匹配的功能"
+                        }else if(count>1){
+                            resultCount.visibility=View.VISIBLE
+                            resultCount.text="  "+count+" 项"
+                        }
                     }
                 }
             }
@@ -7104,7 +7133,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 actions.removeAllViews()
                 val count=fn.optJSONArray("actions")?.length() ?: 0
                 val report=diagnostics().function(fn,scope())
-                if (scope() != "food") actions.addView(v2TreeHeader("行为","$count 项",v2FunctionSummary(fn),actionsOpen,15f,
+                if (scope() != "food") actions.addView(v2TreeHeader("行为","$count 项",if(actionsOpen)"" else v2FunctionSummary(fn),actionsOpen,15f,
                     help="依次执行满足条件的行为。行为可以嵌套组合，前面修改的变量可供后续行为使用。",
                     trailing=if(actionsOpen) "＋ 行为" else "›",
                     trailingDescription=if(actionsOpen) "添加行为" else "展开行为",
@@ -7116,7 +7145,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     actionsOpen=!actionsOpen; drawActions()
                 })
                 if(!actionsOpen && scope() != "food") return
-                if(count>1) actions.addView(v2Note("轻点画面预览动画，长按序号调整同组行为顺序。"))
+
                 fun drawTree(parent: LinearLayout, owner: JSONObject, depth: Int, inherited: JSONObject?) {
                     val list=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
                     if(depth>48) return
@@ -7170,27 +7199,49 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                         }
                         val groupOpen=a !in collapsedActions
+                        val actionType=a.optString("type")
+                        val simpleTitle=when(actionType){
+                            "animation.set"->v2ActionSummary(a)
+                            "variable.set"->{
+                                val op=a.optString("operation")
+                                if(op in listOf("add","subtract")){
+                                    val name=v2ReferenceLabel("self.vars."+a.optString("variable").removePrefix("self.vars."))
+                                        .removeSurrounding("[","]").removeSurrounding("［","］")
+                                    name+(if(op=="add")" +" else " −")+v2DisplayValue(a.opt("value"))
+                                }else v2ActionSummary(a)
+                            }
+                            else->null
+                        }
+                        val title=simpleTitle?:v2ActionLabel(a)
                         val summary=listOfNotNull(
                             if(group) {
                                 if(guard==null && !groupOpen) v2CompactList(ActionTree.children(a).map(::v2ActionLabel),3) else null
-                            } else v2ActionSummary(a).takeIf { it.isNotBlank() },
-                            guard?.let { "执行条件：" + v2ConditionSummary(it) },
+                            } else if(simpleTitle==null)v2ActionSummary(a).takeIf { it.isNotBlank() } else null,
+                            guard?.let {
+                                val compare=it.optJSONArray("compare")
+                                if(compare!=null && it.length()==1 && compare.optString(0)=="[self.snapped]" &&
+                                    compare.optString(1)=="==" && compare.opt(2) is Boolean)
+                                    if(compare.getBoolean(2))"吸附时" else "未吸附时"
+                                else v2ConditionSummary(it)
+                            },
                             if(weighted) "权重 " + v2FormulaDisplay(ActionTree.weight(a)) else null).joinToString("\n")
                         val row=if(group) v2TreeHeader(v2ActionLabel(a),"${ActionTree.children(a).size} 项行为",
                             summary,groupOpen,13f,trailingClick={ menu() },issues=report.at(a)) {
                             if(!collapsedActions.add(a)) collapsedActions.remove(a)
                             drawActions()
-                        } else v2EditRow(v2ActionLabel(a),summary,{ editParameters() },{ menu() }).apply {
+                        } else v2EditRow(title,summary,{ editParameters() },{ menu() }).apply {
                             val body=getChildAt(0) as LinearLayout
                             if(body.childCount>1) (body.getChildAt(1) as? TextView)?.apply {
                                 textSize=11f
                                 setTextColor(flowStyle.subtle)
                                 (layoutParams as? LinearLayout.LayoutParams)?.topMargin=px(1)
                             }
-                            issueTitle(body,v2ActionLabel(a),report.at(a))
+                            issueTitle(body,title,report.at(a))
+                            background=null
+                            minimumHeight=px(50)
+                            setPadding(px(2),0,0,0)
                         }
                         val position=flowStyle.label((index+1).toString(),13,true,flowStyle.accent).apply {
-                            background=studioShape(flowStyle.soft,px(14))
                             contentDescription="行为 "+(index+1)+"，长按拖动排序"
                         }
                         row.addView(position,0,LinearLayout.LayoutParams(px(28),px(28)).apply{rightMargin=px(4)})
@@ -7200,16 +7251,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         position.setOnLongClickListener{row.performLongClick()}
                         card.addView(row)
                         if(!group){
-                            card.background=studioShape(flowStyle.quiet,px(15),flowStyle.edge,px(1))
-                            card.setPadding(px(5),px(3),px(5),px(7))
+                            card.background=studioShape(flowStyle.quiet,px(15))
+                            card.setPadding(px(5),0,px(2),px(2))
                             when(a.optString("type")){
                                 "animation.set"->{
                                     val only=jsonStrings(a.optJSONArray("modes")).singleOrNull()
                                     val modes=flowDoc.getJSONObject("modes")
                                     if(only!=null && modes.has(only) && modeChain(only,modes).size==1){
                                         val picture=actionImage(only).apply {
-                                            background=studioShape(flowStyle.card,px(13))
-                                            setPadding(px(4),px(4),px(4),px(4))
+                                            setPadding(px(3),px(3),px(3),px(3))
                                             contentDescription="预览"+only
                                             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
                                             setOnClickListener {modeDetails(only)}

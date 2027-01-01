@@ -82,6 +82,26 @@ class RigPlaybackTest {
                 scenario.onActivity { assertTrue(name,requireNotNull(byName(it,name)).performClick()) }
                 android.os.SystemClock.sleep(520)
                 capture(file)
+                if(file=="coat")scenario.onActivity{host->
+                    assertFalse(byName(host,"撤销")!!.isEnabled)
+                    assertFalse(byName(host,"重做")!!.isEnabled)
+                    val height=byName(host,"形象预览")!!.height
+                    assertTrue(height<host.resources.displayMetrics.heightPixels*.36f)
+                }
+                if(file=="food")scenario.onActivity{host->
+                    val name=FoodArt.label(host,rigDoc(),"milk")
+                    fun checked()=(requireNotNull(byName(host,"启用"+name)) as android.widget.CheckBox).isChecked
+                    val initial=checked()
+                    val undo=byName(host,"撤销")!!.isEnabled
+                    requireNotNull(byName(host,"预览"+name)).performClick()
+                    assertEquals(initial,checked())
+                    assertEquals(undo,byName(host,"撤销")!!.isEnabled)
+                    assertTrue(byName(host,"预览"+name)!!.isSelected)
+                    requireNotNull(byName(host,"启用"+name)).performClick()
+                    assertNotEquals(initial,checked())
+                    byName(host,"撤销")!!.performClick()
+                    assertEquals(initial,checked())
+                }
                 if(file=="eyes"){
                     scenario.onActivity {host->
                         fun click(label:String){assertTrue(label,requireNotNull(byName(host,label)).performClick())}
@@ -121,6 +141,43 @@ class RigPlaybackTest {
         val uri=ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:return
         ctx.contentResolver.openOutputStream(uri)?.use {image.compress(Bitmap.CompressFormat.PNG,100,it)}
         image.recycle()
+    }
+
+    @Test fun previewLeavesFrameSelectionIntact(){
+        RoleStore.ensureInitialRole(ctx)
+        val role=RoleStore.getHomeRoles(ctx).first()
+        val intent=android.content.Intent(ctx,RolePackEditorActivity::class.java)
+            .putExtra("role_id",role.templateId).putExtra("initial_appearance",true)
+        ActivityScenario.launch<RolePackEditorActivity>(intent).use{scenario->
+            awaitUi(scenario){byName(it,"表情")!=null}
+            scenario.onActivity{host->
+                byName(host,"表情")!!.performClick()
+                byName(host,"编辑范围")!!.performClick()
+            }
+            val ui=InstrumentationRegistry.getInstrumentation().uiAutomation
+            val end=android.os.SystemClock.uptimeMillis()+5000
+            while(android.os.SystemClock.uptimeMillis()<end){
+                val item=ui.rootInActiveWindow?.findAccessibilityNodeInfosByText("指定帧")?.firstOrNull()
+                if(item!=null && item.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))break
+                android.os.SystemClock.sleep(80)
+            }
+            awaitUi(scenario){byName(it,"第 2 帧")!=null}
+            scenario.onActivity{host->
+                fun click(name:String){requireNotNull(byName(host,name)){name}.performClick()}
+                click("第 2 帧");click("播放")
+            }
+            android.os.SystemClock.sleep(420)
+            scenario.onActivity{host->
+                byName(host,"暂停")!!.performClick()
+                byName(host,"下一帧")!!.performClick()
+                assertTrue(byName(host,"第 2 帧")!!.isSelected)
+                assertTrue((byName(host,"编辑范围") as android.widget.TextView).text.contains("第 2 帧"))
+                byName(host,"微笑")!!.performClick()
+                assertTrue(byName(host,"第 2 帧")!!.isSelected)
+            }
+            android.os.SystemClock.sleep(500)
+            capture("film")
+        }
     }
 
     @Test fun reorderMovesTheConditionWithItsAction() {
