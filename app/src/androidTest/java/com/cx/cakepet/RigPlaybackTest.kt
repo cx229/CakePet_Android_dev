@@ -396,7 +396,14 @@ class RigPlaybackTest {
                 form.put("eyeLineColor",color)
                 return requireNotNull(RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc).render(res,now=1000L))
             }
-            assertFalse(type,render("F6BD43").sameAs(render("00FF00")))
+            val gold=render("F6BD43")
+            val pixels=IntArray(gold.width*gold.height)
+            gold.getPixels(pixels,0,gold.width,0,0,gold.width,gold.height)
+            assertTrue(type,pixels.count { c->
+                (c ushr 24)>230 && ((c ushr 16) and 255)>210 &&
+                    ((c ushr 8) and 255) in 146..216 && (c and 255)<110
+            }>=8)
+            assertFalse(type,gold.sameAs(render("00FF00")))
         }
         RigPresets.apply(ctx,doc,"白酥")
         assertEquals("040507",form.getString("eyeLineColor"))
@@ -421,6 +428,14 @@ class RigPlaybackTest {
                 if (mode == "静坐") {
                     assertFalse("duplicate body $name", bodies.any { it.sameAs(bitmap) })
                     bodies.add(requireNotNull(bitmap))
+                    // Rebuild the same look on the white starter, keeping its identity and portrait.
+                    val starter=rigDoc()
+                    RigPresets.apply(ctx,starter,"白酥")
+                    val look=starter.getJSONObject("appearance")
+                    val palette=presets.getJSONObject(name)
+                    palette.keys().forEach { k->if(k!="still")look.put(k,palette.get(k)) }
+                    val rebuilt=RigPack(ctx,base,RoleSource.ASSETS,starter).render(res,now=1000L)
+                    assertTrue("starter mismatch: $name",requireNotNull(bitmap).sameAs(requireNotNull(rebuilt)))
                 }
             }
         }

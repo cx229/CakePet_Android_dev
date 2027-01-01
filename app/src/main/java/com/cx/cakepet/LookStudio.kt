@@ -634,7 +634,7 @@ internal class LookStudio(
                             val name=input.text.toString().trim().take(32)
                             if(name.isBlank()||library.contains(name)||palettes.has(name)){note("请填写未使用的形象名称");return@setPositiveButton}
                             if(pictures.keys.any {it in form.toString()}){note("请先保存新导入的图片");return@setPositiveButton}
-                            library.edit().putString(name,form.deep().put("skinName",name).toString()).apply()
+                            library.edit().putString(name,editableForm().put("skinName",name).toString()).apply()
                             note("已保存到我的形象")
                         }.setNegativeButton("取消",null).show()
                 }
@@ -806,7 +806,7 @@ internal class LookStudio(
         render()
     }
     private fun effective():JSONObject {
-        val result=form.cloneJson()
+        val result=editableForm()
         val m=modes.optJSONObject(selection.mode)
         val f=keys.optJSONObject(selection.index)
         val layers=listOfNotNull(m.takeIf { selection.scope!=0 },f.takeIf { selection.scope==3 })
@@ -835,8 +835,20 @@ internal class LookStudio(
         else->setOf(selection.mode)
     }
     // Keep old revisions immutable. Only the selected branches may change in an edit.
+    // Keep old stock black eyes editable. Never rewrite the user's pack just by opening it.
+    private fun editableForm():JSONObject {
+        val result=form.deep()
+        if(result.optString("preset")=="黑酥" && !result.has("eyeLineColor") &&
+            result.optString("furColor")=="000000" && result.optString("irisColor")=="FFFFFF" &&
+            result.optString("pupilColor")=="050506"){
+            val black=palettes.getJSONObject("黑酥")
+            result.put("irisColor",black.getString("irisColor"))
+            result.put("eyeLineColor",black.getString("eyeLineColor"))
+        }
+        return result
+    }
     private fun draft():JSONObject {
-        val next=doc.shallow().put("appearance",form.deep())
+        val next=doc.shallow().put("appearance",editableForm())
         val copy=modes.shallow()
         for(name in changedModes())copy.put(name,modes.getJSONObject(name).deep())
         if(tab==2)doc.optJSONArray("wardrobe")?.let {next.put("wardrobe",JSONArray(it.toString()))}
