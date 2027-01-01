@@ -1044,6 +1044,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun openInitialPage() {
+        if (intent.getBooleanExtra("initial_appearance", false)) {
+            appearancePage()
+            pageHistory.clear()
+            return
+        }
         val initialMode = intent.getStringExtra("initial_mode_id")
         val initialFunction = intent.getStringExtra("initial_function_path")
         var direct = false
@@ -1084,11 +1089,24 @@ open class RolePackEditorActivity : AppCompatActivity() {
         detailPreviewTasks.clear()
         previewRefreshers.clear()
         stopHome()
+        invalidateChainThumbs()
+        diagnosticImages.clear()
+        roleExamples.clear()
+        resourceCachedViews.clear()
         super.onDestroy()
     }
     private fun currentPageScrollY(): Int = modePageRecycler?.scrollY ?: scroll.scrollY
 
     private fun navigateBack() {
+        if (savingLook) return
+        if (screen == "appearance" && pendingLook) {
+            showConfirmDialog(title = "形象尚未保存", bodyHtml = "放弃本次修改并返回？", positiveText = "放弃修改") {
+                pendingLook = false
+                root = RolePackEditing.prepareEditable(draft, id, root.optString("name"), persist = false)
+                navigateBack()
+            }
+            return
+        }
         val leavingScreen = screen
         val leavingMode = modeId
         val previous = pageHistory.pollLast() ?: run { finish(); return }
@@ -1310,6 +1328,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
             root.opt("anchorRes") != candidate.opt("anchorRes") || root.opt("sourceRes") != candidate.opt("sourceRes") || root.opt("decodeTarget") != candidate.opt("decodeTarget")
         val functionsChanged = root.optJSONObject("functions")?.toString() != candidate.optJSONObject("functions")?.toString() ||
             root.optJSONObject(CompoundConditions.FIELD)?.toString()!=candidate.optJSONObject(CompoundConditions.FIELD)?.toString()
+        if (screen == "appearance") {
+            if (savingLook) return
+            root = candidate
+            pendingLook = true
+            appearancePage()
+            return
+        }
         RolePackEditing.commit(this, id, draft, candidate)
         root = candidate
         if (visualsChanged) {
@@ -1730,13 +1755,119 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun rigFrames(name: String): JSONArray =
         RigModes.frames(name, root.getJSONObject("modes").getJSONObject(name)) ?: JSONArray()
 
-    private fun appearanceMenu() {
+    private var pendingLook = false
+    private var savingLook = false
+    private var copyLook = false
+    private var lookRevision = 0L
+
+    private fun appearancePage() {
+        if (screen != "appearance") lookRevision = RolePackEditing.revision(id)
+        section("形象", "appearance")
+        val preview = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "形象预览"
+        }
+        panel.addView(preview, LinearLayout.LayoutParams(-1, px(164)))
+        homePreview = PagePreview(this, preview).also {
+            it.bind(RoleRegistry.byId(id), id, manifest = PageManifest(root, draft = pendingLook))
+        }
+        val choices = listOf("覆盖当前素材包", "另存为新素材包")
+        val bar = LinearLayout(this)
+        val publish = button(choices[if (copyLook) 1 else 0]) {
+            if (copyLook) {
+                editor("另存为新素材包", compact = true) { box ->
+                    val name = entry(box, "素材包名称", root.optString("name") + " 副本")
+                    val save: () -> Unit = {
+                        val value = name.text.toString().trim()
+                        require(value.length in 1..60) { "请填写有效的素材包名称" }
+                        publishLook(value)
+                    }
+                    save
+                }
+            } else publishLook(null)
+        }
+        bar.addView(publish, LinearLayout.LayoutParams(0, px(46), 1f))
+        val menu = button("▾") {
+            optionsDialog("保存方式", choices) { index ->
+                copyLook = index == 1
+                publish.text = choices[index]
+            }
+        }
+        menu.contentDescription = "选择保存方式"
+        menu.setPadding(0, 0, 0, 0)
+        bar.addView(menu, LinearLayout.LayoutParams(px(52), px(46)))
+        panel.addView(bar)
+        val usage = text("", 12f).apply { gravity = Gravity.CENTER }
+        panel.addView(usage, LinearLayout.LayoutParams(-1, px(30)))
+        lifecycleScope.launch {
+            val count = withContext(Dispatchers.IO) {
+                RoleStore.getHomeRoles(applicationContext).count { it.templateId == id }
+            }
+            usage.text = "当前有 ${count} 个角色使用此素材包"
+        }
+        appearanceOptions().forEach { label -> action(label) { editLookOption(label) } }
+    }
+
+    private fun publishLook(name: String?) {
+        if (savingLook) return
+        val source = RoleRegistry.byId(id) ?: return
+        val instance = intent.getStringExtra("source_instance_id")
+        val snapshot = root
+        savingLook = true
+        lifecycleScope.launch {
+            try {
+                check(lookRevision == RolePackEditing.revision(id)) { "素材包已更新，请重新打开形象" }
+                if (name == null) {
+                    RolePackEditing.commit(this@RolePackEditorActivity, id, draft, snapshot, resourcesChanged = true)
+                } else {
+                    val app = applicationContext
+                    val next = withContext(Dispatchers.IO) {
+                        val created = RolePackEditing.duplicate(app, source, name, RolePackEditing.newId(), edited = snapshot)
+                        if (instance != null) {
+                            try { RoleStore.rebindPack(app, instance, source.id, created) }
+                            catch (e: Exception) {
+                                RoleStore.removeUserRole(app, created)
+                                RolePackEditing.dir(app, created).deleteRecursively()
+                                throw e
+                            }
+                        }
+                        created
+                    }
+                    if (instance == null) {
+                        pendingLook = false
+                        Toast.makeText(this@RolePackEditorActivity, "已另存为新素材包", Toast.LENGTH_SHORT).show()
+                        finish()
+                        return@launch
+                    }
+                    id = next
+                    intent.putExtra("role_id", next)
+                    draft = RolePackEditing.dir(app, next)
+                    root = RolePackEditing.prepareEditable(draft, next, name, persist = false)
+                    PetService.instance?.refreshMaterialPack(next)
+                }
+                pendingLook = false
+                copyLook = false
+                pageManifest = null
+                lookRevision = RolePackEditing.revision(id)
+                appearancePage()
+                Toast.makeText(this@RolePackEditorActivity, "已保存", Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@RolePackEditorActivity, e.message ?: "保存失败", Toast.LENGTH_LONG).show()
+            } finally { savingLook = false }
+        }
+    }
+
+    private fun appearanceOptions(): List<String> {
         val cat = root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true ||
             ids().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
-        val options = if (cat) listOf("切换形象模板", "互动道具", "身体比例", "颜色", "挂件与图层", "完整形象参数")
+        return if (cat) listOf("切换形象模板", "互动道具", "身体比例", "颜色", "挂件与图层", "完整形象参数")
                       else listOf("完整形象参数")
-        optionsDialog("骨骼形象", options) { index ->
-            when (options[index]) {
+    }
+
+    private fun editLookOption(option: String) {
+            when (option) {
                 "切换形象模板" -> {
                     val names = RigPresets.palettes(this).keys().asSequence().toList()
                     optionsDialog("切换形象模板", names.map { CatProfiles.display(this, it) }) { i ->
@@ -1752,8 +1883,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 "身体比例" -> appearanceFields(false)
                 "颜色" -> appearanceFields(true)
                 else -> {
-                    val attachments = options[index] == "挂件与图层"
-                    editor(options[index]) { box ->
+                    val attachments = option == "挂件与图层"
+                    editor(option) { box ->
                         val form = root.optJSONObject("appearance") ?: JSONObject()
                         val initial = if (attachments) (form.optJSONArray("attachments") ?: JSONArray()).toString(2)
                             else form.toString(2)
@@ -1774,7 +1905,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
             }
-        }
     }
 
     private fun editAppearance(update: (JSONObject) -> Unit) {
@@ -1989,7 +2119,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         if (ids().any { RigModes.skeletal(root.getJSONObject("modes").getJSONObject(it)) }) {
-            menuCard("骨骼形象", "切换模板、食物，编辑形象参数与挂件", android.R.drawable.ic_menu_edit) { appearanceMenu() }
+            menuCard("骨骼形象", "切换模板、食物，编辑形象参数与挂件", android.R.drawable.ic_menu_edit) { appearancePage() }
         }
         menuCard("基本信息", "定义了「$roleName」的身份与信息", android.R.drawable.ic_menu_info_details) { info() }
         menuCard("功能", "编辑「$roleName」的条件、行为与执行规则", android.R.drawable.ic_menu_manage) { functions() }
@@ -3509,6 +3639,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         // Show frame one immediately, rather than leaving a blank area while
         // the playback runnable waits for the next UI message.
         renderModePreview(view, manager, clip, key, "播放中")
+        if (clip.fixedPreview()) return
         val tick = object : Runnable {
             override fun run() {
                 if (screen != "mode" || modeId != key || !view.isAttachedToWindow) return
@@ -3522,7 +3653,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     step.timerRequested -> "等待调度"
                     else -> "播放中"
                 }, step.visualChanged)
-                if (!step.ended && !step.timerRequested) handler.postDelayed(this, 50)
+                if (!step.ended && !step.timerRequested && !clip.fixedPreview()) handler.postDelayed(this, 50)
             }
         }
         animation = tick
@@ -3577,6 +3708,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             // before scheduling the next frame so a refreshed dialog never
             // displays an uninitialized canvas.
             renderModePreview(preview, manager, clip, activeKey, "播放中")
+            if (clip.fixedPreview()) return
             val runner = object : Runnable {
                 override fun run() {
                     if (!preview.isAttachedToWindow || currentKey() != activeKey) return
@@ -3590,7 +3722,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         step.timerRequested -> "等待调度"
                         else -> "播放中"
                     }, step.visualChanged)
-                    if (!step.ended && !step.timerRequested) handler.postDelayed(this, 50)
+                    if (!step.ended && !step.timerRequested && !clip.fixedPreview()) handler.postDelayed(this, 50)
                 }
             }
             tick = runner

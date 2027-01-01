@@ -409,6 +409,9 @@ class ImageModeManager(
             }
             return lastProfile
         }
+        internal fun fixedPreview() = def.frames.size == 1 && !def.hasMotion &&
+            def.loopMode == "infinite" && (!skeletal || profile() == RigTimeline.KEY)
+
         private fun visualSlot(): Int = RigTimeline.slot(profile(), frameIndex, elapsed, frameDelay,
             def.frames[frameIndex].sampleDuration)
 

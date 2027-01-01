@@ -29,6 +29,18 @@ android {
         }
     }
 
+    // Keep the connected debug test APK universal, ship one native engine per dev APK.
+    if (gradle.startParameter.taskNames.any { it.contains("assembleDev", ignoreCase = true) }) {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "x86_64")
+                isUniversalApk = false
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".debug"
@@ -41,10 +53,12 @@ android {
             versionNameSuffix = "-dev"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("debug")
+            isDebuggable = false
+            optimization { enable = true }
         }
         release {
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

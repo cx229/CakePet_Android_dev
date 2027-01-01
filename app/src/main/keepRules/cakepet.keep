@@ -1,0 +1,4 @@
+# The NativeAOT bridge uses the JNI name exported by libCakeRig.
+-keep class com.cx.cakepet.RigNative { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*

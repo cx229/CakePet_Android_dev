@@ -123,7 +123,23 @@ jobs:
           test -s "$APK_DIR/$APK_FILE"
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_DIR=$APK_DIR" >> "$GITHUB_ENV"
-          mv "$APK_DIR/$APK_FILE" "$APK_DIR/CakePet-$VERSION.apk"
+          python3 - "$META" "$VERSION" "$APK_VARIANT" <<'PY'
+          import json, pathlib, sys, zipfile
+          meta = pathlib.Path(sys.argv[1])
+          found = set()
+          for item in json.loads(meta.read_text())["elements"]:
+              abi = next((f["value"] for f in item["filters"] if f["filterType"] == "ABI"), "")
+              assert abi not in found
+              found.add(abi)
+              src = meta.parent / item["outputFile"]
+              with zipfile.ZipFile(src) as apk:
+                  libs = [s.split("/")[1] for s in apk.namelist() if s.endswith("/libCakeRig.so")]
+                  if abi: assert libs == [abi], libs
+              dest = src.with_name("CakePet-" + sys.argv[2] + ("-" + abi if abi else "") + ".apk")
+              src.rename(dest)
+              print(dest, dest.stat().st_size)
+          if sys.argv[3] == "dev": assert found == {"arm64-v8a", "x86_64"}, found
+          PY
 
       - name: Upload build diagnostics
         if: always()
@@ -134,6 +150,7 @@ jobs:
             build.log
             sdk-install.log
             app/build/test-results/
+            app/build/outputs/mapping/
           if-no-files-found: ignore
           retention-days: 7
 

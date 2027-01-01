@@ -235,6 +235,7 @@ class MainActivity : AppCompatActivity() {
             holder.instId = inst.instanceId
             if (holder.itemView.isAttachedToWindow) bindPresentation(holder, inst)
             val iid = inst.instanceId
+            holder.itemView.setOnClickListener { openHomeRole(inst) }
             holder.summon?.setOnClickListener { onSummon(iid) }
             holder.settings?.setOnClickListener { onSettings(iid) }
             holder.recall?.setOnClickListener { onRecall(iid) }
@@ -283,7 +284,7 @@ class MainActivity : AppCompatActivity() {
             var instId: String = ""
             // 角色卡片布局才有这些视图；末尾「+」footer 卡片布局无这些 id，故可空。
             val thumb: ImageView? = itemView.findViewById(R.id.role_thumb)
-            internal val preview = thumb?.let { PagePreview(this@MainActivity, it) }
+            internal val preview = thumb?.let { PagePreview(this@MainActivity, it, allowPat = false) }
             val name: TextView? = itemView.findViewById(R.id.role_name)
             val status: TextView? = itemView.findViewById(R.id.role_status)
             val summon: Button? = itemView.findViewById(R.id.btn_summon)
@@ -333,6 +334,35 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 设置：打开对应实例的专属设置页（role_id 透传 instanceId，写入 pet_config_<instanceId> / pet_bounds_<instanceId>）。 */
+    private var openingCard = false
+    private fun openHomeRole(inst: HomeRoleInstance) {
+        if (openingCard) return
+        openingCard = true
+        lifecycleScope.launch {
+            try {
+                val role = RoleRegistry.byId(inst.templateId)
+                val hasRig = role != null && withContext(Dispatchers.IO) {
+                    runCatching {
+                        val doc = requireNotNull(openPackResource(applicationContext, role.rootPath,
+                            role.source, "modes.jsonc")).bufferedReader().use { parseJsonc(it.readText()) }
+                        val modes = doc.getJSONObject("modes")
+                        doc.optJSONObject("appearance")?.optBoolean("skeletonEnabled", true) != false &&
+                            modes.keys().asSequence().any { key ->
+                                modes.optJSONObject(key)?.let(RigModes::skeletal) == true
+                            }
+                    }.getOrDefault(false)
+                }
+                if (isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(
+                        androidx.lifecycle.Lifecycle.State.RESUMED)) return@launch
+                if (hasRig) startActivity(Intent(this@MainActivity, RolePackEditorActivity::class.java)
+                    .putExtra("role_id", inst.templateId)
+                    .putExtra("source_instance_id", inst.instanceId)
+                    .putExtra("initial_appearance", true))
+                else onSettings(inst.instanceId)
+            } finally { openingCard = false }
+        }
+    }
+
     private fun onSettings(instanceId: String) {
         startActivity(Intent(this, SettingsActivity::class.java).apply {
             putExtra("role_id", instanceId)

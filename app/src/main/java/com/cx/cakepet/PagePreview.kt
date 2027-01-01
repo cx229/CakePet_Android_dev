@@ -20,7 +20,7 @@ import org.json.JSONObject
 import java.lang.ref.WeakReference
 
 /** Editor changes replace the root rather than modifying the published snapshot. */
-internal data class PageManifest(val root: JSONObject, val raw: String? = null) {
+internal data class PageManifest(val root: JSONObject, val raw: String? = null, val draft: Boolean = false) {
     val text by lazy { raw ?: root.toString() }
 }
 
@@ -54,7 +54,7 @@ internal object PageMaterials {
     internal suspend fun manager(ctx: Context, key: PageVersion, prepared: PageManifest?) =
         withContext(Dispatchers.IO) {
             loadLock.withLock {
-                managers.get(key)?.get()?.let { return@withLock it }
+                if (prepared?.draft != true) managers.get(key)?.get()?.let { return@withLock it }
                 val app = ctx.applicationContext
                 val doc = prepared ?: read(app, key)
                 val base = key.base
@@ -82,7 +82,7 @@ internal object PageMaterials {
                     }
                 }
                 candidates.forEach { assets.isPlayableMode(it) }
-                if (key.current()) managers.put(key, WeakReference(assets))
+                if (prepared?.draft != true && key.current()) managers.put(key, WeakReference(assets))
                 assets
             }
         }
@@ -105,7 +105,8 @@ internal object PageMaterials {
 
 /** One binding per thumbnail. Detach and pause preserve the current pose and
  * event state. Recycling or a material revision discards them. */
-internal class PagePreview(private val owner: AppCompatActivity, private val image: ImageView) :
+internal class PagePreview(private val owner: AppCompatActivity, private val image: ImageView,
+                           private val allowPat: Boolean = true) :
     View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     private var version: PageVersion? = null
     private var instance = ""
@@ -145,7 +146,7 @@ internal class PagePreview(private val owner: AppCompatActivity, private val ima
         if (active != null) {
             if (scene == "summoned") active.startSummonedPreview() else active.start(scene)
             active.resumePlayback()
-            val pat = scene != "summoned" && PersonalizationPrefs.previewPat(owner)
+            val pat = allowPat && scene != "summoned" && PersonalizationPrefs.previewPat(owner)
             image.setOnClickListener(if (pat) View.OnClickListener { active.triggerPat() } else null)
             image.isClickable = pat
             return

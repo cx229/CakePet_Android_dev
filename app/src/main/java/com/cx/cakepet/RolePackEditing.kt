@@ -117,17 +117,25 @@ object RolePackEditing {
     }
 
     internal fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String, id: String,
-                           preset: String? = null): String {
+                           preset: String? = null, edited: JSONObject? = null): String {
         require(displayName.isNotBlank() && displayName.length <= 60) { "请填写有效的素材包名称" }
         val target = dir(ctx, id)
         try {
-            if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
+            if (source.source == RoleSource.ASSETS && source.rootPath == "baishu-rig" && preset != null)
+                PresetAssets.create(ctx, target, preset)
+            else if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
             else check(dir(ctx, source.rootPath).copyRecursively(target))
             val json = prepareEditable(target, id, displayName.trim())
             if (preset != null) {
                 RigPresets.apply(ctx, json, preset)
                 CatProfiles.apply(ctx, json, preset)
                 json.put("shortName", CatProfiles.shortName(ctx, preset))
+            }
+            if (edited != null) {
+                for (field in listOf("appearance", "modes"))
+                    json.put(field, edited.getJSONObject(field))
+                PresetAssets.ensurePortrait(ctx, target, json)
+                RolePackNormalizer.syncOrders(json, target)
             }
             // A copied template already has a name: the dialog input must win.
             json.put("name", displayName.trim())
@@ -232,6 +240,8 @@ object RolePackEditing {
     fun commit(ctx: Context, id: String, directory: File, json: JSONObject, resourcesChanged: Boolean = false) {
         require(json.optString("id") == id) { "角色 ID 不可变更" }
         RolePackNormalizer.normalizePlaybackFields(json)
+        if (json.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true)
+            PresetAssets.ensurePortrait(ctx, directory, json)
         RolePackNormalizer.syncOrders(json, directory, scanResources = resourcesChanged)
         cleanPackReferences(json)
         val configFile = File(directory, "modes.jsonc")

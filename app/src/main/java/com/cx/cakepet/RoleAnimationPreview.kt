@@ -257,7 +257,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         canvas.drawRoundRect(x0, mainY, x1, mainY + dp(5f), dp(2f), dp(2f), paint)
         paint.color = fillColor
         // Single/infinite first cycle: a full-width bar filled halfway (stage, not time).
-        val progress = if (state.primaryProgress < 0f) 0.5f
+        val progress = if (state.frameCount == 1) 1f else if (state.primaryProgress < 0f) 0.5f
             else state.primaryProgress.coerceIn(0f, 1f)
         canvas.drawRoundRect(x0, mainY, x0 + (x1 - x0) * progress,
             mainY + dp(5f), dp(2f), dp(2f), paint)

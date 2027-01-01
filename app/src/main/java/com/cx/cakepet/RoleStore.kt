@@ -206,6 +206,17 @@ object RoleStore {
     }
 
     /** 级联删除：移除某模板下的全部首页实例。 */
+    internal fun rebindPack(ctx: Context, instance: String, expected: String, replacement: String) = runBlocking {
+        ctx.homeRolesStore.edit { prefs ->
+            val roles = JSONArray(prefs[KEY_HOME_ROLES] ?: "[]")
+            val entry = (0 until roles.length()).map { roles.getJSONObject(it) }
+                .singleOrNull { it.optString("instanceId") == instance }
+            require(entry != null && entry.optString("templateId") == expected) { "角色关联已变化，请重新打开形象" }
+            entry.put("templateId", replacement)
+            prefs[KEY_HOME_ROLES] = roles.toString()
+        }
+    }
+
     fun removeHomeRolesByTemplate(ctx: Context, templateId: String) = runBlocking {
         ctx.homeRolesStore.edit { prefs ->
             val arr = JSONArray(prefs[KEY_HOME_ROLES] ?: "[]")
