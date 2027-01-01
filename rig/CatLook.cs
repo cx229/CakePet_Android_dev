@@ -26,6 +26,11 @@ internal readonly record struct CatLook(Color Fur,Color Line,Color Iris,Color Pu
     public bool GoldRibbon {get;init;}
     public bool Bell {get;init;}
     public bool Stars {get;init;}
+    public bool FineStripes {get;init;}
+    public bool SplitIris {get;init;}
+    public Color Glint {get;init;}
+    public Color StripeTip {get;init;}
+    public Color EyeRim {get;init;}
     public string EyeStyle {get;init;}="";
     public string? FishArt=>Food switch {"芝麻酥"=>"Food.Sesame","雪花酥"=>"Food.Snow",_=>null};
     // Keep the original food key for existing packs and explicit overrides.
@@ -50,9 +55,11 @@ internal readonly record struct CatLook(Color Fur,Color Line,Color Iris,Color Pu
         bool Flag(string key)=>form.ValueKind==JsonValueKind.Object&&form.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;
         float width=form.ValueKind==JsonValueKind.Object&&form.TryGetProperty("lineWidth",out var w)&&
             w.ValueKind==JsonValueKind.Number&&w.TryGetSingle(out float n)&&float.IsFinite(n)?Math.Clamp(n,.6f,1.6f):1;
+        string eye=Text("eyeStyle",Text("faceStyle",""));
+        string effect=Text("eyeFill",Flag("gradientEyes")?(Text("still","")=="芝麻酥"?"split":"gradient"):"solid");
         return new(Paint("furColor"),Paint("outlineColor"),Paint("irisColor"),Paint("pupilColor"),
             Paint("markColor"),Text("pattern","plain"),11*width,Paint("irisTop"),Paint("padColor"),
-            Flag("gradientEyes"),Flag("wrapPaw"),Flag("wrapTail"),Flag("pads"),
+            effect=="gradient",Flag("wrapPaw"),Flag("wrapTail"),Flag("pads"),
             Text("still","白酥") switch {"芝麻酥"=>"芝麻酥","元咪"=>"元咪","糯米团"=>"糯米团","雪花酥"=>"雪花酥","狼咪"=>"狼咪","咖啡喵"=>"咖啡喵","萤绒绒"=>"萤绒绒","月咪"=>"月咪","腾咪"=>"腾咪",_=>"白酥"},Paint("mouthColor"),
             food,Text("faceStyle","")=="yuan",Text("faceStyle","") is "nuomi" or "yue" or "teng",Flag("bow"),
             Text("faceStyle","")=="snow",Flag("earTag"),Paint("wrapColor"),
@@ -64,7 +71,12 @@ internal readonly record struct CatLook(Color Fur,Color Line,Color Iris,Color Pu
             DragonHorns=Flag("dragonHorns"),JadeEars=Flag("jadeEars"),
             JadeTail=Flag("jadeTail"),JadeScales=Flag("jadeScales"),
             Firefly=Text("faceStyle","")=="firefly",FireflyClip=Flag("fireflyClip"),GoldRibbon=Flag("goldRibbon"),
-            EyeStyle=Text("eyeStyle",Text("faceStyle","")),
+            EyeStyle=eye,
+            FineStripes=Text("pattern","")=="tabby"&&Text("stripeStyle",Text("faceStyle","")=="wolf"?"fine":"wide")=="fine",
+            SplitIris=effect=="split",
+            StripeTip=Paint("stripeTipColor"),
+            EyeRim=Text("eyeRimColor","")!=""?Paint("eyeRimColor"):Color.FromArgb(143,128,163),
+            Glint=Text("highlightColor","")!=""?Paint("highlightColor"):eye=="wolf"?Color.FromArgb(114,199,225):Color.White,
             Bell=form.ValueKind==JsonValueKind.Object&&form.TryGetProperty("bell",out _)?Flag("bell"):Text("faceStyle","")=="yuan",
             Stars=form.ValueKind==JsonValueKind.Object&&form.TryGetProperty("stars",out _)?Flag("stars"):Text("faceStyle","")=="nuomi"
         };
@@ -87,15 +99,8 @@ internal sealed partial class CatSurface
         if(look.JadeEars&&joint==5)JadeEars(skin);
         if(look.JadeScales&&joint==2)JadeScales(skin);
         if(look.Coffee&&joint==5)CoffeeEars(skin);
-        if(look.Wolf)
-        {
-            if(joint==5)WolfHeadColors(skin);
-            if(look.Pattern=="tabby")
-            {
-                WolfStripes(skin,joint);
-                return;
-            }
-        }
+        if(look.Wolf&&joint==5)WolfHeadColors(skin);
+        if(look.FineStripes){FineStripes(skin,joint);return;}
         if(look.Pattern=="mask"&&joint==5)
         {
             var original=g.Save();

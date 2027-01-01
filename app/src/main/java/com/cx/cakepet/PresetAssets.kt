@@ -28,6 +28,7 @@ internal object PresetAssets {
         val path = frames.optJSONObject(0)?.optString("res") ?: return
         if (!path.startsWith("外出/") || File(dir, path).exists()) return
         val palettes = RigPresets.palettes(ctx)
+        if(ctx.assets.list("baishu-rig/外出")?.contains(path.removePrefix("外出/"))!=true)return
         if (palettes.keys().asSequence().any { path == "外出/" + palettes.getJSONObject(it).optString("still", it) + ".png" })
             install(ctx, dir, path)
     }

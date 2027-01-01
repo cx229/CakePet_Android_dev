@@ -127,9 +127,10 @@ public sealed class RolePackage
         if(clip.Frames.All(f=>f.Cat==null))return 1;
         if(clip.Frames.Count==1&&clip.Frames[0].Cat?.Has("outing")==true)return 1;
         if(mode is "高兴-探头" or "摸头低落" or "摸头低落-探头" or "吸引落空" or "吸引落空-探头" ||
-           clip.Frames.Any(f=>f.Cat is {} p&&(p.HasEyeCues||p.Eyes!=null||CatTemplates.NeedsClock(p.FrameLook,mode))))return 3;
+           clip.Frames.Any(f=>f.Cat is {} p&&(p.HasEyeCues||CatTemplates.NeedsClock(p.FrameLook,mode))))return 3;
         if(CatTemplates.NeedsClock(Appearance,mode) || clip.Frames.Any(f=>f.Cat is not {} k || k.Drive=="carry" || k.Hang>0))
             return 3;
+        if(clip.Frames.Any(f=>f.Cat!.Eyes!=clip.Frames[0].Cat!.Eyes))return 3;
         if(clip.Frames.Any(f=>f.Cat!.Drive=="stride"))return 4;
         if(clip.Frames.Any(f=>!f.Cat!.Driven && f.Cat.Side*(1-f.Cat.Flat)*(1-f.Cat.Reach)*(1-f.Cat.Dizzy)>0))
             return 3;

@@ -8434,6 +8434,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             if(entries.isNotEmpty()) add("系统变量",category,v2PickerBranch(entries))
         }
+        if (compatible("string") && v2EventIds(context).any { it in setOf("food.consumed","food.unreachable",FoodLifecycle.EATEN) }) {
+            for(k in FoodArt.fields) add("事件参数",catalog.parameterLabel("food.$k"),ref("event.food.$k"))
+        }
         if (FoodLifecycle.EATEN in v2EventIds(context)) {
             catalog.eventDefinitions[FoodLifecycle.EATEN]?.parameters.orEmpty().filter { compatible(it.type) }.forEach { p ->
                 if (p.id in setOf("role.name", "role.packName", "role.scale")) add("事件参数", "吃者" + catalog.parameterLabel(p.id.removePrefix("role.")), ref("event."+p.id))

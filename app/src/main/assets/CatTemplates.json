@@ -10,7 +10,7 @@
   "芝麻酥": {
     "furColor": "455770", "outlineColor": "090C14", "irisColor": "DC9C27",
     "pupilColor": "000000", "markColor": "344052", "pattern": "mask",
-    "gradientEyes": true, "irisTop": "B41313", "wrapPaw": true, "wrapTail": true,
+    "gradientEyes": true, "irisTop": "B41313", "eyeFill": "split", "wrapPaw": true, "wrapTail": true,
     "wrapColor": "FFFFFF",
     "pads": true, "padColor": "EA6665", "still": "芝麻酥",
     "mouthColor": "A82F2A", "foodArt": "芝麻酥"
@@ -41,7 +41,7 @@
   },
   "狼咪": {
     "furColor": "CEC1DC", "outlineColor": "514163", "irisColor": "C9B9DF",
-    "pupilColor": "554563", "markColor": "8F80A3", "pattern": "tabby",
+    "pupilColor": "554563", "markColor": "8F80A3", "pattern": "tabby", "stripeStyle": "fine", "highlightColor": "72C7E1",
     "gradientEyes": false, "irisTop": "72C7E1", "wrapPaw": false, "wrapTail": false,
     "wrapColor": "FFFFFF", "visor": true,
     "pads": true, "padColor": "F8B8AE", "still": "狼咪",

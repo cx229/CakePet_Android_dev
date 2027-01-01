@@ -74,7 +74,7 @@ internal sealed partial class CatSurface
                 g.TranslateTransform(Math.Clamp(Value("x"),-1500,1500),Math.Clamp(Value("y"),-1500,1500));
                 g.RotateTransform(Value("angle")%360);
                 if(item.TryGetProperty("mirror",out var mirror)&&mirror.ValueKind==JsonValueKind.True)g.ScaleTransform(-1,1);
-                elapsed=(long)(elapsed*Math.Clamp(Value("speed",1),.05f,8));
+                elapsed=(long)(elapsed*Math.Clamp(Value("speed",100),10,300)/100.0);
                 float width=Math.Clamp(Value("width",120),5,1500);
                 string clip=Text("clip");
                 if(clip!=""&&pack.Modes.TryGetValue(clip,out var mode)&&mode.Frames.Count>0)

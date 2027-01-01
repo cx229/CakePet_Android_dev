@@ -47,7 +47,7 @@ internal sealed partial class CatSurface
         g.Restore(state);
     }
 
-    private void WolfStripes(GraphicsPath skin,int joint)
+    private void FineStripes(GraphicsPath skin,int joint)
     {
         var state=g.Save();
         g.SetClip(skin,CombineMode.Intersect);
@@ -138,8 +138,8 @@ internal sealed partial class CatSurface
         socket.AddBezier(0,h,-40,h*.98f,-37,h*.4f,-37,-h);
         using var dark=new SolidBrush(look.Pupil);
         using var light=new SolidBrush(look.Iris);
-        using var cyan=new SolidBrush(look.IrisTop);
-        using var edge=Stroke(look.Mark,5);
+        using var cyan=new SolidBrush(look.Glint);
+        using var edge=Stroke(look.EyeRim,5);
         using var brow=Stroke(look.Line,12);
         g.FillPath(dark,socket);
         var state=g.Save();
@@ -156,13 +156,13 @@ internal sealed partial class CatSurface
         g.DrawBezier(tip,51*sign,-h,56*sign,-h,57*sign,-h+4,57*sign,-h+12);
     }
 
-    private void WolfTail(List<PointF> a,List<PointF> b,int begin,PointF[] shell)
+    private void FineTail(List<PointF> a,List<PointF> b,int begin,PointF[] shell)
     {
         var state=g.Save();
         using var clip=new GraphicsPath();
         clip.AddPolygon(shell);
         g.SetClip(clip,CombineMode.Intersect);
-        using var pale=new SolidBrush(WolfCream);
+        using var pale=new SolidBrush(look.StripeTip);
         int n=Math.Max(0,50-begin);
         var cap=a.Skip(n).Concat(shell.Skip(a.Count).Take(shell.Length-2*a.Count))
             .Concat(b.Skip(n).Reverse()).ToArray();
@@ -183,10 +183,10 @@ internal sealed partial class CatSurface
     {
         var state=g.Save();
         g.SetClip(pawShape,CombineMode.Intersect);
-        using var tip=new SolidBrush(Fade(WolfCream,amount));
+        using var tip=new SolidBrush(Fade(look.FineStripes?look.StripeTip:WolfCream,amount));
         float top=seated?-75:-8;
         g.FillPolygon(tip,new[]{q(-70,top),q(70,top),q(70,70),q(-70,70)});
-        if(look.Pattern=="tabby")
+        if(look.FineStripes)
         {
             using var band=Stroke(Fade(look.Mark,amount),13);
             for(int i=0;i<2;i++)g.DrawLine(band,q(-22,top-20-i*24),q(20,top-16-i*24));

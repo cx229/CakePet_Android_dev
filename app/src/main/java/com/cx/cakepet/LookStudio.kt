@@ -59,6 +59,35 @@ internal class LookSelection {
             }
         }
     }
+    /** Split a shared legacy value before clearing one side. A cue is independent of its parent. */
+    fun clearEye(doc:JSONObject, key:String) {
+        owners(doc).forEach { base->
+            val owner=if(scope==3&&cue>0)base.optJSONArray("eyeCues")?.objects()
+                ?.firstOrNull { it.optInt("at")==cue }?:return@forEach else base
+            val data=owner.optJSONObject("eyes")?:return@forEach
+            val defaults=owner.optJSONObject("defaultEyes")
+            fun type(values:JSONObject?,side:String):Any? =
+                values?.opt(side) ?: if(side=="right"&&values?.optBoolean("independent")!=true)values?.opt("left") else null
+            if(key=="transition")data.put(key,defaults?.opt(key))
+            else {
+                if(key=="type"&&!data.has("right"))data.put("right",type(data,"right"))
+                for(side in listOf("left","right")) {
+                    val selected=if(side=="left")left else right
+                    if(key=="type") {
+                        if(selected)data.put(side,type(defaults,side))
+                    } else {
+                        val source=if(selected)defaults else data
+                        val value=source?.optJSONObject(side+"Values")?.opt(key)?:source?.opt(key)
+                        val fields=data.child(side+"Values")
+                        fields.put(key,value)
+                        if(fields.length()==0)data.remove(side+"Values")
+                    }
+                }
+                if(key=="type")data.put("independent",true) else data.remove(key)
+            }
+            if(data.keys().asSequence().none { it!="independent" })owner.remove("eyes")
+        }
+    }
 }
 private fun JSONObject.child(key:String) = optJSONObject(key) ?: JSONObject().also { put(key,it) }
 private fun JSONObject.list(key:String) = optJSONArray(key) ?: JSONArray().also { put(key,it) }
@@ -151,6 +180,7 @@ internal class LookStudio(
             .setNegativeButton("取消",null).show()
     }
     private fun changed(reset:Boolean=true) {
+        if(keys.length()>0)selection.index=selection.index.coerceIn(0,keys.length()-1)
         renderer.cancel()
         pack=null
         player=RigPack.nextId()
@@ -321,7 +351,7 @@ internal class LookStudio(
         when(tab) {0->face();1->eyes();2->outfits();3->proportions();4->foods()}
         render()
     }
-    private fun slider(name:String,value:Int,min:Int,max:Int,save:(Int)->Unit) {
+    private fun slider(name:String,value:Int,min:Int,max:Int,reset:(()->Unit)?=null,save:(Int)->Unit) {
         val line=box()
         val title=text("$name  $value")
         line.addView(title,px(124),-2)
@@ -334,6 +364,7 @@ internal class LookStudio(
                 override fun onStopTrackingTouch(v:SeekBar) { save(v.progress+min) }
             })
         },LinearLayout.LayoutParams(0,px(42),1f))
+        if(reset!=null)line.addView(button("↺"){reset()}.apply {contentDescription="恢复$name"},px(42),px(42))
         details.addView(line)
     }
     private fun effective():JSONObject {
@@ -393,7 +424,8 @@ internal class LookStudio(
         val current=effective()
         map.forEach { (k,v)->
             slider("$v %",(current.optDouble(k,1.0)*100).roundToInt(),if(k=="lineWidth")60 else 65,
-                if(k=="lineWidth")160 else 135) { field(k,it/100.0,false) }
+                if(k=="lineWidth")160 else 135,
+                {edit { root->selection.patches(root).forEach {it.remove(k)} }}) { field(k,it/100.0,false) }
         }
     }
     private fun face() {
@@ -401,15 +433,26 @@ internal class LookStudio(
         val fields=mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距")
         sizes(fields)
         val styles=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly")
-        val patterns=listOf("plain","tabby","spots","mask")
+        val patterns=listOf("plain","tabby","tabby","spots","mask")
         row(details,button("眼型 ▾") {
             pick("眼型",listOf("基础","常眯眼","单侧眼线","双侧眼线","高光","椭圆","墨镜猫咪","渐彩")){field("eyeStyle",styles[it])}
         },button("花纹 ▾"){
-            pick("花纹",listOf("无","条纹","斑点","面罩")){field("pattern",patterns[it])}
-        },button("渐变眼",current.optBoolean("gradientEyes")) {field("gradientEyes",!current.optBoolean("gradientEyes"))})
+            pick("花纹",listOf("无","宽条纹","细条纹","斑点","面罩")){ n->
+                edit { root->selection.patches(root).forEach { patch->
+                    patch.put("pattern",patterns[n])
+                    if(n==1||n==2)patch.put("stripeStyle",if(n==2)"fine" else "wide")
+                }}
+            }
+        },button("虹膜填充 ▾") {
+            pick("虹膜填充",listOf("纯色","渐变","上下分色")){n->
+                edit { root->selection.patches(root).forEach { patch->
+                    patch.put("gradientEyes",n!=0).put("eyeFill",listOf("solid","gradient","split")[n])
+                }}
+            }
+        })
         val colors=mapOf("furColor" to "毛色","outlineColor" to "描边","markColor" to "花纹",
             "irisColor" to "虹膜","irisTop" to "虹膜上沿","pupilColor" to "瞳孔","mouthColor" to "嘴巴",
-            "padColor" to "肉垫","wrapColor" to "绷带")
+            "padColor" to "肉垫","wrapColor" to "绷带","highlightColor" to "高光","stripeTipColor" to "尾尖","eyeRimColor" to "眼缘")
         colors.entries.chunked(3).forEach { entries->
             row(details,*entries.map { (key,name)->
                 val hex=current.optString(key,palettes.getJSONObject("白酥").optString(key,"FFFFFF"))
@@ -423,7 +466,7 @@ internal class LookStudio(
                 }
             }.toTypedArray())
         }
-        restore("五官与配色",colors.keys+fields.keys+listOf("eyeStyle","pattern","gradientEyes"))
+        restore("五官与配色",colors.keys+fields.keys+listOf("eyeStyle","pattern","gradientEyes","eyeFill","stripeStyle"))
     }
     private fun proportions(){
         val props=mapOf("headSize" to "头部大小","headWidth" to "头宽","bodyWidth" to "身体宽度",
@@ -476,6 +519,8 @@ internal class LookStudio(
             inherit(frame?.optJSONObject("eyes"))
             inherit(frame?.optJSONArray("eyeCues")?.objects()?.find { it.optInt("at")==sel.cue }?.optJSONObject("eyes"))
         }
+        row(details,button("恢复所选眼型"){ edit { sel.clearEye(it,"type") } },
+            button("恢复过渡"){ edit { sel.clearEye(it,"transition") } })
         val labels="自动 睁眼 半眯 闭眼 微笑 低落 用力 眩晕 生气 疑惑 叉眼 装傻 含泪 豆豆眼 眨眼 爱心 星星 向上 向下 向左 向右".split(" ")
         val ids="auto normal half closed smile sad squeeze spiral angry round cross goofy tears dot wink heart star up down left right".split(" ")
         labels.indices.chunked(4).forEach { group->
@@ -484,7 +529,7 @@ internal class LookStudio(
             }}.toTypedArray())
         }
         fun adjust(k:String,name:String,lo:Int,hi:Int,default:Int=100) {
-            slider(name,eye.optInt(k,default),lo,hi) { n->edit(false){sel.setEye(it,k,n)} }
+            slider(name,eye.optInt(k,default),lo,hi,{edit {sel.clearEye(it,k)}}) { n->edit(false){sel.setEye(it,k,n)} }
         }
         adjust("width","眼宽",60,125);adjust("height","眼高",60,125);adjust("open","开合",0,100)
         adjust("curve","闭眼弧度",-6,6,0);adjust("tilt","倾角",-24,24,0);adjust("pupil","瞳孔",20,140)
@@ -495,7 +540,7 @@ internal class LookStudio(
             edit { root->sel.owners(root).forEach { owner->sel.eyeOwner(owner).put("eyes",data.cloneJson()) } }
         },button(if(sel.cue==0)"恢复表情" else "删除表情点"){
             edit { root->sel.owners(root).forEach { owner->
-                if(sel.cue==0)owner.remove("eyes") else {
+                if(sel.cue==0)owner.put("eyes",owner.optJSONObject("defaultEyes")?.cloneJson()) else {
                     val list=owner.optJSONArray("eyeCues")
                     if(list!=null)for(i in list.length()-1 downTo 0)
                         if(list.optJSONObject(i)?.optInt("at")==sel.cue)list.remove(i)
@@ -597,7 +642,10 @@ internal class LookStudio(
         slider("垂直",current.optInt("y"),-600,600){set("y",it,false)}
         slider("旋转",current.optInt("angle"),-180,180){set("angle",it,false)}
         slider("宽度",current.optInt("width",120),5,1000){set("width",it,false)}
-        slider("速度 %",(current.optDouble("speed",1.0)*100).toInt(),10,400){set("speed",it/100.0,false)}
+        if(current.has("clip"))slider("速度 %",current.optInt("speed",100),10,300){set("speed",it,false)}
+        slider("开始 ms",current.optInt("start"),0,10000){set("start",it,false)}
+        slider("时长 ms",current.optInt("duration"),0,10000){set("duration",it,false)}
+        details.addView(text("时长为 0 时持续显示。"))
         details.addView(button(if(selection.scope==0)"移除挂件" else "恢复挂件设置"){
             edit { root->
                 if(selection.scope==0)root.child("appearance").optJSONArray("attachments")?.remove(i)

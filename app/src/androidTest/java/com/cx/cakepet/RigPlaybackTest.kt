@@ -116,6 +116,35 @@ class RigPlaybackTest {
 
     private fun rigDoc()=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { JSONObject(it.readText()) }
 
+    @Test fun resettingOneEyePreservesSharedParametersOnTheOther() {
+        val doc=rigDoc()
+        val eyes=JSONObject().put("left","smile").put("width",112)
+        doc.getJSONObject("appearance").put("eyes",eyes)
+        val sel=LookSelection().apply {right=false}
+        sel.clearEye(doc,"width")
+        sel.clearEye(doc,"type")
+        assertFalse(eyes.has("left"))
+        assertEquals("smile",eyes.getString("right"))
+        assertEquals(112,eyes.getJSONObject("rightValues").getInt("width"))
+        assertFalse(eyes.has("width"))
+    }
+
+    @Test fun previousStockDetectionPreservesCustomActions() {
+        val stock=rigDoc()
+        val previous=ctx.assets.open("PreviousRig.json").bufferedReader().use {JSONObject(it.readText())}
+        val doc=rigDoc()
+        doc.getJSONObject("modes").remove("生气")
+        for(f in listOf("modes","functions")) {
+            val delta=previous.getJSONObject(f)
+            delta.keys().forEach {doc.getJSONObject(f).put(it,JSONObject(delta.getJSONObject(it).toString()))}
+        }
+        RolePackNormalizer.normalizePlaybackFields(doc)
+        normalizeThinkingPack(doc)
+        assertTrue(PresetUpgrade.match(doc,stock,previous,"外出/白酥.png"))
+        doc.getJSONObject("functions").getJSONObject("f023").put("enabled",false)
+        assertFalse(PresetUpgrade.match(doc,stock,previous,"外出/白酥.png"))
+    }
+
     @Test fun lookLayersStayOnSelectedOccurrences() {
         val doc=rigDoc()
         val modes=doc.getJSONObject("modes")

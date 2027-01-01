@@ -81,7 +81,8 @@ object RolePackEditing {
         val old=file.readText()
         val root=parseJsonc(old)
         val issues=RolePackMigration.migrate(root)
-        val updated = ctx != null && CatProfiles.upgradeStock(ctx, root)
+        val stock = ctx != null && issues==null && PresetUpgrade.upgrade(ctx,directory,root)
+        val updated = (ctx != null && CatProfiles.upgradeStock(ctx, root)) || stock
         if (issues == null && !updated) return false
         if (issues != null) {
             backupMigration(directory,old)

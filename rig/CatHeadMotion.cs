@@ -70,7 +70,7 @@ public sealed partial class CatPose
         {
             ref var eye=ref p.local[side<0?8:9];
             eye.X+=50*yaw-7*side*yaw*yaw;
-            eye.Y-=48*pitch-8*side*yaw*pitch;
+            eye.Y-=48*pitch-1.5f*side*yaw*pitch;
             ref var ear=ref p.local[side<0?6:7];
             ear.X+=13*yaw;
             ear.Y+=13*pitch+24*motion.Droop;

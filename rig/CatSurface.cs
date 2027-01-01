@@ -73,9 +73,14 @@ internal sealed partial class CatSurface
             if(i is 8 or 9)
             {
                 // Space the eyes around the moving muzzle, not the skull origin.
-                float centre=pose.TurningFace?(pose.Joint(8).X+pose.Joint(9).X)*.5f:0;
-                v.X=centre+(v.X-centre)*Size("eyeSpacing")*(look.Gradient&&!SesameEyes?1.045f:1);
-                if(look.Wolf)v.Y+=12;
+                float centre=pose.TurningFace||pose.Yaw!=0?(pose.Joint(8).X+pose.Joint(9).X)*.5f:0;
+                v.X=centre+(v.X-centre)*Size("eyeSpacing")*(look.Gradient&&!SplitIris?1.045f:1);
+                if(look.EyeStyle=="wolf")v.Y+=12;
+                if(pose.TurningFace||pose.Yaw!=0)
+                {
+                    float mid=(pose.Joint(8).Y+pose.Joint(9).Y)*.5f;
+                    v.Y=mid+Math.Clamp(v.Y-(look.EyeStyle=="wolf"?12:0)-mid,-1f,1f)+(look.EyeStyle=="wolf"?12:0);
+                }
                 v.Y-=42*gaze;
             }
             if(i==10)v.Y-=36*gaze;
@@ -97,6 +102,24 @@ internal sealed partial class CatSurface
             if(i==0)m=Matrix3x2.CreateScale(outing?1:Size("bodyWidth"),1)*m;
             bones[i]=i==0?m:m*bones[CatPose.Parent(i)];
             if(i>=24)ConstrainTail(i);
+        }
+        // A rotated, non-uniformly scaled ancestor can shear the eye basis.
+        // Keep projected centres and head roll, but use one orthogonal basis
+        // for the two lids. Manual eye tilt is applied later in Eye().
+        if(pose.TurningFace||pose.Yaw!=0||gaze>0||look.EyeStyle=="yuan")
+        {
+            var axis=bones[9].Translation-bones[8].Translation;
+            if(axis.LengthSquared()>.001f)
+            {
+                axis=Vector2.Normalize(axis);
+                for(int i=8;i<=9;i++)
+                {
+                    ref var eye=ref bones[i];
+                    float size=MathF.Sqrt(MathF.Abs(eye.GetDeterminant()));
+                    eye.M11=eye.M22=axis.X*size;
+                    eye.M12=axis.Y*size;eye.M21=-eye.M12;
+                }
+            }
         }
         FitTailMotion();
     }
@@ -521,7 +544,7 @@ internal sealed partial class CatSurface
         if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
         else if(look.JadeTail||look.Firefly)MintTail(edgeA,edgeB,shell);
         if(look.WrapTail)TailWrap(edgeA,edgeB,begin,shell);
-        else if(look.Wolf&&look.Pattern=="tabby"&&!look.Stars)WolfTail(edgeA,edgeB,begin,shell);
+        else if(look.FineStripes&&!look.Stars)FineTail(edgeA,edgeB,begin,shell);
         else if(look.Stars)Constellation(edgeA,edgeB,begin,shell);
         else if(look.Pattern is "tabby" or "spots")
         {
@@ -849,30 +872,23 @@ internal sealed partial class CatSurface
     private void LowerLip(GraphicsPath path)=>path.AddBezier(MouthPoint(-43,-10),
         MouthPoint(-29,49*pose.Mouth),MouthPoint(18,59*pose.Mouth),MouthPoint(46,-12));
 
-    private bool SesameEyes=>look.Gradient&&look.Still=="芝麻酥";
+    private bool SplitIris=>look.SplitIris&&look.EyeStyle is not ("coffee" or "firefly");
 
     private void Eye(int j)
     {
         bool danEyes=look.EyeStyle is "nuomi" or "yue";
         bool accent=danEyes&&(j==9||look.EyeStyle=="yue");
         var state=g.Save();
-        using Brush iris=SesameEyes?new SolidBrush(look.IrisTop):look.Gradient
+        using Brush iris=SplitIris?new SolidBrush(look.IrisTop):look.Gradient
             ?new LinearGradientBrush(new PointF(0,-80),new PointF(0,80),look.IrisTop,look.Iris)
             :new SolidBrush(look.Iris);
-        if(iris is LinearGradientBrush gradient)
-            gradient.InterpolationColors=new ColorBlend
-            {
-                Positions=[0,.38f,.56f,.69f,.765f,1],
-                Colors=[look.IrisTop,look.IrisTop,Color.FromArgb(look.IrisTop.R*3/5,look.IrisTop.G/2,look.IrisTop.B/2),Color.FromArgb(look.IrisTop.R*3/8,look.IrisTop.G,look.IrisTop.B/4),look.Iris,look.Iris]
-            };
+
         using var pupilInk=new SolidBrush(look.Pupil);
         var m=bones[j];
         using var transform=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
         g.MultiplyTransform(transform,MatrixOrder.Prepend);
-        // Foreshorten the far eyelid and both eyes on the vertical arc.
-        float far=pose.TurningFace?Math.Max(0,(j==8?-1:1)*pose.Yaw):0;
-        g.ScaleTransform(1-.16f*far,1+.105f*pose.Flat-.14f*pose.HeadPitch*pose.HeadPitch);
-        g.RotateTransform(-14*pose.Gaze);
+        // The skull already rotates both lids. Only an open eye needs perspective.
+        // Keep closed lids and graphic expressions in the same local plane.
         if(geometry!=null)
         {
             using var eyeTransform=g.Transform;
@@ -887,6 +903,9 @@ internal sealed partial class CatSurface
             g.RotateTransform((j==8?-1:1)*settings.Tilt);
         }
         if(PaintExpression(j,style,accent,ref open)){g.Restore(state);return;}
+        float far=pose.TurningFace?Math.Max(0,(j==8?-1:1)*pose.Yaw):0;
+        g.ScaleTransform(1-(look.EyeStyle is "wolf" or "snow" ? .03f : .04f)*far,1);
+        using var glint=new SolidBrush(look.Glint);
         {
             if(look.EyeStyle=="firefly")FireflyEye(j,open,style);
             else if(look.EyeStyle=="coffee")CoffeeEye(j,open,iris,pupilInk);
@@ -913,7 +932,7 @@ internal sealed partial class CatSurface
                 if(accent)EyeAccent(j,new(54,0),new(54,h*.58f),new(31,h+1),new(0,h),
                     12+21*open,24+5*open);
                 g.FillPath(iris,ring);
-                if(SesameEyes)
+                if(SplitIris)
                 {
                     // The gold disc rises behind the pupil and squashes with the eyelids.
                     var clip=g.Save();
@@ -923,7 +942,7 @@ internal sealed partial class CatSurface
                     g.Restore(clip);
                 }
                 g.DrawPath(line,ring);
-                float pupil=(danEyes?41:SesameEyes?39:look.Gradient?41:34)+pose.Hang*5+pose.Gaze*4;
+                float pupil=(danEyes?41:SplitIris?39:look.Gradient?41:34)+pose.Hang*5+pose.Gaze*4;
                 float x=17*pose.Gaze+(j==8?12:-12)*pose.Hang;
                 float y=-12*pose.Gaze-8*pose.Hang;
                 g.SetClip(ring,CombineMode.Intersect);
@@ -934,14 +953,14 @@ internal sealed partial class CatSurface
                 {
                     float ry=(52+pose.Hang*7+pose.Gaze*6)*(settings?.Pupil??1);
                     g.FillEllipse(pupilInk,x-pupil,(y-ry)*open,pupil*2,2*ry*open);
-                    g.FillEllipse(Brushes.White,x+5,(y-31)*open,21*(settings?.Shine??1),21*open*(settings?.Shine??1));
+                    g.FillEllipse(glint,x+5,(y-31)*open,21*(settings?.Shine??1),21*open*(settings?.Shine??1));
                 }
                 else
                 {
                     float top=y-(42+pose.Hang*10+pose.Gaze*10)*(settings?.Pupil??1);
                     g.FillEllipse(pupilInk,x-pupil,top*open,pupil*2,(85+pose.Hang*20+pose.Gaze*20)*open*(settings?.Pupil??1));
                     if(look.EyeStyle=="snow")
-                        g.FillEllipse(Brushes.White,x-13,(top+2)*open,26*(settings?.Shine??1),27*open*(settings?.Shine??1));
+                        g.FillEllipse(glint,x-13,(top+2)*open,26*(settings?.Shine??1),27*open*(settings?.Shine??1));
                 }
             }
         }

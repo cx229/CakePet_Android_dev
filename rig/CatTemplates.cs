@@ -14,7 +14,8 @@ public static class CatTemplates
     public static string[] Names=>Palettes.Select(p=>p.Key).ToArray();
     public static string Default(string field)=>Default(field,null);
     public static string Default(string field,string? preset)=>
-        Palettes[preset!=null&&Palettes.ContainsKey(preset)?preset:"白酥"]![field]!.ToString();
+        Palettes[preset!=null&&Palettes.ContainsKey(preset)?preset:"白酥"]![field]?.ToString()??
+        (field=="stripeTipColor"?"F2EAF9":"FFFFFF");
 
     public static bool IsFoodArt(string? art)=>art is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵" or "萤绒绒";
 
@@ -45,6 +46,7 @@ public static class CatTemplates
         form["model"]="baisu/2";
         form["preset"]=name;
         form.Remove("faceStyle");
+        foreach(var key in new[]{"stripeStyle","stripeTipColor","highlightColor","eyeFill","eyeRimColor"})form.Remove(key);
         foreach(string field in new[]{"eyeStyle","bell","stars","skinName","dragonHorns","jadeScales","jadeEars","jadeTail",
             "crownHorns","cloudEarring","tasselCollar","goldGuard","darkEars","cloudTail"})form.Remove(field);
         form.Remove("fireflyClip");

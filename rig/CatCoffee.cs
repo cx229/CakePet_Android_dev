@@ -103,7 +103,8 @@ internal sealed partial class CatSurface
         var delta=OffsetEye(joint,Expression(joint,pose.Eyes));x+=delta.X;y+=delta.Y;
         float radius=pose.Eyes?.ForJoint(joint).Pupil??1,shine=pose.Eyes?.ForJoint(joint).Shine??1;
         g.FillEllipse(pupil,x-34*radius,y-.69f*h*radius,68*radius,1.38f*h*radius);
-        g.FillEllipse(Brushes.White,x+1,y-.44f*h,21*shine,21*open*shine);
+        using var gleam=new SolidBrush(look.Glint);
+        g.FillEllipse(gleam,x+1,y-.44f*h,21*shine,21*open*shine);
         g.Restore(state);
         using var rim=Stroke(look.Line,8);
         g.DrawPath(rim,eye);

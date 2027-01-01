@@ -47,7 +47,7 @@ internal sealed partial class CatSurface
             {
                 "smile"=>yuan?(2,0,-3):(1.5f,1.5f,-4),
                 "sad"=>(-4,4,-1.4f),
-                "yuan"=>(7,-7,0),
+                "yuan"=>(1.5f,-1.5f,-3),
                 _=>(0,0,0)
             };
             var a=Lid(old);var b=Lid(style);
@@ -59,7 +59,7 @@ internal sealed partial class CatSurface
             var right=new PointF(sign*width/3,(inner+2*outer)/3+bend);
             if(accent)EyeAccent(joint,new(width,outer),new(width*.7f,outer*.67f+inner*.33f+bend*.55f),
                 new(width*.33f,outer*.5f+inner*.5f+bend*.75f),new(0,(outer+inner)/2+bend*.75f),14,28);
-            using var lid=Stroke(look.Coffee?look.Line:look.Pupil,yuan?22:16);
+            using var lid=Stroke(look.EyeStyle=="coffee"?look.Line:look.Pupil,yuan?22:16);
             g.DrawBezier(lid,start,left,right,end);
             return true;
         }
