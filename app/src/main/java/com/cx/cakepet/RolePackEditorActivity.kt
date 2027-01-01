@@ -616,6 +616,27 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun bindChainThumbnail(view: ImageView, start: String, modes: JSONObject,
                                    pack: RoleDescriptor? = null) {
+        // Cards in collapsed groups and beyond the viewport should not request poses.
+        view.imageTintList = null
+        view.setImageDrawable(object : android.graphics.drawable.Drawable() {
+            private var requested = false
+            override fun draw(canvas: android.graphics.Canvas) {
+                if (requested || !view.isAttachedToWindow) return
+                requested = true
+                view.post {
+                    if (view.drawable !== this || isDestroyed) return@post
+                    if (!view.isAttachedToWindow) { requested = false; return@post }
+                    showChainThumbnail(view, start, modes, pack)
+                }
+            }
+            override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            override fun setAlpha(alpha: Int) {}
+            override fun setColorFilter(filter: android.graphics.ColorFilter?) {}
+        })
+    }
+
+    private fun showChainThumbnail(view: ImageView, start: String, modes: JSONObject,
+                                   pack: RoleDescriptor?) {
         val target = view.layoutParams?.width?.takeIf { it > 0 } ?: px(36)
         val bitmap = chainThumbnailBitmap(start, modes, pack, target)
         view.imageTintList = null
@@ -1090,6 +1111,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         previewRefreshers.clear()
         stopHome()
         invalidateChainThumbs()
+        rigCache = null
+        rigRoot = null
+        templateExamples.clear()
         diagnosticImages.clear()
         roleExamples.clear()
         resourceCachedViews.clear()
@@ -1768,7 +1792,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             contentDescription = "形象预览"
         }
         panel.addView(preview, LinearLayout.LayoutParams(-1, px(164)))
-        homePreview = PagePreview(this, preview).also {
+        homePreview = PagePreview(this, preview, allowPat = false, showLook = true).also {
             it.bind(RoleRegistry.byId(id), id, manifest = PageManifest(root, draft = pendingLook))
         }
         val choices = listOf("覆盖当前素材包", "另存为新素材包")

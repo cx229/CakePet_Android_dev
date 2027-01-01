@@ -23,6 +23,69 @@ class RigPlaybackTest {
         return pixels.count { (it ushr 24) > 32 } > 32
     }
 
+    @Test fun sparsePresetsOnlyInstallSelectedArt() {
+        for (name in RigPresets.palettes(ctx).keys()) {
+            val dir = java.io.File(ctx.cacheDir, "preset-test-" + RolePackEditing.newId())
+            try {
+                PresetAssets.create(ctx, dir, name)
+                val png = java.io.File(dir, "外出/$name.png")
+                assertEquals(listOf(png), dir.walkTopDown().filter { it.extension == "png" }.toList())
+                assertTrue(java.io.File(dir, "skeletal/baisu.cp3d.json").length() > 0)
+                val doc = parseJsonc(java.io.File(dir, "modes.jsonc").readText())
+                assertEquals(name, doc.getJSONObject("appearance").getString("preset"))
+                val other = if (name == "元咪") "白酥" else "元咪"
+                RigPresets.apply(ctx, doc, other)
+                PresetAssets.ensurePortrait(ctx, dir, doc)
+                assertTrue(java.io.File(dir, "外出/$other.png").length() > 0)
+                assertTrue(png.length() > 0)
+            } finally { dir.deleteRecursively() }
+        }
+    }
+
+    @Test fun forkRebindsOnlyTheChosenInstanceAndRejectsStaleEdits() {
+        RoleStore.ensureInitialRole(ctx)
+        val original = RoleStore.getHomeRoles(ctx)
+        val first = original.first()
+        val second = first.copy(instanceId = "inst_" + RolePackEditing.newId().removePrefix("custom_"))
+        val source = requireNotNull(RoleRegistry.byId(first.templateId))
+        val sourceFile = java.io.File(RolePackEditing.dir(ctx, source.rootPath), "modes.jsonc")
+        val before = sourceFile.readText()
+        val appearance = parseJsonc(before)
+        RigPresets.apply(ctx, appearance, "元咪")
+        val next = RolePackEditing.newId()
+        try {
+            RoleStore.setHomeRoles(ctx, original + second)
+            RolePackEditing.duplicate(ctx, source, "另存测试", next, edited = appearance)
+            RoleStore.rebindPack(ctx, second.instanceId, source.id, next)
+            assertEquals(original + second.copy(templateId = next), RoleStore.getHomeRoles(ctx))
+            assertTrue(runCatching { RoleStore.rebindPack(ctx, second.instanceId, source.id, next) }.isFailure)
+            assertEquals(before, sourceFile.readText())
+            assertTrue(java.io.File(RolePackEditing.dir(ctx, next), "外出/元咪.png").isFile)
+        } finally {
+            RoleStore.setHomeRoles(ctx, original)
+            RoleStore.removeUserRole(ctx, next)
+            RolePackEditing.dir(ctx, next).deleteRecursively()
+        }
+    }
+
+    @Test fun directAppearanceOpensWithPreviewAndSaveControls() {
+        RoleStore.ensureInitialRole(ctx)
+        val role = RoleStore.getHomeRoles(ctx).first()
+        val intent = android.content.Intent(ctx, RolePackEditorActivity::class.java)
+            .putExtra("role_id", role.templateId)
+            .putExtra("source_instance_id", role.instanceId)
+            .putExtra("initial_appearance", true)
+        ActivityScenario.launch<RolePackEditorActivity>(intent).use { scenario ->
+            awaitUi(scenario) { activity ->
+                val panel = activity.findViewById<LinearLayout>(R.id.editor_content)
+                val image = panel.getChildAt(0) as? ImageView
+                val bar = panel.getChildAt(1) as? LinearLayout
+                val save = bar?.getChildAt(0) as? android.widget.Button
+                image?.drawable != null && save?.text?.toString() == "覆盖当前素材包"
+            }
+        }
+    }
+
     @Test fun stockNamesAndPropsAreIndependentOfAssetKeys() {
         val keys = listOf("白酥","芝麻酥","雪花酥","糯米团","元咪","狼咪","咖啡喵")
         assertEquals("白酥 芝麻酥 雪花酥 糯米团 元咪 游戏糕手 墨镜猫咪", keys.joinToString(" ") { CatProfiles.display(ctx,it) })

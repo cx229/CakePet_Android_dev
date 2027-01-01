@@ -106,7 +106,7 @@ internal object PageMaterials {
 /** One binding per thumbnail. Detach and pause preserve the current pose and
  * event state. Recycling or a material revision discards them. */
 internal class PagePreview(private val owner: AppCompatActivity, private val image: ImageView,
-                           private val allowPat: Boolean = true) :
+                           private val allowPat: Boolean = true, private val showLook: Boolean = false) :
     View.OnAttachStateChangeListener, DefaultLifecycleObserver {
     private var version: PageVersion? = null
     private var instance = ""
@@ -124,7 +124,7 @@ internal class PagePreview(private val owner: AppCompatActivity, private val ima
 
     fun bind(role: RoleDescriptor?, identity: String, summoned: Boolean = false,
              manifest: PageManifest? = null) {
-        val source = PersonalizationPrefs.previewSource(owner)
+        val source = if (showLook) PersonalizationPrefs.STATIC_POOL else PersonalizationPrefs.previewSource(owner)
         if (role == null || source == PersonalizationPrefs.BLANK) {
             clear()
             image.contentDescription = "角色预览 · 空白"

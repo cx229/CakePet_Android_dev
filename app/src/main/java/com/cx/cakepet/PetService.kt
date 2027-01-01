@@ -4481,16 +4481,19 @@ class PetService : Service() {
 
     /** Apply a saved material pack to only the active instances using that template. */
     fun refreshMaterialPack(templateId: String) {
-        val affected = RoleStore.getHomeRoles(this)
-            .filter { it.templateId == templateId && engines.containsKey(it.instanceId) }
+        val roles = RoleStore.getHomeRoles(this)
+        homeById = roles.associateBy { it.instanceId }
+        val affected = roles.filter { it.templateId == templateId && engines.containsKey(it.instanceId) }
             .map { it.instanceId }
         if (affected.isEmpty()) return
         affected.forEach { id ->
             val rt = engines[id] ?: return@forEach
+            val changed = rt.descriptor?.id != templateId
+            rt.descriptor = RoleRegistry.byId(templateId) ?: return@forEach
             val pack = resolveCurrentSpritePack(rt)
             pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
             reloadFishBitmap(id)
-            reloadFoodEngines(rt)
+            reloadFoodEngines(rt, resetNamespace = changed)
             applySharedConfig(rt)
         }
         recalcBounds()

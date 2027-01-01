@@ -195,7 +195,7 @@ class PreviewPlayer internal constructor(
         val initial = lastTick == 0L
         lastTick = now
         if (initial || mgr.nextFrame(dt).changed) renderCurrent()
-        handler.postDelayed(tickTask, mgr.previewWait())
+        if (!mgr.fixedPreview()) handler.postDelayed(tickTask, mgr.previewWait())
     }
 
     private val sprite by lazy { PreviewSprite(boxPx) }

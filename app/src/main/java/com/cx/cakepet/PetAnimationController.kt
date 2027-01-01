@@ -69,6 +69,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private val player by lazy(LazyThreadSafetyMode.NONE) { RigPack.nextId() }
     private var renderQueue: RigPlayback? = null
     internal fun cancelRendering() { renderQueue?.cancel() }
+    internal fun fixedPreview(): Boolean = !forced && configuredQueue.isEmpty() &&
+        observedChainEnd == null && clip?.fixedPreview() == true
     internal fun previewWait(): Long = if (frozenDisplay) 500L else clip?.previewWait() ?: 100L
     internal fun requestPreview(show: (Bitmap?) -> Unit) {
         val cursor = clip
