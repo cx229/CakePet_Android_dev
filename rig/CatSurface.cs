@@ -220,6 +220,14 @@ internal sealed partial class CatSurface
             if(drop>0)graphics.TranslateTransform(0,drop);
             var cat=new CatSurface(graphics,pen,pose.WithEyes(original.Eyes,original.PreviousEyes,original.EyeProgress),form,look,fur){foodPicture=original.MealPicture??pack?.Picture(look.Food)};
             cat.geometry=geometry;
+            if(geometry!=null && pose.HasBody)
+            {
+                using var screen=graphics.Transform;
+                for(int i=0;i<cat.bones.Length;i++){
+                    var b=cat.bones[i]*screen.M;
+                    geometry(i,[b.M11,b.M12,b.M21,b.M22,b.M31,b.M32],0,0);
+                }
+            }
             if(tailOnly)
             {
                 if(pose.HasBody)cat.Body(true);

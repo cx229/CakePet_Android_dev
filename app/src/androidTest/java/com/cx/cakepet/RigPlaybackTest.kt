@@ -75,13 +75,38 @@ class RigPlaybackTest {
             .putExtra("initial_appearance", true)
         ActivityScenario.launch<RolePackEditorActivity>(intent).use { scenario ->
             awaitUi(scenario) { activity ->
-                val panel = activity.findViewById<LinearLayout>(R.id.editor_content)
-                val image = panel.getChildAt(0) as? ImageView
-                val bar = panel.getChildAt(1) as? LinearLayout
-                val save = bar?.getChildAt(0) as? android.widget.Button
-                image?.drawable != null && save?.text?.toString() == "覆盖当前素材包"
+                val image=byName(activity,"形象预览") as? ImageView
+                image?.drawable!=null && byName(activity,"保存形象")!=null
             }
+            for((name,file) in listOf("外观" to "coat","五官" to "face","表情" to "eyes","装扮" to "wear","比例" to "size","道具" to "food")){
+                scenario.onActivity { assertTrue(name,requireNotNull(byName(it,name)).performClick()) }
+                android.os.SystemClock.sleep(520)
+                capture(file)
+            }
+            scenario.onActivity {requireNotNull(byName(it,"选择动作")).performClick()}
+            android.os.SystemClock.sleep(650)
+            capture("motion")
         }
+    }
+    private fun byName(host:android.app.Activity,name:String):android.view.View? {
+        fun visit(v:android.view.View):android.view.View?{
+            if(v.contentDescription?.toString()==name)return v
+            if(v is android.view.ViewGroup)for(i in 0 until v.childCount)visit(v.getChildAt(i))?.let{return it}
+            return null
+        }
+        return visit(host.window.decorView)
+    }
+    private fun capture(name:String) {
+        if(InstrumentationRegistry.getArguments().getString("studioPictures")!="true")return
+        val image=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()?:return
+        val values=android.content.ContentValues().apply {
+            put("relative_path","Pictures/CakePetChecks")
+            put("_display_name","$name.png")
+            put("mime_type","image/png")
+        }
+        val uri=ctx.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)?:return
+        ctx.contentResolver.openOutputStream(uri)?.use {image.compress(Bitmap.CompressFormat.PNG,100,it)}
+        image.recycle()
     }
 
     @Test fun stockNamesAndPropsAreIndependentOfAssetKeys() {

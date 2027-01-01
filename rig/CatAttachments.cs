@@ -71,6 +71,10 @@ internal sealed partial class CatSurface
             {
                 using var local=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
                 g.MultiplyTransform(local,MatrixOrder.Prepend);
+                if(geometry!=null){
+                    using var anchor=g.Transform;
+                    geometry(100+count-1,anchor.Elements,0,0);
+                }
                 g.TranslateTransform(Math.Clamp(Value("x"),-1500,1500),Math.Clamp(Value("y"),-1500,1500));
                 g.RotateTransform(Value("angle")%360);
                 if(item.TryGetProperty("mirror",out var mirror)&&mirror.ValueKind==JsonValueKind.True)g.ScaleTransform(-1,1);

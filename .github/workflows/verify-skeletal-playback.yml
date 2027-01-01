@@ -58,13 +58,15 @@ jobs:
             sleep 3
           done
           adb shell getprop sys.boot_completed | grep -q 1
-          bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest
+          bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest -Pandroid.testInstrumentationRunnerArguments.studioPictures=true
+          adb pull /sdcard/Pictures/CakePetChecks studio-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: skeletal-test-results
           path: |
             emulator.log
+            studio-pictures
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
           retention-days: 7

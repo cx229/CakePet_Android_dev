@@ -22,7 +22,8 @@ internal class RigPack(
     private val ctx: Context, private val base: String, private val source: RoleSource,
     private val root: JSONObject,
     private val files: Map<String,File> = emptyMap(),
-    private val meal: MealLook? = null
+    private val meal: MealLook? = null,
+    private val previewModel: ((String) -> JSONObject?)? = null
 ) {
     companion object {
         // Simultaneous instances of the same material share read-only inputs
@@ -61,7 +62,7 @@ internal class RigPack(
     }
 
     private var manifest: String? = null
-    internal val id = nextId()
+    internal val id = if(previewModel==null) nextId() else -nextId()
     internal val renders = AtomicLong()
     private val profiles = ConcurrentHashMap<String, Int>()
     private val pictures = object : android.util.LruCache<String, Bitmap>(8 shl 20) {
@@ -97,7 +98,7 @@ internal class RigPack(
             }
         }
         paths.filter { it.endsWith(".cp3d.json", true) }.forEach { path ->
-            runCatching { open(path).bufferedReader().use { JSONObject(it.readText()) } }
+            runCatching { previewModel?.invoke(path) ?: open(path).bufferedReader().use { JSONObject(it.readText()) } }
                 .onSuccess { models.put(path, it) }
                 .onFailure { Log.w("CakeRig", "无法加载骨骼 $path", it) }
         }
@@ -144,8 +145,13 @@ internal class RigPack(
             facing, flight, now, if (overlay) 3 else 2) }
             .onFailure { Log.e("CakeRig", "绘制失败 $res", it) }.getOrNull()
 
+    fun inspect(res:String, points:MutableMap<Int,FloatArray>, player:Long=nextId(),
+                age:Long=0, delay:Long=120, overlay:Boolean=false):Bitmap? =
+        draw(RigModes.name(res),RigModes.index(res),player,age,delay,0.0,1,-1f,
+            SystemClock.uptimeMillis(),if(overlay)9 else 8,points)
+
     private fun draw(name: String, frame: Int, player: Long, age: Long, delay: Long, x: Double,
-                     facing: Int, flight: Float, now: Long, op: Int): Bitmap? {
+                     facing: Int, flight: Float, now: Long, op: Int, points:MutableMap<Int,FloatArray>?=null): Bitmap? {
         renders.incrementAndGet()
         val input = request(op, name).putLong(player).putInt(frame).putInt(age.toInt())
             .putInt(delay.toInt()).putLong(now).putDouble(x).putInt(facing).putFloat(flight).putInt(side)
@@ -161,7 +167,7 @@ internal class RigPack(
                 runCatching { image(canvas, key, width, time, tint, edge, centered) }
                     .onFailure { Log.w("CakeRig", "挂件不可用 $key", it) }
             }
-        }.render()
+        }.render(points)
     }
 
     private fun picture(canvas: Canvas, bmp: Bitmap, width: Float, center: Boolean, paint: Paint?) {

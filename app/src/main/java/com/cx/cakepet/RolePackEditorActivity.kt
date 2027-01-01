@@ -1830,85 +1830,89 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private var pendingLook = false
     private var savingLook = false
-    private var copyLook = false
     private var lookRevision = 0L
 
     private fun appearancePage() {
         if (screen != "appearance") lookRevision = RolePackEditing.revision(id)
         section("形象", "appearance")
-        val preview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "形象预览"
+        val role=intent.getStringExtra("source_instance_id")
+        val cat=(root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/")==true ||
+            rawIds().any {root.getJSONObject("modes").optJSONObject(it)?.optString("rig")?.endsWith("baisu.cp3d.json")==true}) &&
+            rawIds().any {root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true}
+        val ui=StudioStyle(this)
+        val subtitle=subtitleText
+        var usage="正在读取素材包用量"
+        lifecycleScope.launch {
+            val count=withContext(Dispatchers.IO){RoleStore.getHomeRoles(applicationContext).count{it.templateId==id}}
+            usage="当前有 "+count+" 个角色使用此素材包"
+            if(screen=="appearance")subtitle.text=usage
         }
-        panel.addView(preview, LinearLayout.LayoutParams(-1, px(164)))
-        val cat=appearanceOptions().size>1 && rawIds().any { root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true }
-        if(!cat)homePreview = PagePreview(this, preview, allowPat = false, showLook = true).also {
-            it.bind(RoleRegistry.byId(id), id, manifest = PageManifest(root, draft = pendingLook))
-        }
-        val choices = listOf("覆盖当前素材包", "另存为新素材包")
-        val bar = LinearLayout(this)
-        val publish = button(choices[if (copyLook) 1 else 0]) {
-            if (copyLook) {
-                editor("另存为新素材包", compact = true) { box ->
-                    val name = entry(box, "素材包名称", root.optString("name") + " 副本")
-                    val save: () -> Unit = {
-                        val value = name.text.toString().trim()
-                        require(value.length in 1..60) { "请填写有效的素材包名称" }
+        fun saveOptions(){
+            if(savingLook)return
+            val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(18),px(8),px(18),px(16))}
+            val dialog=com.google.android.material.bottomsheet.BottomSheetDialog(this)
+            body.addView(ui.label("保存形象",18,true),-1,px(48))
+            body.addView(ui.chip("覆盖当前素材包",true){dialog.dismiss();publishLook(null)},-1,px(47))
+            body.addView(ui.label(usage,12,false,ui.subtle),-1,px(36))
+            body.addView(ui.chip("另存为新素材包"){
+                dialog.dismiss()
+                editor("另存为新素材包",compact=true){box->
+                    val name=entry(box,"素材包名称",root.optString("name")+" 副本")
+                    if(role!=null)box.addView(text("保存后只为当前角色更换素材包。"))
+                    val save:()->Unit={
+                        val value=name.text.toString().trim()
+                        require(value.length in 1..60){"请填写有效的素材包名称"}
                         publishLook(value)
                     }
                     save
                 }
-            } else publishLook(null)
+            },-1,px(47))
+            dialog.setContentView(body);dialog.show()
         }
-        bar.addView(publish, LinearLayout.LayoutParams(0, px(46), 1f))
-        val menu = button("▾") {
-            optionsDialog("保存方式", choices) { index ->
-                copyLook = index == 1
-                publish.text = choices[index]
+        val destinations=linkedMapOf<String,()->Unit>("功能" to {functions()},"动画" to {modes()},
+            "图片" to {images()},"碎碎念" to {thinkingResources()},"基本信息" to {info()})
+        if(role!=null)destinations["角色设置"]={startActivity(Intent(this,SettingsActivity::class.java).putExtra("role_id",role))}
+        val menu=ui.icon("more","功能、动画与角色设置"){
+            optionsDialog("角色与素材包",destinations.keys.toList()){index->
+                val name=destinations.keys.elementAt(index)
+                if(savingLook)return@optionsDialog
+                val open=destinations.getValue(name)
+                if(pendingLook){saveOptions();return@optionsDialog}
+                if(name=="角色设置"||role==null)open() else
+                    showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){open()}
             }
         }
-        menu.contentDescription = "选择保存方式"
-        menu.setPadding(0, 0, 0, 0)
-        bar.addView(menu, LinearLayout.LayoutParams(px(52), px(46)))
-        panel.addView(bar)
-        val usage = text("", 12f).apply { gravity = Gravity.CENTER }
-        panel.addView(usage, LinearLayout.LayoutParams(-1, px(30)))
-        lifecycleScope.launch {
-            val count = withContext(Dispatchers.IO) {
-                RoleStore.getHomeRoles(applicationContext).count { it.templateId == id }
+        if(!cat){
+            val preview=ImageView(this).apply {contentDescription="形象预览"}
+            panel.addView(preview,-1,px(230))
+            homePreview=PagePreview(this,preview,allowPat=false,showLook=true).also{
+                it.bind(RoleRegistry.byId(id),id,manifest=PageManifest(root,draft=pendingLook))
             }
-            usage.text = "当前有 ${count} 个角色使用此素材包"
+            action("编辑动画"){modes()}
+            action("图片与素材"){images()}
+            return
         }
-        if(cat) {
-            preview.setBackgroundColor(getColor(R.color.cp_bg))
-            preview.elevation=px(2).toFloat()
-            scroll.setOnScrollChangeListener(View.OnScrollChangeListener { _,_,y,_,_->
-                preview.translationY=if(scroll.height>px(390))y.toFloat() else 0f
-            })
-            studio=LookStudio(this,id,draft,lookPictures,{ root },{ candidate->
-                root=candidate
-                pendingLook=true
-                pageManifest=null
-            },{ editLookOption("完整形象参数") },{lookPicker.launch(arrayOf("image/*"))})
-                .also { it.attach(preview,panel) }
-        } else appearanceOptions().forEach { label -> action(label) { editLookOption(label) } }
-        val role=intent.getStringExtra("source_instance_id")
-        if(role!=null) {
-            val destinations=linkedMapOf<String,()->Unit>("设置" to {
-                startActivity(Intent(this,SettingsActivity::class.java).putExtra("role_id",role))
-            },"功能" to {functions()},"动画" to {modes()},"图片" to {images()},"碎碎念" to {thinkingResources()},"基本信息" to {info()})
-            val nav=LinearLayout(this)
-            destinations.forEach { (name,open)->
-                nav.addView(button(name) {
-                    if(savingLook)return@button
-                    if(pendingLook) {
-                        Toast.makeText(this,"请先覆盖或另存当前形象，再打开$name",Toast.LENGTH_SHORT).show()
-                    } else if(name=="设置")open()
-                    else showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){open()}
-                })
+        val publish=ui.chip("保存 ▾",true){saveOptions()}.apply {
+            background=studioShape(ui.fill,px(16));setTextColor(android.graphics.Color.WHITE)
+            contentDescription="保存形象"
+        }
+        val links=mutableMapOf<String,MutableSet<String>>()
+        if(FunctionAvailability.isConfigured(root)){
+            val modes=root.getJSONObject("modes")
+            v2Entries().forEach { (id,fn)->
+                v2Actions(fn).filter {it.optString("type")=="animation.set"}.forEach { action->
+                    jsonStrings(action.optJSONArray("modes")).forEach {start->
+                        modeChain(start,modes).filter{modes.has(it)}.forEach {name->
+                            links.getOrPut(name){linkedSetOf()}.add(fn.optString("name",id))
+                        }
+                    }
+                }
             }
-            panel.addView(HorizontalScrollView(this).apply {isHorizontalScrollBarEnabled=false;addView(nav)},3)
         }
+        studio=LookStudio(this,id,draft,lookPictures,{root},{candidate->
+            root=candidate;pendingLook=true;pageManifest=null
+        },{name->links[name]?.toList().orEmpty()},{lookPicker.launch(arrayOf("image/*"))})
+            .also { it.attach(panel,publish,menu) }
     }
 
     private fun publishLook(name: String?) {
@@ -1965,7 +1969,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 invalidateChainThumbs()
                 modeAvailability.clear()
                 roleExamples.clear()
-                copyLook = false
                 pageManifest = null
                 lookRevision = RolePackEditing.revision(id)
                 appearancePage()
@@ -1975,92 +1978,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 Toast.makeText(this@RolePackEditorActivity, e.message ?: "保存失败", Toast.LENGTH_LONG).show()
             } finally { savingLook = false;studio?.publishing(false) }
-        }
-    }
-
-    private fun appearanceOptions(): List<String> {
-        val cat = root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true ||
-            rawIds().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
-        return if (cat) listOf("切换形象模板", "互动道具", "身体比例", "颜色", "挂件与图层", "完整形象参数")
-                      else listOf("完整形象参数")
-    }
-
-    private fun editLookOption(option: String) {
-            when (option) {
-                "切换形象模板" -> {
-                    val names = RigPresets.palettes(this).keys().asSequence().toList()
-                    optionsDialog("切换形象模板", names.map { CatProfiles.display(this, it) }) { i ->
-                        change { RigPresets.apply(this, it, names[i]) }
-                    }
-                }
-                "互动道具" -> {
-                    val foods = listOf("", "白酥", "芝麻酥", "milk", "糯米团", "雪花酥", "狼咪", "咖啡喵")
-                    optionsDialog("互动道具", CatProfiles.propLabels(this, foods)) { i ->
-                        editAppearance { if (i == 0) it.remove("foodChoice") else it.put("foodChoice", foods[i]) }
-                    }
-                }
-                "身体比例" -> appearanceFields(false)
-                "颜色" -> appearanceFields(true)
-                else -> {
-                    val attachments = option == "挂件与图层"
-                    editor(option) { box ->
-                        val form = root.optJSONObject("appearance") ?: JSONObject()
-                        val initial = if (attachments) (form.optJSONArray("attachments") ?: JSONArray()).toString(2)
-                            else form.toString(2)
-                        val input = entry(box, "JSON", initial, multiline = true, helper = if (attachments)
-                            """示例  [{"kind":"bell","mount":"脖子","width":100}]。可用 res 指定图片，或用 clip 指定动画。""" else null)
-                        val save: () -> Unit = {
-                            if (attachments) {
-                                val items = JSONArray(input.text.toString())
-                                require(items.length() <= 24) { "最多 24 个挂件" }
-                                for (i in 0 until items.length()) items.getJSONObject(i)
-                                editAppearance { it.put("attachments", items) }
-                            } else {
-                                val next = JSONObject(input.text.toString())
-                                change { it.put("appearance", next) }
-                            }
-                        }
-                        save
-                    }
-                }
-            }
-    }
-
-    private fun editAppearance(update: (JSONObject) -> Unit) {
-        change { json ->
-            val form = json.optJSONObject("appearance") ?: JSONObject().also { json.put("appearance", it) }
-            update(form)
-        }
-    }
-
-    private fun appearanceFields(colors: Boolean) {
-        val fields = if (colors) linkedMapOf("furColor" to "毛色", "outlineColor" to "描边", "markColor" to "花纹",
-            "irisColor" to "虹膜", "pupilColor" to "瞳孔", "padColor" to "肉垫", "mouthColor" to "嘴巴")
-        else linkedMapOf("headSize" to "头部大小", "headWidth" to "头宽", "bodyWidth" to "身体宽度",
-            "eyeSize" to "眼睛大小", "eyeSpacing" to "眼距", "earSize" to "耳朵大小",
-            "pawSize" to "爪子大小", "tailLength" to "尾长", "lineWidth" to "线宽")
-        editor(if (colors) "颜色 · 六位色值" else "身体比例 · 1 为原始值") { box ->
-            val form = root.optJSONObject("appearance") ?: JSONObject()
-            val defaults = RigPresets.palettes(this).getJSONObject("白酥")
-            val inputs = fields.mapValues { (key,label) ->
-                entry(box, label, form.optString(key, if (colors) defaults.optString(key) else "1"))
-            }
-            val save: () -> Unit = {
-                editAppearance { target ->
-                    inputs.forEach { (k,field) ->
-                        val value = field.text.toString().trim().removePrefix("#")
-                        if (colors) {
-                            require(value.matches(Regex("[0-9a-fA-F]{6}"))) { "请输入六位十六进制色值" }
-                            target.put(k, value)
-                        } else {
-                            val n = value.toDouble()
-                            require(n.isFinite() && n > 0) { "比例必须是正数" }
-                            target.put(k, n)
-                        }
-                    }
-                }
-            }
-            save
         }
     }
 
@@ -2258,7 +2175,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val frame = frames.optJSONObject(index) ?: continue
             val pose = frame.optString("pose")
             action("${index+1}   $pose   ·   ${frame.opt("delay")} ms") {
-                val choices = mutableListOf("调整关节","时长、位移与锚点","更换姿势","复制关键帧","高级姿势参数")
+                val choices = mutableListOf("调整关节","时长、位移与锚点","更换姿势","复制关键帧")
                 if (index > 0) choices.add("上移")
                 if (index+1 < frames.length()) choices.add("下移")
                 if (frames.length() > 1) choices.add("删除")
@@ -2277,26 +2194,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             a.put(j, a.get(index)).put(index, old)
                         }
                         "调整关节" -> jointEditor(key,model,pose,index)
-                        "高级姿势参数" -> editor("编辑姿势副本 · 仅替换当前帧") { box ->
-                            val target = entry(box,"姿势名称", "$pose-${poses.length()+1}")
-                            val data = entry(box,"关节 [X, Y, Z] 与表情参数", poses.getJSONObject(pose).toString(2), multiline = true)
-                            val save: () -> Unit = {
-                                val name = target.text.toString().trim()
-                                require(name.isNotBlank() && !poses.has(name)) { "请填写未使用的姿势名称" }
-                                val next = JSONObject(model.toString())
-                                next.getJSONObject("poses").put(name, JSONObject(data.text.toString()))
-                                resourceChange { _, json, tx ->
-                                    val file = rigFile(m.getString("rig"))
-                                    tx.replace(file) { it.writeText(next.toString()) }
-                                    json.getJSONObject("modes").getJSONObject(key).getJSONArray("keyframes")
-                                        .getJSONObject(index).put("pose", name)
-                                    val validation = RigPack(this, id, RoleSource.FILES, json)
-                                    require(validation.ready(RigModes.frames(key, m)!!.getJSONObject(0).getString("res"))) { "姿势数据无效" }
-                                }
-                                showMode(key)
-                            }
-                            save
-                        }
                         else -> editor("关键帧 · $pose") { box ->
                             val duration = entry(box,"时长（毫秒或 [最小,最大]）",frame.opt("delay").toString())
                             val fields = listOf("dx","dy","anchorX","anchorY").associateWith { entry(box,it,frame.optString(it)) }

@@ -1,6 +1,7 @@
 package com.cx.cakepet
 
 import android.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -24,6 +25,7 @@ internal class LookSelection {
     var index = 0
     var scope = 0
     var cue = 0
+    val extra=linkedSetOf<Int>()
     val selected = linkedSetOf<String>()
     var left = true
     var right = true
@@ -35,7 +37,7 @@ internal class LookSelection {
             0 -> listOf(doc.child("appearance"))
             1 -> listOfNotNull(action)
             2 -> selected.mapNotNull { modes.optJSONObject(it) }
-            else -> listOfNotNull(action?.optJSONArray("keyframes")?.optJSONObject(index))
+            else -> (setOf(index)+extra).mapNotNull {action?.optJSONArray("keyframes")?.optJSONObject(it)}
         }
     }
     fun patches(doc: JSONObject) = owners(doc).map { if (scope == 0) it else it.child("look") }
@@ -101,11 +103,11 @@ internal class LookStudio(
     private val pictures:Map<String,File>,
     private val read: () -> JSONObject,
     private val update: (JSONObject) -> Unit,
-    private val advanced: () -> Unit,
+    private val references:(String)->List<String>,
     private val importPicture: () -> Unit
 ) : DefaultLifecycleObserver {
     private val selection = LookSelection()
-    private var tab = 0
+    private var tab = 5
     private var category = 0
     private var frameTime = 0L
     private var overlay = false
@@ -127,7 +129,7 @@ internal class LookStudio(
         modes.optJSONObject(it)?.has("keyframes") == true
     }.toList()
     private val keys get() = modes.optJSONObject(selection.mode)?.optJSONArray("keyframes") ?: JSONArray()
-    private lateinit var preview: ImageView
+    private lateinit var preview: StudioViewport
     private lateinit var tools: LinearLayout
     private lateinit var details: LinearLayout
     private lateinit var timeline: SeekBar
@@ -188,10 +190,20 @@ internal class LookStudio(
     }
     private fun edit(reset:Boolean=true, action:(JSONObject)->Unit) {
         if(staged) return
+        if(sampling) {
+            val draft=draft()
+            action(draft)
+            trial=draft
+            pack=null
+            render()
+            return
+        }
+        stopTrial()
         val original=doc
         val next=original.cloneJson()
         action(next)
-        if(next.toString()==original.toString())return
+        if(next.toString()==original.toString()){changed(reset);return}
+        revision++
         undo.addLast(original)
         while(undo.size>16) undo.removeFirst()
         redo.clear()
@@ -203,169 +215,509 @@ internal class LookStudio(
         val from=if(back) undo else redo
         if(from.isEmpty()) { note(if(back)"已经是最初状态" else "没有可重做的修改");return }
         (if(back) redo else undo).addLast(doc)
-        update(from.removeLast())
+        stopTrial();revision++;update(from.removeLast())
         changed()
     }
     fun publishing(value:Boolean) { staged=value }
-    fun attach(image: ImageView, parent:LinearLayout) {
-        preview=image
+    private val ui=StudioStyle(host)
+    private val art=StudioArt(host,packId,dir,pictures)
+    private var revision=0L
+    private val stage=FrameLayout(host)
+    private val topBar=box()
+    private val tabs=box()
+    private val range=box()
+    private val body=ScrollView(host)
+    private val sheet=box(true)
+    private var plain=false
+    private var rate=1f
+    private var looping=true
+    private var expressionScope=1
+    private var otherScope=0
+    private var priorMode="静坐"
+    private var fine=false
+    private var split=false
+    private var customPosition=false
+    private var editSide=0
+    private var geometry=emptyMap<Int,FloatArray>()
+    private val recent=linkedSetOf<String>()
+    private var film:HorizontalScrollView?=null
+    private val bar get()=host.findViewById<LinearLayout>(R.id.title_bar)
+    private lateinit var page:LinearLayout
+    private lateinit var outer:ScrollView
+    private var fraction=.41f
+    private val resize=View.OnLayoutChangeListener { _,_,_,_,_,_,_,_,_->measureStage() }
+    private fun measureStage(){
+        val h=outer.height-outer.paddingBottom-outer.paddingTop
+        if(h<=0)return
+        val canvas=(h*fraction).toInt().coerceIn(px(124).coerceAtMost(h/3),maxOf(px(104),h-px(278)))
+        if(page.layoutParams.height!=h)page.layoutParams=page.layoutParams.apply {height=h}
+        if(stage.layoutParams.height!=canvas)stage.layoutParams=stage.layoutParams.apply {height=canvas}
+    }
+    fun attach(parent:LinearLayout,publish:View,menu:View) {
+        page=parent
+        outer=host.findViewById(R.id.editor_scroll)
+        parent.setPadding(px(9),px(3),px(9),0)
+        preview=StudioViewport(host).apply {contentDescription="形象预览"}
+        stage.clipToOutline=true
+        parent.addView(stage,-1,px(230))
         tools=box(true)
-        details=box(true)
         parent.addView(tools,-1,-2)
-        parent.addView(details,-1,-2)
-        selection.mode=choices.firstOrNull { it=="静坐" } ?: choices.firstOrNull().orEmpty()
+        val handle=FrameLayout(host)
+        handle.addView(View(host).apply {background=studioShape(ui.subtle,px(3));alpha=.42f},
+            FrameLayout.LayoutParams(px(38),px(4),Gravity.CENTER))
+        var y=0f
+        var start=0f
+        handle.contentDescription="上下拖动调整预览大小"
+        handle.setOnClickListener {fraction=if(fraction>.4f).29f else .47f;measureStage()}
+        handle.setOnTouchListener { v,e->
+            when(e.actionMasked) {
+                0->{y=e.rawY;start=fraction;v.parent.requestDisallowInterceptTouchEvent(true)}
+                2->{fraction=(start+(e.rawY-y)/outer.height.coerceAtLeast(1)).coerceIn(.24f,.65f);measureStage()}
+                1->if(kotlin.math.abs(e.rawY-y)<px(3))v.performClick()
+            }; true
+        }
+        parent.addView(handle,-1,px(20))
+        sheet.background=studioShape(ui.card,px(21))
+        sheet.setPadding(px(6),px(6),px(6),0)
+        sheet.addView(tabs,-1,px(55))
+        sheet.addView(range,-1,-2)
+        details=box(true).apply {setPadding(px(3),px(3),px(3),px(24))}
+        body.addView(details,-1,-2)
+        body.isVerticalScrollBarEnabled=false
+        sheet.addView(body,LinearLayout.LayoutParams(-1,0,1f))
+        parent.addView(sheet,LinearLayout.LayoutParams(-1,0,1f))
+        outer.addOnLayoutChangeListener(resize)
+        measureStage()
+        bar.addView(topBar)
+        topBar.addView(ui.icon("undo","撤销"){history(true)},px(35),px(40))
+        topBar.addView(ui.icon("redo","重做"){history(false)},px(35),px(40))
+        topBar.addView(publish,-2,px(38))
+        topBar.addView(menu,px(39),px(40))
+        selection.mode=choices.firstOrNull {it=="静坐"}?:choices.firstOrNull().orEmpty()
+        playing=true
         host.lifecycle.addObserver(this)
         rebuild()
     }
     override fun onStart(owner:LifecycleOwner) { started=true;render() }
-    override fun onStop(owner:LifecycleOwner) { started=false; stopLoop() }
-    private fun stopLoop() {
-        preview.removeCallbacks(tick)
-        renderer.cancel()
-        last=0
+    override fun onStop(owner:LifecycleOwner) { started=false;stopLoop() }
+    private fun stopLoop(){preview.removeCallbacks(tick);renderer.cancel();last=0}
+    fun close() {
+        host.lifecycle.removeObserver(this)
+        started=false
+        stopTrial()
+        stopLoop()
+        outer.removeOnLayoutChangeListener(resize)
+        bar.removeView(topBar)
+        page.setPadding(px(16),px(16),px(16),px(16))
+        page.layoutParams=page.layoutParams.apply{height=-2}
+        art.clear()
     }
-    fun close() { host.lifecycle.removeObserver(this);started=false;stopLoop() }
-    private val tick=Runnable { render() }
+    private val tick=Runnable {render()}
     private fun duration(frame:JSONObject):Long {
         val pair=frame.optJSONArray("delay")
         return (if(pair==null)frame.optLong("delay",120) else
             (pair.optLong(0)+pair.optLong(1))/2).coerceIn(1L,3600000L)
     }
-    private fun render() {
-        if(!started || !::label.isInitialized)return
+    private fun render(){
+        if(!started||!::label.isInitialized)return
         preview.removeCallbacks(tick)
         val frames=keys
-        if(!enabled || frames.length()==0) {
+        if(!enabled||frames.length()==0) {
             preview.setImageDrawable(null)
-            label.text=if(enabled)"当前模型没有关键帧" else "骨骼已禁用，使用图片动画"
             return
         }
         val now=SystemClock.uptimeMillis()
         selection.index=selection.index.coerceIn(0,frames.length()-1)
-        if(playing && last>0L) {
-            frameTime+=(now-last).coerceIn(0L,250L)
-            while(frameTime>=duration(frames.getJSONObject(selection.index))) {
+        if(playing&&last>0) {
+            frameTime+=((now-last).coerceIn(0,250)*rate).toLong()
+            while(frameTime>=duration(frames.getJSONObject(selection.index))){
+                if(!looping && selection.index==frames.length()-1){
+                    playing=false;frameTime=duration(frames.getJSONObject(selection.index))-1
+                    transport();break
+                }
                 frameTime-=duration(frames.getJSONObject(selection.index))
                 selection.index=(selection.index+1)%frames.length()
             }
         }
         last=now
         val index=selection.index
-        val frame=frames.getJSONObject(index)
-        val delay=duration(frame)
+        val delay=duration(frames.getJSONObject(index))
         frameTime=frameTime.coerceIn(0,delay-1)
-        val position=(frameTime*100/delay).toInt()
-        label.text="${selection.mode}   ${index+1}/${frames.length()} 帧   $position%"
-        timeline.progress=index*100+position
-        preview.scaleX=if(mirror)-1f else 1f
+        val pos=(frameTime*100/delay).toInt()
+        val count=(index+1).toString()+"/"+frames.length()
+        if(label.text.toString()!=count)label.text=count
+        timeline.progress=index*100+pos
+        preview.mirrored=mirror
         val engine=pack ?: run {
-            val snapshot=if(!baseOnly)doc else doc.cloneJson().apply {
-                val mode=getJSONObject("modes").getJSONObject(selection.mode)
-                (listOf(mode)+mode.getJSONArray("keyframes").objects()).forEach {
+            var snapshot=trial?:doc
+            if(baseOnly) {
+                val action=snapshot.getJSONObject("modes").getJSONObject(selection.mode).deep()
+                (listOf(action)+action.getJSONArray("keyframes").objects()).forEach {
                     it.remove("look");it.remove("eyes");it.remove("eyeCues")
                 }
+                snapshot=snapshot.shallow().put("modes",modes.shallow().put(selection.mode,action))
             }
-            RigPack(host.applicationContext,packId,RoleSource.FILES,if(tab==4&&previewFood!=null)snapshot.cloneJson().apply { child("appearance").put("foodChoice",previewFood) } else snapshot,pictures.toMap()).also { pack=it }
+            if(tab==4 && previewFood!=null)snapshot=snapshot.shallow().put("appearance",
+                snapshot.getJSONObject("appearance").shallow().put("foodChoice",previewFood))
+            art.engine(snapshot,selection.mode,if(preview.zoom>1.4f)512 else 352).also {pack=it}
         }
-        val res="@cakepet-rig/$index/${selection.mode}"
+        val cursor=player
         val age=frameTime
         val bones=overlay
-        val cursor=player
-        renderer.request(null,{engine.render(res,cursor,age,delay,now=now,overlay=bones)}) { bitmap ->
-            if(pack===engine && started) preview.setImageBitmap(bitmap)
+        val points=mutableMapOf<Int,FloatArray>()
+        val res="@cakepet-rig/$index/"+selection.mode
+        renderer.request(null,{engine.inspect(res,points,cursor,age,delay,bones)}) { bitmap->
+            if(pack===engine && started) {
+                geometry=points
+                preview.setImageBitmap(bitmap)
+                preview.sync()
+            }
         }
-        if(playing)preview.postDelayed(tick,55)
+        if(playing)preview.postDelayed(tick,if(frames.length()==1 && tab==4)125 else 62)
     }
-    private fun seek(progress:Int) {
+    private fun seek(progress:Int){
+        if(keys.length()==0)return
         playing=false
-        selection.index=progress/100
+        val tickValue=progress.coerceIn(0,keys.length()*100-1)
+        selection.index=tickValue/100
         selection.cue=0
-        frameTime=duration(keys.getJSONObject(selection.index))*(progress%100)/100
+        selection.extra.clear()
+        frameTime=duration(keys.getJSONObject(selection.index))*(tickValue%100)/100
         player=RigPack.nextId()
         renderer.cancel()
         render()
     }
-    private fun rebuild() {
-        stopLoop()
+    private fun jump(name:String) {
+        selection.mode=name;selection.index=0;selection.cue=0;selection.extra.clear()
+        frameTime=0
+        recent.remove(name);recent.add(name)
+        playing=tab!=1&&selection.scope!=3&&name!="食物"
+        changed()
+    }
+    private fun transport(){
         tools.removeAllViews()
-        details.removeAllViews()
-        label=text("")
+        label=ui.label("",11,true,ui.subtle)
+        if(!enabled||keys.length()==0)return
         timeline=SeekBar(host).apply {
-            max=(keys.length()*100-1).coerceAtLeast(0)
+            max=keys.length()*100-1
+            contentDescription="预览进度"
+            progressTintList=ColorStateList.valueOf(ui.accent)
+            thumbTintList=progressTintList
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(v:SeekBar,n:Int,user:Boolean) { if(user&&keys.length()>0)seek(n) }
+                override fun onProgressChanged(v:SeekBar,n:Int,user:Boolean){if(user)seek(n)}
                 override fun onStartTrackingTouch(v:SeekBar) {}
-                override fun onStopTrackingTouch(v:SeekBar) { rebuild() }
+                override fun onStopTrackingTouch(v:SeekBar){rebuild()}
             })
         }
-        val preset=form.optString("preset","白酥")
-        strip(tools,listOf(button(CatProfiles.display(host,preset)+" ▾") {
-            val names=palettes.keys().asSequence().toList()
-            pick("更换形象",names.map { CatProfiles.display(host,it) }) { i-> edit { RigPresets.apply(host,it,names[i]) } }
-        },button(if(enabled)"骨骼已启用" else "启用骨骼",enabled) {
-            if(enabled && modes.keys().asSequence().none { name->modes.optJSONObject(name)?.optJSONArray("frames")?.objects()?.any { it.optString("res").isNotBlank() && !it.optString("res").endsWith(".cp3d.json",true) }==true }) {
-                note("请先添加图片动画作为备用");return@button
-            }
-            edit { it.child("appearance").put("skeletonEnabled",!enabled) }
-        },button("撤销"){ history(true) },button("重做"){ history(false) },button("高级"){advanced()}))
-        tools.addView(label)
-        if(!enabled||keys.length()==0){ render();return }
-        tools.addView(timeline,-1,px(30))
-        strip(tools,listOf(button(selection.mode+" ▾",true) {
-            val names=choices
-            pick("预览动作",names) { i ->
-                selection.mode=names[i];selection.index=0;selection.cue=0;frameTime=0;changed()
-            }
-        },button(if(playing)"暂停" else "播放") {
+        val line=box()
+        val compact=host.resources.configuration.screenWidthDp<380
+        val sz=if(compact)32 else 37
+        val mode=ui.chip(selection.mode+" ▾",true){motions(false)}.apply {
+            contentDescription="选择动作";setPadding(px(4),0,px(4),0)
+        }
+        line.addView(mode,LinearLayout.LayoutParams(0,px(38),if(compact)1.15f else 1f))
+        fun step(sign:Int) {
+            val i=(selection.index+sign+keys.length())%keys.length()
+            seek(i*100);rebuild()
+        }
+        line.addView(ui.icon("back","上一帧"){step(-1)},px(sz),px(38))
+        line.addView(ui.icon(if(playing)"pause" else "play",if(playing)"暂停" else "播放",true){
+            if(!playing && !looping && selection.index==keys.length()-1)seek(0)
             playing=!playing
-            if(playing&&selection.scope==3)selection.scope=1
-            selection.cue=0
-            rebuild()
-        },button("镜像",mirror){mirror=!mirror;rebuild()},button("骨骼",overlay){overlay=!overlay;rebuild()},
-            button("基础形象",baseOnly){baseOnly=!baseOnly;changed()}))
-        row(tools,*listOf("五官","表情","装扮","比例","道具").mapIndexed { i,s ->
-            button(s,i==tab) {tab=i;changed()}
-        }.toTypedArray())
-        if(tab!=4) strip(tools, listOf("全部动作","当前动作","多个动作","指定帧").mapIndexed { i,s ->
-            button(if(i==2&&selection.selected.isNotEmpty())"多选 ${selection.selected.size}" else s,i==selection.scope) {
-                if(i==2) {
-                    val names=choices
-                    val checked=BooleanArray(names.size){names[it] in selection.selected}
-                    AlertDialog.Builder(host).setTitle("选择要修改的动作")
-                        .setMultiChoiceItems(names.toTypedArray(),checked) { _,n,on->checked[n]=on }
-                        .setPositiveButton("确定"){_,_->
-                            if(checked.any { it }) {
-                                selection.selected.clear()
-                                names.filterIndexed { n,_->checked[n] }.forEach { selection.selected.add(it) }
-                                selection.scope=2;selection.cue=0;rebuild()
-                            } else note("请至少选择一个动作")
-                        }.setNegativeButton("取消",null).show()
-                } else {
-                    selection.scope=i;selection.cue=0
-                    if(i==3)playing=false
-                    rebuild()
+            if(playing && selection.scope==3){selection.scope=1;selection.extra.clear()}
+            selection.cue=0;rebuild()
+        },px(sz),px(38))
+        line.addView(ui.icon("next","下一帧"){step(1)},px(sz),px(38))
+        line.addView(timeline,LinearLayout.LayoutParams(0,px(40),1.25f))
+        line.addView(label,px(34),px(38))
+        line.addView(ui.label(if(rate==1f)"1×" else rate.toString().removeSuffix(".0")+"×",12,true,ui.accent).apply {
+            contentDescription="播放速度与循环"
+            setOnClickListener {
+                val rates=listOf(.25f,.5f,1f,1.5f,2f)
+                pick("预览速度",rates.map {it.toString().removeSuffix(".0")+"×"}+if(looping)"关闭循环" else "开启循环"){
+                    if(it<rates.size)rate=rates[it] else looping=!looping
+                    transport();render()
                 }
             }
-        })
-        if(baseOnly)details.addView(text("正在对照基础形象，关闭对照后可查看局部修改。"))
-        when(tab) {0->face();1->eyes();2->outfits();3->proportions();4->foods()}
-        render()
+        },px(42),px(38))
+        tools.addView(line,-1,px(46))
     }
-    private fun slider(name:String,value:Int,min:Int,max:Int,reset:(()->Unit)?=null,save:(Int)->Unit) {
-        val line=box()
-        val title=text("$name  $value")
-        line.addView(title,px(124),-2)
-        line.addView(SeekBar(host).apply {
-            this.max=max-min
-            progress=value.coerceIn(min,max)-min
-            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onStartTrackingTouch(v:SeekBar) {}
-                override fun onProgressChanged(v:SeekBar,n:Int,user:Boolean) { title.text="$name  ${n+min}" }
-                override fun onStopTrackingTouch(v:SeekBar) { save(v.progress+min) }
+    private fun corners(){
+        stage.removeAllViews()
+        stage.background=ui.stage(plain)
+        stage.addView(preview,-1,-1)
+        fun put(v:View,place:Int,w:Int=-2){
+            stage.addView(v,FrameLayout.LayoutParams(if(w<0)w else px(w),px(36),place).apply{setMargins(px(8),px(8),px(8),px(8))})
+        }
+        val name=form.optString("skinName").ifBlank {CatProfiles.display(host,form.optString("preset","白酥"))}
+        val left=box()
+        left.addView(ui.chip(name+"  ›",false){looks()}.apply {contentDescription="更换形象";maxWidth=px(129)})
+        left.addView(ui.icon("more","形象选项"){lookMenu()},px(35),px(36))
+        put(left,Gravity.TOP or Gravity.START)
+        val refs=references(selection.mode)
+        put(ui.chip(refs.size.toString()+" 个引用"){if(refs.isEmpty())note("当前动作没有绑定功能") else
+            AlertDialog.Builder(host).setTitle(selection.mode+" · 使用此动作的功能").setItems(refs.toTypedArray(),null).setPositiveButton("知道了",null).show()},
+            Gravity.TOP or Gravity.END)
+        if(!enabled||keys.length()==0){
+            val info=ui.chip(if(!enabled)"骨骼已关闭 · 点击启用" else "当前模型没有关键帧"){if(!enabled)field("skeletonEnabled",true)}
+            put(info,Gravity.CENTER);return
+        }
+        put(ui.icon("focus","面部特写与还原"){
+            if(preview.zoom>1.05f)preview.fit() else {
+                val center=geometry[5]
+                preview.zoom=2.15f
+                val side=preview.drawable?.intrinsicWidth?.toFloat()?:352f
+                preview.shiftX=(.5f-(center?.get(4)?:side/2)/side)*preview.side*preview.zoom
+                preview.shiftY=(.5f-(center?.get(5)?:side/2)/side)*preview.side*preview.zoom
+                preview.sync()
+            }
+            changed(false)
+        },Gravity.BOTTOM or Gravity.START,36)
+        val right=box()
+        fun tool(key:String,name:String,on:Boolean,click:()->Unit){
+            right.addView(ui.icon(key,name,on){click();corners();render()},LinearLayout.LayoutParams(px(36),px(36)).apply{marginStart=px(3)})
+        }
+        tool("paper","素色背景",plain){plain=!plain}
+        tool("mirror","镜像",mirror){mirror=!mirror;preview.mirrored=mirror;preview.sync()}
+        tool("bones","显示骨架",overlay){overlay=!overlay;renderer.cancel()}
+        put(right,Gravity.BOTTOM or Gravity.END)
+        if(baseOnly)put(ui.chip("退出基础对照",true){baseOnly=false;changed()},Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+    }
+    private fun motions(multi:Boolean,asClip:((String)->Unit)?=null){
+        val selected=LinkedHashSet(selection.selected)
+        val source=doc
+        val all=choices.filter {asClip==null||it!=selection.mode}
+        val groups=all.associateWith { id->EngineRegistry.strings(modes.getJSONObject(id).optJSONArray("groups")).toList() }
+        val marks=all.associateWith { id->
+            val m=modes.getJSONObject(id)
+            val owners=listOf(m)+m.getJSONArray("keyframes").objects()
+            (if(owners.any {it.has("eyes")||it.has("eyeCues")})"表情" else "")+
+                (if(owners.any {it.has("look")})"形象" else "")
+        }
+        var category="全部"
+        ui.sheet(if(multi)"选择要修改的动作" else "选择动作"){d,header,list->
+            val search=EditText(host).apply {hint="搜索动作";setSingleLine();textSize=14f}
+            header.addView(search,-1,px(44))
+            val filters=box(true)
+            header.addView(filters)
+            val apply=ui.chip("应用到所选动作",true) {
+                if(selected.isEmpty()){note("请至少选择一个动作");return@chip}
+                selection.selected.clear();selection.selected.addAll(selected)
+                selection.scope=2;selection.cue=0
+                d.dismiss()
+                jump(if(selection.mode in selected)selection.mode else selected.first())
+            }
+            if(multi)header.addView(apply,-1,-2)
+            fun show(){
+                list.removeAllViews()
+                val visible=(if(category=="最近")recent.reversed() else all).filter { id->
+                    id in all && id.contains(search.text.toString().trim(),true) && when(category){
+                        "全部","最近"->true
+                        "已设表情"->marks[id].orEmpty().contains("表情")
+                        "已改形象"->marks[id].orEmpty().contains("形象")
+                        else->category in groups[id].orEmpty()
+                    }
+                }
+                if(multi){
+                    apply.text="应用到 "+selected.size+" 个动作"
+                    row(list,ui.chip("全选筛选结果"){selected.addAll(visible);show()},ui.chip("清空"){selected.clear();show()})
+                }
+                if(visible.isEmpty())list.addView(text("这里还没有动作"))
+                val rev=revision
+                ui.grid(list,visible.map { id->
+                    val i=source.frames(id).length()/2
+                    ui.tile(id,art.image("$rev/$id/$i"){art.picture(source,id,i)},
+                        if(multi)id in selected else id==selection.mode,76,marks[id].orEmpty()){
+                        if(multi){if(!selected.add(id))selected.remove(id);show()}
+                        else {d.dismiss();if(asClip!=null)asClip(id) else {if(selection.scope==2 && id !in selection.selected)selection.scope=1;jump(id)}}
+                    }
+                },3)
+            }
+            val cats=listOf("全部","最近","已设表情","已改形象")+groups.values.flatten().distinct()
+            val buttons=mutableListOf<TextView>()
+            for(name in cats)buttons.add(ui.chip(name,name==category){
+                category=name
+                buttons.forEach {it.setTextColor(if(it.text.toString()==category)ui.accent else ui.ink)
+                    it.background=studioShape(if(it.text.toString()==category)ui.soft else ui.card,px(12))}
+                show()
             })
-        },LinearLayout.LayoutParams(0,px(42),1f))
-        if(reset!=null)line.addView(button("↺"){reset()}.apply {contentDescription="恢复$name"},px(42),px(42))
-        details.addView(line)
+            strip(filters,buttons)
+            search.doAfterTextChanged {show()}
+            show()
+        }
+    }
+    private val library by lazy { host.getSharedPreferences("studio-"+packId,0) }
+    private fun lookMenu(){
+        pick("形象选项",listOf("保存为新形象",if(baseOnly)"退出基础对照" else "查看基础形象",if(enabled)"停用骨骼动画" else "启用骨骼动画")){i->
+            when(i) {
+                0->{
+                    val input=EditText(host).apply{hint="形象名称";setSingleLine()}
+                    AlertDialog.Builder(host).setTitle("保存为新形象").setMessage("保存在本机这个素材包的形象列表中。").setView(input)
+                        .setPositiveButton("保存"){_,_->
+                            val name=input.text.toString().trim().take(32)
+                            if(name.isBlank()||library.contains(name)||palettes.has(name)){note("请填写未使用的形象名称");return@setPositiveButton}
+                            if(pictures.keys.any {it in form.toString()}){note("请先保存新导入的图片");return@setPositiveButton}
+                            library.edit().putString(name,form.deep().put("skinName",name).toString()).apply()
+                            note("已保存到我的形象")
+                        }.setNegativeButton("取消",null).show()
+                }
+                1->{baseOnly=!baseOnly;changed()}
+                else->{
+                    if(enabled && rawImages().isEmpty()){note("请先添加图片动画作为备用");return@pick}
+                    edit {it.child("appearance").put("skeletonEnabled",!enabled)}
+                }
+            }
+        }
+    }
+    private fun rawImages()=modes.keys().asSequence().filter { name->
+        modes.optJSONObject(name)?.optJSONArray("frames")?.objects()?.any {it.optString("res").isNotBlank()&&!it.optString("res").endsWith(".cp3d.json",true)}==true
+    }.toList()
+    private fun looks(){
+        val base=doc
+        val idle=if("静坐" in choices)"静坐" else selection.mode
+        ui.sheet("更换形象"){d,_,list->
+            fun cards(names:List<String>,saved:Boolean) {
+                if(names.isEmpty())return
+                list.addView(text(if(saved)"我的形象 · 长按可删除" else "预装形象"))
+                ui.grid(list,names.map { key->
+                    val label=if(saved)key else CatProfiles.display(host,key)
+                    val trial=base.shallow().put("appearance",form.deep())
+                    if(saved)trial.put("appearance",JSONObject(library.getString(key,"{}")!!))
+                    else RigPresets.apply(host,trial.put("modes",JSONObject()),key)
+                    trial.put("modes",modes)
+                    val picture=art.image("skin/"+revision+"/"+key) {art.picture(trial,idle)}
+                    ui.tile(label,picture,form.optString("skinName").ifBlank {form.optString("preset","白酥")}==key,87) {
+                        d.dismiss()
+                        edit { next->next.put("appearance",trial.getJSONObject("appearance").deep().put("skeletonEnabled",enabled)) }
+                    }.apply {
+                        if(saved)setOnLongClickListener {
+                            AlertDialog.Builder(host).setTitle("删除「"+key+"」？").setMessage("已使用的形象不会改变。")
+                                .setPositiveButton("删除"){_,_->library.edit().remove(key).apply();d.dismiss();looks()}
+                                .setNegativeButton("取消",null).show();true
+                        }
+                    }
+                },3)
+            }
+            cards(library.all.keys.sorted(),true)
+            cards(palettes.keys().asSequence().toList(),false)
+        }
+    }
+    private val categories=listOf("外观","五官","表情","装扮","比例","道具")
+    private val indices=listOf(5,0,1,2,3,4)
+    private fun switchTab(next:Int){
+        if(tab==next)return
+        if(tab==1)expressionScope=selection.scope else if(tab!=4)otherScope=selection.scope
+        if(tab==4){selection.mode=priorMode;selection.index=0;frameTime=0}
+        tab=next
+        if(tab==4){
+            priorMode=selection.mode
+            if("食物" in choices)selection.mode="食物"
+            selection.index=0;frameTime=0
+        }
+        selection.scope=when(tab){1->expressionScope;4->0;else->otherScope}
+        if(selection.scope==2&&selection.mode !in selection.selected)selection.scope=1
+        selection.cue=0;selection.extra.clear();customPosition=false
+        if(tab in listOf(1,4)||selection.scope==3)playing=false
+        body.scrollTo(0,0)
+        changed()
+    }
+    private fun drawTabs(){
+        tabs.removeAllViews()
+        for((n,name) in categories.withIndex()){
+            val active=tab==indices[n]
+            val item=box(true).apply {
+                gravity=Gravity.CENTER;contentDescription=name;isSelected=active
+                if(active)background=studioShape(ui.soft,px(14))
+                setOnClickListener{switchTab(indices[n])}
+            }
+            item.addView(ui.icon(name,name,active){switchTab(indices[n])}.apply {
+                background=null;isClickable=false;isFocusable=false;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },px(36),px(29))
+            item.addView(ui.label(name,12,active,if(active)ui.accent else ui.subtle),-1,px(19))
+            tabs.addView(item,LinearLayout.LayoutParams(0,-1,1f))
+        }
+    }
+    private fun drawRange(){
+        range.removeAllViews()
+        if(tab==4||!enabled)return
+        val names=listOf("全部动作","当前动作","多选动作","指定帧")
+        val i=selection.scope
+        val label=when(i){0->"全部动作";1->selection.mode;2->"已选 "+selection.selected.size+" 个动作";else->"第 "+(selection.index+1)+" 帧"+if(selection.extra.isNotEmpty())" 等 "+(1+selection.extra.size)+" 帧" else ""}
+        val picker=ui.label("修改范围   "+label+"  ▾",12,true,ui.accent).apply{
+            gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(px(9),0,0,0)
+            contentDescription="编辑范围"
+            setOnClickListener {pick("这次修改应用到哪里？",names){n->
+                fun use(){
+                    selection.scope=n;selection.cue=0;selection.extra.clear()
+                    if(n==3)playing=false
+                    body.scrollTo(0,0);rebuild()
+                }
+                if(n==2)motions(true)
+                else if(n==0&&tab==1)AlertDialog.Builder(host).setTitle("修改全部动作的表情？")
+                    .setMessage("投食、高兴、低落等动作都会受影响。单独设置的动作和帧会保留。")
+                    .setPositiveButton("继续"){_,_->use()}.setNegativeButton("取消",null).show()
+                else use()
+            }}
+        }
+        range.addView(picker,LinearLayout.LayoutParams(0,px(39),1f))
+        if(i==3)range.addView(ui.label("多选帧",12,true,ui.accent).apply{
+            setOnClickListener{selectFrames()}
+        },px(58),px(38))
+        range.addView(ui.icon("more","恢复默认与范围说明"){resets()},px(40),px(38))
+    }
+    private fun selectFrames(){
+        val source=doc
+        val key=selection.mode
+        val ids=linkedSetOf(selection.index).apply {addAll(selection.extra)}
+        val rev=revision
+        ui.sheet("选择关键帧"){dialog,header,list->
+            fun draw(){
+                list.removeAllViews()
+                ui.grid(list,keys.objects().mapIndexed { i,_->
+                    ui.tile("第 "+(i+1)+" 帧",art.image("$rev/$key/$i"){art.picture(source,key,i)},i in ids){
+                        if(!ids.add(i))ids.remove(i);draw()
+                    }
+                },4)
+            }
+            row(header,ui.chip("连选首尾之间"){if(ids.isNotEmpty())ids.addAll(ids.min()..ids.max());draw()},
+                ui.chip("应用",true){
+                    if(ids.isEmpty()){note("请至少选择一帧");return@chip}
+                    dialog.dismiss();seek(ids.first()*100)
+                    selection.extra.addAll(ids.drop(1));rebuild()
+                })
+            draw()
+        }
+    }
+    private fun drawFrames(){
+        if(selection.scope!=3)return
+        val key=selection.mode;val source=doc;val rev=revision
+        val line=box()
+        keys.objects().forEachIndexed { i,f->
+            val badge=if(f.has("eyes")||f.has("look")||f.has("eyeCues"))"已改" else ""
+            line.addView(ui.tile("第 "+(i+1)+" 帧",art.image("$rev/$key/$i"){art.picture(source,key,i)},
+                i==selection.index||i in selection.extra,46,badge){seek(i*100);rebuild()},
+                LinearLayout.LayoutParams(px(74),-2).apply{marginEnd=px(5)})
+        }
+        val initial=selection.index
+        film=HorizontalScrollView(host).apply{addView(line);isHorizontalScrollBarEnabled=false
+            post{scrollTo((px(79)*initial-width/2+px(36)).coerceAtLeast(0),0)}}
+        details.addView(film,-1,-2)
+    }
+    private fun rebuild(){
+        stopLoop()
+        preview.moveWear=null
+        details.removeAllViews()
+        defaults.clear()
+        corners();transport();drawTabs();drawRange()
+        if(!enabled||keys.length()==0){render();return}
+        drawFrames()
+        if(selection.scope==0 && tab!=4) {
+            val key=if(tab==1)"eyes" else "look"
+            if(keys.optJSONObject(selection.index)?.has(key)==true||modes.optJSONObject(selection.mode)?.has(key)==true)
+                details.addView(ui.chip(if(baseOnly)"返回实际效果" else "此处有单独设置 · 查看基础形象"){baseOnly=!baseOnly;changed()})
+        }
+        when(tab) {0->face();1->eyes();2->outfits();3->proportions();4->foods();5->coat()}
+        render()
     }
     private fun effective():JSONObject {
         val result=form.cloneJson()
@@ -380,24 +732,175 @@ internal class LookStudio(
     private fun field(key:String,value:Any,reset:Boolean=true) {
         edit(reset) { root->selection.patches(root).forEach { it.put(key,value) } }
     }
-    private fun restore(title:String,fields:Collection<String>) {
-        details.addView(button("恢复$title") {
-            edit { root->
-                selection.patches(root).forEach { target->
-                    val defaults=palettes.optJSONObject(form.optString("preset","白酥"))
-                    fields.forEach { key->
-                        if(selection.scope==0 && defaults?.has(key)==true)target.put(key,defaults.get(key))
-                        else target.remove(key)
-                    }
+    private var trial:JSONObject?=null
+    private var sampling=false
+    private var pendingSample:(()->Unit)?=null
+    private val pump=Runnable{val work=pendingSample;pendingSample=null;work?.invoke()}
+    private fun sample(action:()->Unit) {
+        if(pendingSample==null)preview.postDelayed(pump,65)
+        pendingSample={sampling=true;try{action()}finally{sampling=false}}
+    }
+    private fun stopTrial(){
+        preview.removeCallbacks(pump);pendingSample=null;trial=null
+    }
+    private fun draft():JSONObject {
+        val next=doc.shallow().put("appearance",form.deep())
+        val copy=modes.shallow()
+        val ids=if(selection.scope==2)selection.selected else setOf(selection.mode)
+        if(selection.scope!=0)for(name in ids)copy.put(name,modes.getJSONObject(name).deep())
+        if(tab==4)doc.optJSONArray("foodImages")?.let {next.put("foodImages",JSONArray(it.toString()))}
+        return next.put("modes",copy)
+    }
+    private val defaults=linkedMapOf<String,()->Unit>()
+    private fun resets(){
+        val options=defaults.keys.toList()
+        pick("编辑范围",options+"范围说明"){ i->
+            if(i==options.size)AlertDialog.Builder(host).setTitle("修改会影响哪里？")
+                .setMessage("全部动作设置基础形象。单独设置的动作会优先显示，指定帧又优先于动作。恢复某项后，会沿用上一层的设置。")
+                .setPositiveButton("知道了",null).show()
+            else defaults[options[i]]?.invoke()
+        }
+    }
+    private fun slider(name:String,value:Int,min:Int,max:Int,reset:(()->Unit)?=null,save:(Int)->Unit){
+        val line=box()
+        val n=value.coerceIn(min,max)
+        line.addView(ui.label(name,12,true).apply {gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(px(8),0,0,0)},px(94),-2)
+        val number=ui.label(n.toString(),13,true,ui.accent)
+        line.addView(SeekBar(host).apply{
+            this.max=max-min;progress=n-min;contentDescription=name
+            progressTintList=ColorStateList.valueOf(ui.accent);thumbTintList=progressTintList
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                var dragging=false
+                override fun onStartTrackingTouch(v:SeekBar){dragging=true}
+                override fun onProgressChanged(v:SeekBar,p:Int,user:Boolean){
+                    number.text=(p+min).toString()
+                    if(user){if(dragging)sample{save(p+min)}else save(p+min)}
                 }
+                override fun onStopTrackingTouch(v:SeekBar){
+                    dragging=false;stopTrial()
+                    if(v.progress+min!=n)save(v.progress+min)else changed(false)
+                }
+            })
+        },LinearLayout.LayoutParams(0,px(43),1f))
+        line.addView(number,px(40),-2)
+        if(reset!=null)defaults["恢复"+name]=reset
+        details.addView(line)
+    }
+    private fun heading(name:String){
+        details.addView(ui.label(name,14,true).apply {gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(px(7),0,0,0)},-1,px(35))
+    }
+    private fun restore(title:String,fields:Collection<String>) {
+        fun clear(keys:Collection<String>){
+            edit { root->selection.patches(root).forEach { target->
+                val original=palettes.optJSONObject(form.optString("preset","白酥"))
+                keys.forEach { key->
+                    if(selection.scope==0 && original?.has(key)==true)target.put(key,original.get(key)) else target.remove(key)
+                }
+            }}
+        }
+        val first=defaults.toMap();defaults.clear()
+        defaults["恢复"+title]={clear(fields)}
+        defaults.putAll(first)
+    }
+    private fun sampleTile(name:String,key:String,active:Boolean,close:Boolean=false,food:String?=null,
+                           trialChange:(JSONObject)->Unit,choose:()->Unit):View {
+        val original=doc
+        val idle=if(food!=null && "食物" in choices)"食物" else if("静坐" in choices)"静坐" else selection.mode
+        val current=effective()
+        val artKey="card/"+idle+"/"+key+"/"+current.toString()+"/"+if(food!=null)revision else 0
+        val image=art.image(artKey){
+            val data=original.shallow().put("appearance",current)
+            current.remove("attachments")
+            current.remove("eyes")
+            trialChange(current)
+            val action=original.getJSONObject("modes").getJSONObject(idle).deep()
+            (listOf(action)+action.getJSONArray("keyframes").objects()).forEach {
+                it.remove("look");it.remove("eyes");it.remove("eyeCues")
             }
-        })
+            data.put("modes",JSONObject().put(idle,action))
+            art.picture(data,idle,0,close)
+        }
+        return ui.tile(name,image,active,if(close)44 else 68,click=choose)
+    }
+    private fun swatches(colors:Map<String,String>){
+        val current=effective()
+        ui.grid(details,colors.map { (key,name)->
+            val hex=current.optString(key,palettes.getJSONObject("白酥").optString(key,"FFFFFF"))
+            val rgb=runCatching {Color.parseColor("#"+hex)}.getOrDefault(Color.WHITE)
+            ui.chip(name){colorPicker(name,key,rgb)}.apply{
+                val swatch=GradientDrawable().apply {
+                    shape=GradientDrawable.OVAL;setSize(px(18),px(18));setStroke(px(1),ui.edge);setColor(rgb)
+                }
+                setCompoundDrawablesWithIntrinsicBounds(swatch,null,null,null);compoundDrawablePadding=px(4)
+                setPadding(px(5),0,px(5),0)
+            }.also {defaults["恢复"+name+"颜色"]={edit {root->selection.patches(root).forEach {target->
+                val stock=palettes.optJSONObject(form.optString("preset","白酥"))
+                target.put(key,if(selection.scope==0)stock?.opt(key) else null)
+            }}}}
+        },3)
+    }
+    private fun coat(){
+        val current=effective()
+        val pattern=current.optString("pattern","plain")
+        val style=current.optString("stripeStyle","wide")
+        val items=listOf("plain","tabby","tabby","spots","mask")
+        val names=listOf("纯色","宽条纹","细条纹","斑点","面罩")
+        heading("毛色与花纹")
+        fun put(data:JSONObject,i:Int) {
+            data.put("pattern",items[i])
+            if(items[i]=="tabby")data.put("stripeStyle",if(i==1)"wide" else "fine")
+        }
+        ui.grid(details,names.mapIndexed {i,name->
+            val on=pattern==items[i]&&(pattern!="tabby"||if(i==2)style=="fine" else style!="fine")
+            sampleTile(name,"fur"+i,on,trialChange={put(it,i)}){edit {r->selection.patches(r).forEach {put(it,i)}}}
+        },3)
+        val colors=linkedMapOf("furColor" to "毛色","outlineColor" to "描边")
+        if(pattern!="plain")colors["markColor"]="花纹"
+        if(pattern=="tabby"&&style=="fine")colors["stripeTipColor"]="尾尖"
+        if(current.optBoolean("pads"))colors["padColor"]="肉垫"
+        if(current.optBoolean("wrapPaw")||current.optBoolean("wrapTail"))colors["wrapColor"]="绷带"
+        heading("配色")
+        swatches(colors)
+        restore("外观",colors.keys+listOf("pattern","stripeStyle"))
+    }
+    private fun face(){
+        val current=effective()
+        val style=current.optString("eyeStyle",current.optString("faceStyle"))
+        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly")
+        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼")
+        heading("基础眼型")
+        ui.grid(details,names.mapIndexed {i,name->
+            sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i])}){field("eyeStyle",keys[i])}
+        },4)
+        sizes(mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距"))
+        val colors=linkedMapOf<String,String>()
+        if(style=="yuan")colors["pupilColor"]="眼线"
+        else {
+            val fill=current.optString("eyeFill",if(current.optBoolean("gradientEyes"))"gradient" else "solid")
+            val opts=listOf("solid","gradient","split")
+            if(style!="firefly"){
+                heading("虹膜")
+                ui.grid(details,listOf("纯色","渐变","上下分色").mapIndexed {n,label->
+                    ui.chip(label,fill==opts[n]){edit {r->selection.patches(r).forEach {it.put("gradientEyes",n!=0).put("eyeFill",opts[n])}}}
+                },3)
+            }else colors["eyeRimColor"]="眼框"
+            colors["irisColor"]="虹膜"
+            if(fill!="solid"&&style!="firefly")colors["irisTop"]="上部"
+            colors["pupilColor"]="瞳孔"
+            if(style.isNotBlank())colors["highlightColor"]="高光"
+        }
+        colors["mouthColor"]="嘴巴"
+        swatches(colors)
+        restore("五官",colors.keys+listOf("eyeStyle","eyeFill","eyeSize","eyeSpacing","gradientEyes"))
     }
     private fun colorPicker(name:String,key:String,color:Int) {
         val pane=box(true)
         val sample=text("")
         val input=EditText(host).apply { hint="六位色值"; setSingleLine() }
         pane.setPadding(px(18),0,px(18),0)
+        val palette=box()
+        val colors=effective().let { f-> f.keys().asSequence().map{f.optString(it)}.filter{it.matches(Regex("[0-9a-fA-F]{6}"))}.toList() }
+        pane.addView(HorizontalScrollView(host).apply{addView(palette)},-1,px(50))
         pane.addView(sample,-1,px(40))
         pane.addView(input)
         val channels=listOf(Color.red(color),Color.green(color),Color.blue(color)).map { n->
@@ -407,6 +910,17 @@ internal class LookStudio(
             val rgb=Color.rgb(channels[0].progress,channels[1].progress,channels[2].progress)
             sample.setBackgroundColor(rgb)
             input.setText("%06X".format(rgb and 0xffffff))
+        }
+        (colors+listOf("FFFFFF","272330","FB937D","FFB6CC","FBC86D","58BFA4","76BCF8","9974DD")).distinct().forEach { hex->
+            val c=Color.parseColor("#"+hex)
+            palette.addView(View(host).apply {
+                contentDescription="#"+hex
+                background=studioShape(c,px(18),ui.edge,px(1))
+                setOnClickListener {
+                    channels[0].progress=Color.red(c);channels[1].progress=Color.green(c);channels[2].progress=Color.blue(c)
+                    show()
+                }
+            },LinearLayout.LayoutParams(px(36),px(36)).apply{marginEnd=px(6)})
         }
         channels.forEach { it.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
             override fun onStartTrackingTouch(v:SeekBar){}
@@ -427,46 +941,6 @@ internal class LookStudio(
                 if(k=="lineWidth")160 else 135,
                 {edit { root->selection.patches(root).forEach {it.remove(k)} }}) { field(k,it/100.0,false) }
         }
-    }
-    private fun face() {
-        val current=effective()
-        val fields=mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距")
-        sizes(fields)
-        val styles=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly")
-        val patterns=listOf("plain","tabby","tabby","spots","mask")
-        row(details,button("眼型 ▾") {
-            pick("眼型",listOf("基础","常眯眼","单侧眼线","双侧眼线","高光","椭圆","墨镜猫咪","渐彩")){field("eyeStyle",styles[it])}
-        },button("花纹 ▾"){
-            pick("花纹",listOf("无","宽条纹","细条纹","斑点","面罩")){ n->
-                edit { root->selection.patches(root).forEach { patch->
-                    patch.put("pattern",patterns[n])
-                    if(n==1||n==2)patch.put("stripeStyle",if(n==2)"fine" else "wide")
-                }}
-            }
-        },button("虹膜填充 ▾") {
-            pick("虹膜填充",listOf("纯色","渐变","上下分色")){n->
-                edit { root->selection.patches(root).forEach { patch->
-                    patch.put("gradientEyes",n!=0).put("eyeFill",listOf("solid","gradient","split")[n])
-                }}
-            }
-        })
-        val colors=mapOf("furColor" to "毛色","outlineColor" to "描边","markColor" to "花纹",
-            "irisColor" to "虹膜","irisTop" to "虹膜上沿","pupilColor" to "瞳孔","mouthColor" to "嘴巴",
-            "padColor" to "肉垫","wrapColor" to "绷带","highlightColor" to "高光","stripeTipColor" to "尾尖","eyeRimColor" to "眼缘")
-        colors.entries.chunked(3).forEach { entries->
-            row(details,*entries.map { (key,name)->
-                val hex=current.optString(key,palettes.getJSONObject("白酥").optString(key,"FFFFFF"))
-                val rgb=runCatching {Color.parseColor("#$hex")}.getOrDefault(Color.WHITE)
-                button(name){colorPicker(name,key,rgb)}.apply {
-                    val swatch=GradientDrawable().apply {
-                        shape=GradientDrawable.OVAL
-                        setSize(px(18),px(18));setStroke(px(1),Color.GRAY);setColor(rgb)
-                    }
-                    setCompoundDrawablesWithIntrinsicBounds(swatch,null,null,null)
-                }
-            }.toTypedArray())
-        }
-        restore("五官与配色",colors.keys+fields.keys+listOf("eyeStyle","pattern","gradientEyes","eyeFill","stripeStyle"))
     }
     private fun proportions(){
         val props=mapOf("headSize" to "头部大小","headWidth" to "头宽","bodyWidth" to "身体宽度",
@@ -499,8 +973,21 @@ internal class LookStudio(
                 })
             if(sel.cue>0)details.addView(text("第 ${sel.index+1} 帧 · ${sel.cue}% 表情点"))
         }
-        row(details,button("左眼",sel.left){sel.left=!sel.left||!sel.right;rebuild()},
-            button("右眼",sel.right){sel.right=!sel.right||!sel.left;rebuild()},
+        fun pair(independent:Boolean) {
+            if(independent) {split=true;sel.left=true;sel.right=false;rebuild();return}
+            fun join(side:String) {
+                split=false;sel.left=true;sel.right=true
+                edit {r->sel.owners(r).forEach {owner->
+                    val o=sel.eyeOwner(owner)
+                    val e=o.optJSONObject("eyes")?:return@forEach
+                    val other=if(side=="left")"right" else "left"
+                    e.put(other,e.opt(side)).put(other+"Values",e.optJSONObject(side+"Values")?.deep()).put("independent",true)
+                }}
+            }
+            pick("以哪一侧为准？",listOf("左眼","右眼")){join(if(it==0)"left" else "right")}
+        }
+        row(details,button("双眼同步",!split){if(split)pair(false)},
+            button("左右不同",split){if(!split)pair(true)},
             button("过渡 ▾"){pick("表情过渡",listOf("自动","瞬间","平滑")){n->
                 edit { sel.setEye(it,"transition",listOf("auto","cut","smooth")[n]) }
             }})
@@ -519,17 +1006,36 @@ internal class LookStudio(
             inherit(frame?.optJSONObject("eyes"))
             inherit(frame?.optJSONArray("eyeCues")?.objects()?.find { it.optInt("at")==sel.cue }?.optJSONObject("eyes"))
         }
-        row(details,button("恢复所选眼型"){ edit { sel.clearEye(it,"type") } },
-            button("恢复过渡"){ edit { sel.clearEye(it,"transition") } })
+        defaults["恢复所选眼型"]={edit{sel.clearEye(it,"type")}}
+        defaults["恢复过渡"]={edit{sel.clearEye(it,"transition")}}
         val labels="自动 睁眼 半眯 闭眼 微笑 低落 用力 眩晕 生气 疑惑 叉眼 装傻 含泪 豆豆眼 眨眼 爱心 星星 向上 向下 向左 向右".split(" ")
         val ids="auto normal half closed smile sad squeeze spiral angry round cross goofy tears dot wink heart star up down left right".split(" ")
-        labels.indices.chunked(4).forEach { group->
-            row(details,*group.map { i->button(labels[i],eye.optString(side,"auto")==ids[i]){
+        fun cards(sideId:String):List<View> = labels.indices.map { i->
+            val spec=eye.deep()
+            if(!split)spec.put("left",ids[i]).put("right",ids[i])
+            else spec.put(sideId,ids[i]).put("independent",true)
+            sampleTile(labels[i],"expression/"+spec,eye.optString(sideId,"auto")==ids[i],true,
+                trialChange={it.put("eyes",spec)}){
+                sel.left=!split||sideId=="left";sel.right=!split||sideId=="right"
                 edit { sel.setEye(it,"type",ids[i]) }
-            }}.toTypedArray())
+            }
         }
+        if(split){
+            row(details,ui.chip("左眼",sel.left){sel.left=true;sel.right=false;rebuild()},
+                ui.chip("右眼",sel.right){sel.right=true;sel.left=false;rebuild()})
+            val halves=box().apply{gravity=Gravity.TOP}
+            for(s in listOf("left","right")){
+                val group=box(true)
+                ui.grid(group,cards(s),2)
+                halves.addView(group,LinearLayout.LayoutParams(0,-2,1f))
+                if(s=="left")halves.addView(View(host).apply{setBackgroundColor(ui.edge)},px(1),-1)
+            }
+            details.addView(halves)
+        }else ui.grid(details,cards("left"),4)
+        details.addView(ui.chip(if(fine)"收起精细调整  ⌃" else "精细调整  ▾"){fine=!fine;rebuild()},-1,-2)
         fun adjust(k:String,name:String,lo:Int,hi:Int,default:Int=100) {
-            slider(name,eye.optInt(k,default),lo,hi,{edit {sel.clearEye(it,k)}}) { n->edit(false){sel.setEye(it,k,n)} }
+            defaults["恢复"+name]={edit {sel.clearEye(it,k)}}
+            if(fine)slider(name,eye.optInt(k,default),lo,hi) { n->edit(false){sel.setEye(it,k,n)} }
         }
         adjust("width","眼宽",60,125);adjust("height","眼高",60,125);adjust("open","开合",0,100)
         adjust("curve","闭眼弧度",-6,6,0);adjust("tilt","倾角",-24,24,0);adjust("pupil","瞳孔",20,140)
@@ -590,7 +1096,7 @@ internal class LookStudio(
                 row(details,*group.map { (k,v)->
                     val active=current.optBoolean(k, k=="bell"&&current.optString("faceStyle")=="yuan" ||
                         k=="stars"&&current.optString("faceStyle")=="nuomi")
-                    button(v,active){field(k,!active)}
+                    sampleTile(v,"outfit/"+k,active,trialChange={it.put(k,true)}){field(k,!active)}
                 }.toTypedArray())
             }
             if(switches.isNotEmpty())restore("本部位",switches.keys)
@@ -599,8 +1105,7 @@ internal class LookStudio(
         strip(details,listOf(button("＋ 图片"){choosePicture{addWear("res",it)}},
             button("从手机导入"){customFood=false;importPicture()},
             button("＋ 动画"){
-                val names=modes.keys().asSequence().filter { it!=selection.mode }.toList()
-                pick("选择动画",names){addWear("clip",names[it])}
+                motions(false){addWear("clip",it)}
             },button("＋ 铃铛"){addWear("kind","bell")}))
         val items=form.optJSONArray("attachments")?.objects().orEmpty()
         val extra=doc.optJSONArray("wardrobe")?.objects().orEmpty().filter { e->items.none {it.optString("uid")==e.optString("uid")} }
@@ -638,6 +1143,32 @@ internal class LookStudio(
         row(details,button("跟随旋转",current.optBoolean("follow",true)){set("follow",!current.optBoolean("follow",true))},
             button("镜像",current.optBoolean("mirror")){set("mirror",!current.optBoolean("mirror"))},
             button("循环",current.optBoolean("loop",true)){set("loop",!current.optBoolean("loop",true))})
+        if(!hidden) {
+            details.addView(ui.chip(if(customPosition)"完成摆放" else "在角色身上调整位置",customPosition){
+                customPosition=!customPosition;playing=false;rebuild()
+            },-1,-2)
+            if(customPosition){
+                details.addView(text("单指拖动挂件，双指缩放或旋转。"))
+                var x=current.optDouble("x",0.0).toFloat()
+                var y=current.optDouble("y",0.0).toFloat()
+                var w=current.optDouble("width",120.0).toFloat()
+                var angle=current.optDouble("angle",0.0).toFloat()
+                preview.moveWear={dx,dy,scale,rotation,end->
+                    val side=preview.drawable?.intrinsicWidth?.toFloat()?:352f
+                    val anchor=geometry[100+i]
+                    val delta=if(anchor!=null)StudioArt.local(anchor,dx*side,dy*side) else dx*1000 to dy*1000
+                    x=(x+delta.first).coerceIn(-600f,600f);y=(y+delta.second).coerceIn(-600f,600f)
+                    w=(w*scale).coerceIn(5f,1000f);angle=(angle+rotation+540f)%360f-180f
+                    fun applyDrag(){edit(end){root->
+                        val base=root.child("appearance").optJSONArray("attachments")?.optJSONObject(i)
+                        if(base!=null&&!base.has("uid"))base.put("uid",uid)
+                        val targets=if(selection.scope==0)listOfNotNull(base) else selection.patches(root).map{it.child("wear").child(uid)}
+                        targets.forEach{it.put("x",x.roundToInt()).put("y",y.roundToInt()).put("width",w.roundToInt()).put("angle",angle.roundToInt())}
+                    }}
+                    if(end){stopTrial();applyDrag()}else sample{applyDrag()}
+                }
+            }
+        }
         slider("水平",current.optInt("x"),-600,600){set("x",it,false)}
         slider("垂直",current.optInt("y"),-600,600){set("y",it,false)}
         slider("旋转",current.optInt("angle"),-180,180){set("angle",it,false)}
@@ -679,12 +1210,12 @@ internal class LookStudio(
                 selection.mode=name;selection.index=0;frameTime=0;playing=name!="食物";changed()
             }
         })
-        names.chunked(2).forEach { group->
+        names.chunked(3).forEach { group->
             row(details,*group.map { art->
-                button(FoodArt.label(host,doc,art),art in active) {
+                sampleTile(FoodArt.label(host,doc,art),"food/"+art,art in active,food=art,trialChange={it.put("foodChoice",art)}) {
                     val next=active.toMutableList()
                     if(art in active) {
-                        if(next.size==1)return@button note("至少保留一种食物")
+                        if(next.size==1)return@sampleTile note("至少保留一种食物")
                         next.remove(art)
                     } else next.add(art)
                     previewFood=if(art in next)art else next.first()
@@ -694,7 +1225,7 @@ internal class LookStudio(
         }
         row(details,button("从手机添加"){customFood=true;importPicture()},
             button("从素材包添加"){choosePicture(::addFood)})
-        val focus=previewFood?:active.first()
+        val focus=previewFood?.takeIf{it in active}?:active.first()
         details.addView(button("预览 · "+FoodArt.label(host,doc,focus)+" ▾") {
             pick("预览食物",active.map {FoodArt.label(host,doc,it)}){previewFood=active[it];changed()}
         })

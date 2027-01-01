@@ -10,6 +10,7 @@ namespace CakePet.Core;
 public static unsafe class Bridge
 {
     static readonly Dictionary<long,RolePackage> Packs=new();
+    static readonly Dictionary<long,RolePackage> Previews=new();
     static void* Address(nint env,nint buf)=>((delegate* unmanaged<nint,nint,void*>)(*(nint**)env)[230])(env,buf);
     static long Size(nint env,nint buf)=>((delegate* unmanaged<nint,nint,long>)(*(nint**)env)[231])(env,buf);
 
@@ -29,13 +30,14 @@ public static unsafe class Bridge
         lock(Packs){
             using var r=new BinaryReader(input,Encoding.UTF8,true);
             var id=r.ReadInt64();var op=r.ReadInt32();
+            var sessions=id<0?Previews:Packs;
             if(op==0){
                 using var doc=JsonDocument.Parse(input);
                 var pack=new RolePackage(doc.RootElement);
-                if(Packs.Count>=12)Packs.Remove(Packs.Keys.First());
-                Packs[id]=pack;return pack.Modes.Count;
+                if(sessions.Count>=(id<0?4:12))sessions.Remove(sessions.Keys.First());
+                sessions[id]=pack;return pack.Modes.Count;
             }
-            if(!Packs.TryGetValue(id,out var p))return -1;
+            if(!sessions.TryGetValue(id,out var p))return -1;
             string name=Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt32()));
             if(op==7)return p.Playback(name);
             if(op==1)return p.Modes.ContainsKey(name)?1:0;
@@ -45,7 +47,11 @@ public static unsafe class Bridge
             using var w=new BinaryWriter(output,Encoding.UTF8,true);
             Graphics.Output=w;
             try{
-                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6,op==4,op is 5 or 6))return -2;
+                void Point(int index,float[] matrix,float width,float height){
+                    w.Write(10);w.Write(index);
+                    foreach(float value in matrix)w.Write(value);
+                }
+                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6 or 9,op==4,op is 5 or 6,op is 8 or 9 ? Point : null))return -2;
                 w.Write(0);return (int)output.Position;
             }finally{Graphics.Output=null!;SkeletalRigAsset.Models=null;}
         }

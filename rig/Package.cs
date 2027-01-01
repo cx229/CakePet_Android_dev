@@ -165,7 +165,7 @@ public sealed class RolePackage
     }
 
     readonly Dictionary<long,CatTransition> players=new();
-    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false)
+    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false,Action<int,float[],float,float>? geometry=null)
     {
         if(!Modes.TryGetValue(mode,out var clip)||(uint)index>=clip.Frames.Count)return false;
         var f=clip.Frames[index];
@@ -187,7 +187,7 @@ public sealed class RolePackage
                 var landing=Math.Clamp(1-flight/.14f,0,1);
                 pose=pose.Flight(Math.Clamp(1-pose.Elapsed/215f,0,1)*(1-landing),landing);
             }
-            CatSurface.Draw(pose,Appearance,side,1,overlay,child?null:this);
+            CatSurface.Draw(pose,Appearance,side,1,overlay,child?null:this,geometry:geometry);
         }else if(SkeletalMotion.FromResource(f.Resource) is {} motion){
             MotionPlayer.For(this).Render(f,side,1,overlay);
         }else if(SkeletalRigAsset.IsAsset(f.Resource)){

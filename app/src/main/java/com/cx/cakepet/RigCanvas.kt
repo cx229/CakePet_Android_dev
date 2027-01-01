@@ -76,7 +76,7 @@ internal class RigCanvas(
         canvas.drawText(text, 0f, baseline, font)
         canvas.restore()
     }
-    fun render(): Bitmap {
+    fun render(points:MutableMap<Int,FloatArray>?=null): Bitmap {
         while (true) {
             val op = b.int
             if (op in 3..7) {
@@ -105,6 +105,7 @@ internal class RigCanvas(
                     bitmap.copyPixelsFromBuffer(b)
                 }
                 9 -> RigShader.draw(b, bitmap)
+                10 -> { val id=b.int; val m=FloatArray(6){b.float}; points?.put(id,m) }
                 else -> error("Unknown draw command $op")
             }
         }
