@@ -179,7 +179,7 @@ class RoleManageActivity : AppCompatActivity() {
                 val profile = profiles.getJSONObject(key)
                 val title = profile.optString("displayName", key)
                 val origin = profile.optString("note").substringAfter("中的", "").substringBefore("。")
-                    .ifEmpty { if (key == "黑酥") "纯黑毛色" else "基础模板" }
+                    .ifEmpty { if (key == "黑酥") "黑毛金眼" else "基础模板" }
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER

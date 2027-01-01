@@ -10,6 +10,7 @@ internal sealed partial class CatSurface
 
     private void BicolorEye(int joint,float open,string style)
     {
+        using var eyeShine=new SolidBrush(look.Glint);
         var state=g.Save();
         g.ScaleTransform(joint==8?1:-1,open);
         var settings=pose.Eyes?.ForJoint(joint);
@@ -32,9 +33,9 @@ internal sealed partial class CatSurface
             Colors=[look.IrisTop,look.IrisTop,Color.FromArgb(229,139,174),look.Iris,look.Iris]
         };
         g.FillEllipse(iris,Box(new(x+5,y+4),49*size,62*size));
-        if(shine>0)g.FillEllipse(Brushes.White,Box(new(x-19,y-14),10*shine,8*shine));
+        if(shine>0)g.FillEllipse(eyeShine,Box(new(x-19,y-14),10*shine,8*shine));
         g.Restore(clip);
-        using var border=Stroke(look.Line,5);
+        using var border=Stroke(look.EyeLine,5);
         using var lid=Stroke(look.Pupil,13);
         g.DrawPath(border,rim);
         g.DrawBezier(lid,-60,-28,-36,-41,23,-37,52,-29);

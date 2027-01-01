@@ -106,9 +106,9 @@ internal sealed partial class CatSurface
         using var gleam=new SolidBrush(look.Glint);
         g.FillEllipse(gleam,x+1,y-.44f*h,21*shine,21*open*shine);
         g.Restore(state);
-        using var rim=Stroke(look.Line,8);
+        using var rim=Stroke(look.EyeLine,8);
         g.DrawPath(rim,eye);
-        using var lash=Stroke(look.Line,10);
+        using var lash=Stroke(look.EyeLine,10);
         g.DrawBezier(lash,L(13,-.94f),L(34,-.94f),L(42,-.74f),L(55,-.85f));
     }
 

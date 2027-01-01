@@ -48,6 +48,7 @@ internal sealed partial class CatSurface
 
     private void RangerEye(int joint,float open,string style)
     {
+        using var eyeShine=new SolidBrush(look.Glint);
         var state=g.Save();
         int sign=joint==8?-1:1;
         g.ScaleTransform(sign,open);
@@ -71,11 +72,11 @@ internal sealed partial class CatSurface
         g.SetClip(disc,CombineMode.Intersect);
         using var rose=new SolidBrush(look.Pupil);
         g.FillEllipse(rose,Box(new(x+3,y-18),17*size,21*size));
-        if(shine>0)g.FillEllipse(Brushes.White,Box(new(x+1,y+57),34*shine,22*shine));
+        if(shine>0)g.FillEllipse(eyeShine,Box(new(x+1,y+57),34*shine,22*shine));
         g.Restore(clip);
-        using var border=Stroke(look.Line,5.5f);
+        using var border=Stroke(look.EyeLine,5.5f);
         g.DrawPath(border,rim);
-        using var ink=new SolidBrush(look.Line);
+        using var ink=new SolidBrush(look.EyeLine);
         using var lid=new GraphicsPath();
         lid.AddBezier(-56,-25,-49,-58,15,-37,65,-30);
         lid.AddLine(65,-30,53,-2);

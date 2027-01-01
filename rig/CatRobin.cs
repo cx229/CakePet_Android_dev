@@ -49,6 +49,7 @@ internal sealed partial class CatSurface
 
     private void SongEye(int j,float open,string style)
     {
+        using var eyeShine=new SolidBrush(look.Glint);
         var state=g.Save();
         g.ScaleTransform(1,open);
         using var rim=new GraphicsPath();
@@ -82,13 +83,13 @@ internal sealed partial class CatSurface
         g.FillPath(green,pool);
         if(shine>0)
         {
-            g.FillEllipse(Brushes.White,Box(new(x-13,y-29),17*shine,14*shine));
+            g.FillEllipse(eyeShine,Box(new(x-13,y-29),17*shine,14*shine));
             g.FillEllipse(aqua,Box(new(x+14,y-28),5*shine,5*shine));
             g.FillEllipse(glint,Box(new(x+5,y+35),4*shine,6*shine));
             g.FillEllipse(glint,Box(new(x+15,y+32),3*shine,5*shine));
         }
         g.Restore(clip);
-        using var edge=Stroke(look.Line,5);
+        using var edge=Stroke(look.EyeLine,5);
         g.DrawPath(edge,rim);
         // Mirror only the upper lid. Light falls from the same side in both eyes.
         if(j==8)g.ScaleTransform(-1,1);
@@ -97,7 +98,7 @@ internal sealed partial class CatSurface
         lashes.AddBezier(4,-55,31,-54,42,-32,66,-34);
         lashes.AddBezier(66,-34,64,-23,58,-19,45,-21);
         lashes.AddBezier(45,-21,25,-58,-29,-57,-47,-3);
-        using var ink=new SolidBrush(look.Line);
+        using var ink=new SolidBrush(look.EyeLine);
         g.FillPath(ink,lashes);
         g.Restore(state);
     }

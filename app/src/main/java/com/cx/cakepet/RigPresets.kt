@@ -13,7 +13,7 @@ internal object RigPresets {
         val palette = palettes.getJSONObject(name)
         val form = root.optJSONObject("appearance") ?: JSONObject().also { root.put("appearance", it) }
         form.put("model", "baisu/2").put("preset", name)
-        for (field in listOf("faceStyle", "bow", "earTag", "visor", "shades", "scarf", "eyeStyle", "stripeStyle", "stripeTipColor", "eyeFill", "eyeRimColor", "highlightColor", "bell", "stars", "skinName",
+        for (field in listOf("faceStyle", "bow", "earTag", "visor", "shades", "scarf", "eyeStyle", "stripeStyle", "stripeTipColor", "eyeFill", "eyeRimColor","eyeLineColor","eyeAccentColor","lightEars","glowTail","brushTail", "highlightColor", "bell", "stars", "skinName",
             "dragonHorns", "jadeScales", "jadeEars", "jadeTail", "crownHorns", "cloudEarring",
             "tasselCollar", "goldGuard", "darkEars", "cloudTail", "fireflyClip", "goldRibbon", "nightFlower", "moonHook", "petalCollar", "iceFlower", "starPatch","rubyDrop","starCollar","brassRing","seafoamTail","songHalo","featherWings","starCape","lilacTail","rangerHat","crescentCollar","whiteTip")) form.remove(field)
         palette.keys().forEach { form.put(it, palette.get(it)) }

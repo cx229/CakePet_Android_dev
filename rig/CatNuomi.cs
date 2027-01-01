@@ -44,7 +44,7 @@ internal sealed partial class CatSurface
         using var mark=new GraphicsPath();
         mark.AddBezier(start,a,b,end);
         mark.AddBezier(end,Offset(b,width*.25f,depth),Offset(a,width,depth*.65f),start);
-        using var red=new SolidBrush(look.Mark);
+        using var red=new SolidBrush(look.EyeAccentColor);
         g.FillPath(red,mark);
     }
 

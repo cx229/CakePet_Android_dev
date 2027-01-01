@@ -951,7 +951,16 @@ internal class LookStudio(
     private fun swatches(colors:Map<String,String>){
         val current=effective()
         ui.grid(details,colors.map { (key,name)->
-            val hex=current.optString(key,palettes.getJSONObject("白酥").optString(key,"FFFFFF"))
+            val eye=current.optString("eyeStyle",current.optString("faceStyle"))
+            val fallback=when(key){
+                "eyeLineColor"->current.optString("outlineColor","040507")
+                "eyeAccentColor"->current.optString("markColor","C6CCD6")
+                "eyeRimColor"->"8F80A3"
+                "highlightColor"->when(eye){"wolf"->"72C7E1";"crimson"->"FFF2E6";else->"FFFFFF"}
+                "stripeTipColor"->"F2EAF9"
+                else->palettes.getJSONObject("白酥").optString(key,"FFFFFF")
+            }
+            val hex=current.optString(key,fallback).removePrefix("#")
             val rgb=runCatching {Color.parseColor("#"+hex)}.getOrDefault(Color.WHITE)
             ui.chip(name){colorPicker(name,key,rgb)}.apply{
                 val swatch=GradientDrawable().apply {
@@ -967,16 +976,31 @@ internal class LookStudio(
     }
     private fun coat(){
         val current=effective()
+        val base=current.optString("faceStyle")
+        val skins=listOf("","yuan","nuomi","snow","wolf","coffee","firefly","yue","teng","mint","robin","ranger","caramel","march")
+        val titles=listOf("基础","元咪","糯米团","雪花酥","游戏糕手","墨镜猫咪","萤绒绒","饮月咪","腾荒咪","薄荷猫","谐乐小喵","不死喵","焦糖糕","冰糕")
+        heading("脸型与皮套")
+        details.addView(ui.chip(titles[skins.indexOf(base).coerceAtLeast(0)]+"  ▾"){
+            pick("脸型与皮套",titles){ i->
+                edit { root->selection.patches(root).forEach { p->
+                    if(!current.has("eyeStyle"))p.put("eyeStyle",base)
+                    p.put("faceStyle",skins[i])
+                }}
+            }
+        })
         val pattern=current.optString("pattern","plain")
-        val style=current.optString("stripeStyle","wide")
+        val style=current.optString("stripeStyle",if(base=="wolf")"fine" else "wide")
         val items=listOf("plain","tabby","tabby","spots","mask")
         val names=listOf("纯色","宽条纹","细条纹","斑点","面罩")
         val colors=linkedMapOf("furColor" to "毛色","outlineColor" to "描边")
-        if(pattern!="plain")colors["markColor"]="花纹"
+        if(pattern!="plain" || base in listOf("yuan","coffee","firefly","mint","robin","ranger","caramel","march") ||
+            current.optBoolean("glowTail") || current.optBoolean("lilacTail"))colors["markColor"]="花纹"
         if(pattern=="tabby"&&style=="fine")colors["stripeTipColor"]="尾尖"
         if(current.optBoolean("pads"))colors["padColor"]="肉垫"
         if(current.optBoolean("wrapPaw")||current.optBoolean("wrapTail"))colors["wrapColor"]="绷带"
         swatches(colors)
+        val pads=current.optBoolean("pads")
+        details.addView(ui.chip("露出肉垫",pads){field("pads",!pads)})
         heading("花纹")
         fun put(data:JSONObject,i:Int) {
             data.put("pattern",items[i])
@@ -986,37 +1010,43 @@ internal class LookStudio(
             val on=pattern==items[i]&&(pattern!="tabby"||if(i==2)style=="fine" else style!="fine")
             sampleTile(name,"fur"+i,on,trialChange={put(it,i)}){edit {r->selection.patches(r).forEach {put(it,i)}}}
         },3)
-        restore("外观",colors.keys+listOf("pattern","stripeStyle"))
+        restore("外观",colors.keys+listOf("faceStyle","pattern","stripeStyle","pads","padColor","markColor","stripeTipColor","wrapColor"))
     }
     private fun face(){
         val current=effective()
         val style=current.optString("eyeStyle",current.optString("faceStyle"))
-        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","crimson","marchStar","bicolor","song","ranger")
-        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","绯夜眼","冰晶星瞳","双色半睁眼","歌羽眼","暮红眼")
+        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","bicolor","song","ranger","crimson","marchStar")
+        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","双色半睁眼","歌羽眼","暮红眼","绯夜眼","冰晶星瞳")
         heading("基础眼型")
         ui.grid(details,names.mapIndexed {i,name->
-            sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i])}){field("eyeStyle",keys[i])}
+            sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i]).put("visor",false).put("shades",false).put("starPatch",false)}){field("eyeStyle",keys[i])}
         },4)
         sizes(mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距"))
-        val colors=linkedMapOf<String,String>()
-        if(style=="yuan")colors["pupilColor"]="眼线"
-        else {
-            val fill=current.optString("eyeFill",if(current.optBoolean("gradientEyes"))"gradient" else "solid")
-            val opts=listOf("solid","gradient","split")
-            if(style!="firefly"){
-                heading("虹膜")
-                ui.grid(details,listOf("纯色","渐变","上下分色").mapIndexed {n,label->
-                    ui.chip(label,fill==opts[n]){edit {r->selection.patches(r).forEach {it.put("gradientEyes",n!=0).put("eyeFill",opts[n])}}}
-                },3)
-            }else colors["eyeRimColor"]="眼框"
-            colors["irisColor"]="虹膜"
-            if(fill!="solid"&&style!="firefly")colors["irisTop"]="上部"
-            colors["pupilColor"]="瞳孔"
-            if(style.isNotBlank())colors["highlightColor"]="高光"
+        val colors=linkedMapOf("eyeLineColor" to "眼线")
+        if(style=="wolf"){
+            colors["eyeRimColor"]="眼框"
+            colors["pupilColor"]="主体"
+            colors["irisColor"]="下部"
+        }else if(style!="yuan"){
+            val split=style in listOf("","snow","nuomi","yue")
+            val opts=if(split)listOf("solid","gradient","split") else listOf("solid","gradient")
+            val fill=current.optString("eyeFill",if(current.optBoolean("gradientEyes")){
+                if(current.optString("still")=="芝麻酥")"split" else "gradient"
+            }else "solid").takeIf {it in opts} ?: "solid"
+            heading("虹膜填充")
+            ui.grid(details,listOf("纯色","渐变","下部分色").take(opts.size).mapIndexed {n,label->
+                ui.chip(label,fill==opts[n]){edit {r->selection.patches(r).forEach {it.put("gradientEyes",n!=0).put("eyeFill",opts[n])}}}
+            },3)
+            colors["irisColor"]=if(fill=="solid")"虹膜" else "下部"
+            if(fill!="solid")colors["irisTop"]="上部"
+            colors["pupilColor"]=if(style=="bicolor")"上眼睑" else "瞳孔"
+            if(style=="nuomi"||style=="yue")colors["eyeAccentColor"]="眼下缘"
         }
-        colors["mouthColor"]="嘴巴"
+        if(style.isNotBlank()&&style!="yuan")colors["highlightColor"]="高光"
+        colors["mouthColor"]="嘴内"
         swatches(colors)
-        restore("五官",colors.keys+listOf("eyeStyle","eyeFill","eyeSize","eyeSpacing","gradientEyes"))
+        restore("五官",listOf("eyeStyle","eyeFill","eyeSize","eyeSpacing","gradientEyes","eyeLineColor",
+            "eyeAccentColor","eyeRimColor","pupilColor","irisColor","irisTop","highlightColor","mouthColor"))
     }
     private fun colorPicker(name:String,key:String,color:Int) {
         val pane=box(true)
@@ -1283,10 +1313,10 @@ internal class LookStudio(
         details.addView(scroller,-1,-2)
         val switches=listOf(
             mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜","nightFlower" to "夜花","starPatch" to "星形眼罩","songHalo" to "光环","rangerHat" to "牛仔帽"),
-            mapOf("earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","rubyDrop" to "红宝石耳坠","iceFlower" to "冰花耳饰"),
+            mapOf("lightEars" to "浅蓝耳尖","earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","rubyDrop" to "红宝石耳坠","iceFlower" to "冰花耳饰"),
             mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领","starCollar" to "星形项圈","starCape" to "星形披肩","crescentCollar" to "红月领饰"),
             emptyMap(),mapOf("pads" to "肉垫","goldGuard" to "护手","wrapPaw" to "绷带"),
-            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("cloudTail" to "云纹","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
+            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("brushTail" to "蓬松尾型","glowTail" to "萤光尾纹","cloudTail" to "云纹尾巴","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
         )[category]
         val custom=customOutfit||switches.isEmpty()
         val sources=box()
@@ -1302,9 +1332,28 @@ internal class LookStudio(
         if(!custom){
             val current=effective()
             ui.grid(details,switches.entries.map { (k,v)->
-                val active=current.optBoolean(k, k=="bell"&&current.optString("faceStyle")=="yuan" ||
-                    k=="stars"&&current.optString("faceStyle")=="nuomi")
-                sampleTile(v,"outfit/"+k,active,trialChange={it.put(k,true)}){field(k,!active)}
+                val face=current.optString("faceStyle")
+                val active=current.optBoolean(k,when(k){
+                    "bell"->face=="yuan"
+                    "stars","lightEars"->face=="nuomi"
+                    "glowTail"->face=="firefly"
+                    else->false
+                })
+                fun wear(p:JSONObject,on:Boolean){
+                    val variants=when(k){
+                        "lightEars","jadeEars","darkEars"->listOf("lightEars","jadeEars","darkEars")
+                        "whiteTip","cloudTail","glowTail","jadeTail","seafoamTail","lilacTail","stars","wrapTail"->
+                            listOf("whiteTip","cloudTail","glowTail","jadeTail","seafoamTail","lilacTail","stars","wrapTail")
+                        "visor","shades","starPatch"->listOf("visor","shades","starPatch")
+                        "dragonHorns","crownHorns"->listOf("dragonHorns","crownHorns")
+                        else->emptyList()
+                    }
+                    if(on)variants.forEach {p.put(it,false)}
+                    p.put(k,on)
+                }
+                sampleTile(v,"outfit/"+k,active,trialChange={wear(it,true)}){
+                    edit {root->selection.patches(root).forEach {wear(it,!active)}}
+                }
             },3)
             restore("本部位",switches.keys)
             return

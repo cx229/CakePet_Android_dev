@@ -139,7 +139,7 @@ internal sealed partial class CatSurface
         using var light=new SolidBrush(look.Iris);
         using var cyan=new SolidBrush(look.Glint);
         using var edge=Stroke(look.EyeRim,5);
-        using var brow=Stroke(look.Line,12);
+        using var brow=Stroke(look.EyeLine,12);
         g.FillPath(dark,socket);
         var state=g.Save();
         g.SetClip(socket,CombineMode.Intersect);
@@ -151,7 +151,7 @@ internal sealed partial class CatSurface
         g.Restore(state);
         g.DrawPath(edge,socket);
         g.DrawLine(brow,-37*sign,-h,54*sign,-h);
-        using var tip=Stroke(look.Line,7);
+        using var tip=Stroke(look.EyeLine,7);
         g.DrawBezier(tip,51*sign,-h,56*sign,-h,57*sign,-h+4,57*sign,-h+12);
     }
 

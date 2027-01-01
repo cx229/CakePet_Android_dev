@@ -1,5 +1,6 @@
 {
   "白酥": {
+    "eyeLineColor": "040507",
     "furColor": "FFFFFF", "outlineColor": "040507", "irisColor": "FFFFFF",
     "pupilColor": "050506", "markColor": "C6CCD6", "pattern": "plain",
     "gradientEyes": false, "irisTop": "A62F27", "wrapPaw": false, "wrapTail": false,
@@ -7,8 +8,27 @@
     "pads": false, "padColor": "F59791", "still": "白酥",
     "mouthColor": "FFFFFF", "foodArt": "白酥"
   },
-  "黑酥": {"furColor": "000000", "outlineColor": "040507", "irisColor": "FFFFFF", "pupilColor": "050506", "markColor": "C6CCD6", "pattern": "plain", "gradientEyes": false, "irisTop": "A62F27", "wrapPaw": false, "wrapTail": false, "wrapColor": "FFFFFF", "pads": false, "padColor": "F59791", "still": "黑酥", "mouthColor": "FFFFFF", "foodArt": "白酥"},
+  "黑酥": {
+    "furColor": "000000",
+    "outlineColor": "040507",
+    "irisColor": "F6BD43",
+    "pupilColor": "050506",
+    "markColor": "C6CCD6",
+    "pattern": "plain",
+    "gradientEyes": false,
+    "irisTop": "A62F27",
+    "wrapPaw": false,
+    "wrapTail": false,
+    "wrapColor": "FFFFFF",
+    "pads": false,
+    "padColor": "F59791",
+    "still": "黑酥",
+    "mouthColor": "FFFFFF",
+    "foodArt": "白酥",
+    "eyeLineColor": "F6BD43"
+  },
   "芝麻酥": {
+    "eyeLineColor": "090C14",
     "furColor": "455770", "outlineColor": "090C14", "irisColor": "DC9C27",
     "pupilColor": "000000", "markColor": "344052", "pattern": "mask",
     "gradientEyes": true, "irisTop": "B41313", "eyeFill": "split", "wrapPaw": true, "wrapTail": true,
@@ -17,6 +37,7 @@
     "mouthColor": "A82F2A", "foodArt": "芝麻酥"
   },
   "元咪": {
+    "eyeLineColor": "040507",
     "furColor": "FFFAF5", "outlineColor": "040507", "irisColor": "FFFFFF",
     "pupilColor": "050506", "markColor": "FFC9D3", "pattern": "plain",
     "gradientEyes": false, "irisTop": "A62F27", "wrapPaw": false, "wrapTail": false,
@@ -25,6 +46,7 @@
     "mouthColor": "E99786", "foodArt": "milk", "faceStyle": "yuan"
   },
   "糯米团": {
+    "eyeLineColor": "08080A",
     "furColor": "414047", "outlineColor": "08080A", "irisColor": "A5DFE5",
     "pupilColor": "030305", "markColor": "D94848", "pattern": "plain",
     "gradientEyes": false, "irisTop": "91BABB", "wrapPaw": false, "wrapTail": false,
@@ -33,6 +55,7 @@
     "mouthColor": "F29B91", "foodArt": "糯米团", "faceStyle": "nuomi"
   },
   "雪花酥": {
+    "eyeLineColor": "050506",
     "furColor": "FFFFFF", "outlineColor": "050506", "irisColor": "B7AFD9",
     "pupilColor": "020204", "markColor": "CBC9CC", "pattern": "mask",
     "gradientEyes": false, "irisTop": "978EC4", "wrapPaw": true, "wrapTail": true,
@@ -41,6 +64,7 @@
     "mouthColor": "A82F2A", "foodArt": "雪花酥", "faceStyle": "snow"
   },
   "狼咪": {
+    "eyeLineColor": "514163",
     "furColor": "CEC1DC", "outlineColor": "514163", "irisColor": "C9B9DF",
     "pupilColor": "554563", "markColor": "8F80A3", "pattern": "tabby", "stripeStyle": "fine", "highlightColor": "72C7E1",
     "gradientEyes": false, "irisTop": "72C7E1", "wrapPaw": false, "wrapTail": false,
@@ -49,6 +73,7 @@
     "mouthColor": "FFD0BD", "foodArt": "狼咪", "faceStyle": "wolf"
   },
   "咖啡喵": {
+    "eyeLineColor": "3C122E",
     "furColor": "924574", "outlineColor": "3C122E", "irisColor": "FFC4CF",
     "pupilColor": "A95780", "markColor": "632A50", "pattern": "plain",
     "gradientEyes": false, "irisTop": "F49BA9", "wrapPaw": false, "wrapTail": false,
@@ -57,6 +82,7 @@
     "mouthColor": "FFBCA7", "foodArt": "咖啡喵", "faceStyle": "coffee"
   },
   "萤绒绒": {
+    "eyeLineColor": "253F40",
     "furColor": "F5F1EB", "outlineColor": "253F40", "irisColor": "60B8C7",
     "pupilColor": "304967", "markColor": "97DED3", "pattern": "plain",
     "gradientEyes": true, "irisTop": "354869", "wrapPaw": false, "wrapTail": false,
@@ -65,6 +91,7 @@
     "mouthColor": "FFABA1", "foodArt": "萤绒绒", "faceStyle": "firefly"
   },
   "月咪": {
+    "eyeLineColor": "08080A",
     "furColor": "414047", "outlineColor": "08080A", "irisColor": "9DE3EA",
     "pupilColor": "030305", "markColor": "DB4749", "pattern": "plain",
     "gradientEyes": false, "irisTop": "91BABB", "wrapPaw": false, "wrapTail": false,
@@ -73,6 +100,7 @@
     "dragonHorns": true, "jadeEars": true, "jadeScales": true, "jadeTail": true
   },
   "腾咪": {
+    "eyeLineColor": "08080A",
     "furColor": "414047", "outlineColor": "08080A", "irisColor": "A5DFE5",
     "pupilColor": "030305", "markColor": "D94848", "pattern": "plain",
     "gradientEyes": false, "irisTop": "91BABB", "wrapPaw": false, "wrapTail": false,
@@ -82,6 +110,7 @@
     "tasselCollar": true, "goldGuard": true
   },
   "薄荷猫": {
+    "eyeLineColor": "294E50",
     "furColor": "DFEDDC", "outlineColor": "294E50", "irisColor": "ACE5F5",
     "pupilColor": "122D39", "markColor": "A6CECA", "pattern": "plain",
     "gradientEyes": true, "irisTop": "C41359", "wrapPaw": false, "wrapTail": false,
@@ -90,6 +119,7 @@
     "starPatch": true, "rubyDrop": true, "starCollar": true, "brassRing": true, "seafoamTail": true
   },
   "谐乐小喵": {
+    "eyeLineColor": "292647",
     "furColor": "D5E4FA", "outlineColor": "292647", "irisColor": "39C99E",
     "pupilColor": "3857A1", "markColor": "B8B6EF", "pattern": "plain",
     "gradientEyes": true, "irisTop": "252253", "wrapPaw": false, "wrapTail": false,
@@ -98,6 +128,7 @@
     "songHalo": true, "featherWings": true, "starCape": true, "lilacTail": true
   },
   "不死途": {
+    "eyeLineColor": "211D31",
     "furColor": "616178", "outlineColor": "211D31", "irisColor": "9A99AE",
     "pupilColor": "C6528A", "markColor": "EFEDF6", "pattern": "plain",
     "gradientEyes": true, "irisTop": "4D4B64", "wrapPaw": false, "wrapTail": false,
@@ -106,6 +137,7 @@
     "rangerHat": true, "crescentCollar": true, "whiteTip": true
   },
   "焦糖糕": {
+    "eyeLineColor": "3C1C36",
     "furColor": "FFC6DE", "outlineColor": "3C1C36", "irisColor": "FF234C",
     "pupilColor": "5A1033", "markColor": "FFFCFB", "pattern": "plain",
     "gradientEyes": true, "irisTop": "9A103A", "wrapPaw": false, "wrapTail": false,
@@ -114,6 +146,7 @@
     "nightFlower": true, "moonHook": true, "petalCollar": true
   },
   "冰糕": {
+    "eyeLineColor": "792C51",
     "furColor": "FFC2DE", "outlineColor": "57314F", "irisColor": "99F1FA",
     "pupilColor": "792C51", "markColor": "FFFEFD", "pattern": "plain",
     "gradientEyes": true, "irisTop": "FF88CE", "wrapPaw": false, "wrapTail": false,

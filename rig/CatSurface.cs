@@ -506,6 +506,14 @@ internal sealed partial class CatSurface
             float free=TailRadius(FreeRadii,link,blend);
             float rounded=width*(free+(TailRadius(LapRadii,link,blend)-free)*seat);
             radius+=(rounded-radius)*plush;
+            if(look.BrushTail)
+            {
+                // A brush swells behind the root. Compress its coat over the paws
+                // and in a roll, without changing the animated centreline.
+                float contact=Math.Clamp(sit+.65f*pose.Dizzy+.45f*prone,0,1);
+                float gain=.42f-.27f*contact;
+                radius*=1+gain*TailRadius(BrushVolume,link,blend);
+            }
             radius=Math.Min(radius,Math.Max(12,Math.Min(Math.Min(center.X,1000-center.X),
                 Math.Min(center.Y,1000-center.Y))-6));
             center+=normal*(MathF.Sin(6*f)*4+tip*6)*(1-pose.TailFront)*(1-pose.Dizzy);
@@ -534,7 +542,8 @@ internal sealed partial class CatSurface
         using var stroke=Stroke(Black,look.Stroke);
         using var ink=Stroke(Detail,7+3*seat);
         var cap=new Contour(edgeA[^1]);
-        if(plush>0)
+        if(look.BrushTail)BrushTip(cap,edgeB[^1],dir);
+        else if(plush>0)
         {
             // Join two quarter arcs at the nose with a shared tangent.
             var a=V(edgeA[^1]);var b=V(edgeB[^1]);
@@ -557,7 +566,7 @@ internal sealed partial class CatSurface
         else if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
         else if(look.LilacTail)LilacTail(edgeA,edgeB,cap.Points,begin,shell);
         else if(look.SeafoamTail)SeafoamTail(edgeA,edgeB,cap.Points,begin);
-        else if(look.JadeTail||look.Firefly)MintTail(edgeA,edgeB,shell);
+        else if(look.JadeTail||look.GlowTail)MintTail(edgeA,edgeB,shell);
         if(look.WrapTail)TailWrap(edgeA,edgeB,begin,shell);
         else if(look.FineStripes&&!look.Stars)FineTail(edgeA,edgeB,begin,shell);
         else if(look.Stars)Constellation(edgeA,edgeB,begin,shell);
@@ -724,7 +733,7 @@ internal sealed partial class CatSurface
             else if(look.Mint)ShapedCheeks(c.Points,[0,0,0,3,22,16,1,19,15,7,2,0]);
         }
         Coat(c.Points,5);
-        if((look.DarkEars||look.Nuomi)&&!look.JadeEars)NuomiEars(c.Points);
+        if((look.DarkEars||look.LightEars)&&!look.JadeEars)NuomiEars(c.Points);
         using var fine=Stroke(Detail,7.3f);
         using var thin=Stroke(Black,8);
         if(pose.Fur>.25f)
@@ -992,7 +1001,8 @@ internal sealed partial class CatSurface
                     g.FillEllipse(gold,-42,20*open,84,84*open);
                     g.Restore(clip);
                 }
-                g.DrawPath(line,ring);
+                using var eyeBorder=Stroke(look.EyeLine,line.Width);
+                g.DrawPath(eyeBorder,ring);
                 float pupil=(danEyes?41:SplitIris?39:look.Gradient?41:34)+pose.Hang*5+pose.Gaze*4;
                 float x=17*pose.Gaze+(j==8?12:-12)*pose.Hang;
                 float y=-12*pose.Gaze-8*pose.Hang;

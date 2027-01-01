@@ -59,12 +59,13 @@ internal sealed partial class CatSurface
             var right=new PointF(sign*width/3,(inner+2*outer)/3+bend);
             if(accent)EyeAccent(joint,new(width,outer),new(width*.7f,outer*.67f+inner*.33f+bend*.55f),
                 new(width*.33f,outer*.5f+inner*.5f+bend*.75f),new(0,(outer+inner)/2+bend*.75f),14,28);
-            using var lid=Stroke(look.EyeStyle is "coffee" or "ranger" or "crimson"?look.Line:look.Pupil,yuan?22:16);
+            using var lid=Stroke(look.EyeLine,yuan?22:16);
             g.DrawBezier(lid,start,left,right,end);
             return true;
         }
-        using var ink=Stroke(look.Line,15);
-        using var dot=new SolidBrush(look.Pupil);
+        using var ink=Stroke(look.EyeLine,15);
+        using var outline=Stroke(look.EyeLine,line.Width);
+        using var dot=new SolidBrush(style=="dot"?look.EyeLine:look.Pupil);
         if(style=="spiral")
         {
             var swirl=new PointF[42];
@@ -74,7 +75,7 @@ internal sealed partial class CatSurface
                 swirl[i]=new PointF(r*MathF.Cos(angle),1.04f*r*MathF.Sin(angle));
             }
             if(accent)EyeAccent(joint,swirl[27],swirl[29],swirl[31],swirl[33],28,23);
-            g.DrawLines(line,swirl);
+            g.DrawLines(outline,swirl);
             return true;
         }
         if(accent)EyeAccent(joint,new(43,16),new(36,38),new(20,46),new(0,46),14,24);
@@ -88,7 +89,7 @@ internal sealed partial class CatSurface
                 {
                     path.AddLine(-50*sign,-12,48*sign,-48);
                     path.AddBezier(48*sign,-48,68*sign,55,-48*sign,81,-50*sign,-12);
-                    g.FillPath(Brushes.White,path);g.DrawPath(line,path);
+                    g.FillPath(Brushes.White,path);g.DrawPath(outline,path);
                 }
                 break;
             case "heart":
@@ -96,13 +97,13 @@ internal sealed partial class CatSurface
                 {
                     heart.AddBezier(0,48,-95,-13,-29,-75,0,-29);
                     heart.AddBezier(0,-29,29,-75,95,-13,0,48);
-                    g.FillPath(Brushes.HotPink,heart);g.DrawPath(line,heart);
+                    g.FillPath(Brushes.HotPink,heart);g.DrawPath(outline,heart);
                 }
                 break;
             case "star":
                 PointF[] points=new PointF[10];
                 for(int i=0;i<10;i++){float r=i%2==0?54:25;points[i]=new(r*MathF.Sin(i*MathF.PI/5),-r*MathF.Cos(i*MathF.PI/5));}
-                g.FillPolygon(Brushes.Gold,points);g.DrawPolygon(line,points);break;
+                g.FillPolygon(Brushes.Gold,points);g.DrawPolygon(outline,points);break;
             case "tears" when spec is {Tears: >0}:
                 // The outer corner is positive X in the template. Mirror it
                 // in eye space so the bulge follows the head and the eyelid.
@@ -112,11 +113,11 @@ internal sealed partial class CatSurface
                     rim.AddBeziers(spec.Tears==1?FullTearRim:TearRim(spec.Tears));
                     rim.CloseFigure();
                     g.FillPath(Brushes.White,rim);
-                    g.DrawPath(line,rim);
+                    g.DrawPath(outline,rim);
                 }
                 break;
             default:
-                g.FillEllipse(Brushes.White,-47,-47,94,94);g.DrawEllipse(line,-47,-47,94,94);
+                g.FillEllipse(Brushes.White,-47,-47,94,94);g.DrawEllipse(outline,-47,-47,94,94);
                 if(style=="goofy")g.FillEllipse(dot,sign*15-18,sign*20-18,36,36);
                 break;
         }

@@ -69,19 +69,19 @@ internal sealed partial class CatSurface
         using var red=new LinearGradientBrush(new PointF(0,y-37),new PointF(0,y+51),
             look.Gradient?look.IrisTop:look.Iris,look.Iris);
         g.FillPath(red,iris);
-        using var outline=Stroke(look.Line,5);
+        using var outline=Stroke(look.EyeLine,5);
         g.DrawPath(outline,iris);
         g.SetClip(iris,CombineMode.Intersect);
         using var pupil=new SolidBrush(look.Pupil);
         g.FillEllipse(pupil,Box(new(x-2,y-8),19*size,29*size));
         if(shine>0)
         {
-            using var glint=new SolidBrush(Color.FromArgb(255,242,230));
+            using var glint=new SolidBrush(look.Glint);
             g.FillEllipse(glint,Box(new(x-3,y-9),8*shine,13*shine));
         }
         g.Restore(clip);
         g.DrawPath(outline,rim);
-        using var ink=new SolidBrush(look.Line);
+        using var ink=new SolidBrush(look.EyeLine);
         using var lid=new GraphicsPath();
         lid.AddBezier(-58,-24,-13,-43,29,-42,69,-58);
         lid.AddLine(69,-58,56,-31);

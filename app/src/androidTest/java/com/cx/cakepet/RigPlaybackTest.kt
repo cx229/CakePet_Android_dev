@@ -380,6 +380,28 @@ class RigPlaybackTest {
         assertEquals("小鱼干 支鱼 治鱼 云鱼 快乐茶 猫爪掌机 游鱼", CatProfiles.propLabels(ctx,keys.map { if(it=="元咪") "milk" else it }).joinToString(" "))
     }
 
+    @Test fun independentGoldEyesFollowTheSelectedExpression() {
+        val doc=rigDoc()
+        RigPresets.apply(ctx,doc,"黑酥")
+        val form=doc.getJSONObject("appearance")
+        assertEquals("黑酥",form.getString("still"))
+        assertEquals("F6BD43",form.getString("irisColor"))
+        assertEquals("F6BD43",form.getString("eyeLineColor"))
+        for(type in listOf("normal","smile","squeeze","cross","spiral")){
+            val mode=doc.getJSONObject("modes").getJSONObject("静坐")
+            val key=mode.getJSONArray("keyframes").getJSONObject(0)
+            key.put("eyes",JSONObject().put("left",type).put("right",type))
+            val res=RigModes.frames("静坐",mode)!!.getJSONObject(0).getString("res")
+            fun render(color:String):Bitmap {
+                form.put("eyeLineColor",color)
+                return requireNotNull(RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc).render(res,now=1000L))
+            }
+            assertFalse(type,render("F6BD43").sameAs(render("00FF00")))
+        }
+        RigPresets.apply(ctx,doc,"白酥")
+        assertEquals("040507",form.getString("eyeLineColor"))
+    }
+
     @Test fun presetsRenderDistinctBodiesAndFood() {
         val bodies = mutableListOf<Bitmap>()
         val presets = RigPresets.palettes(ctx)

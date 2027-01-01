@@ -7,6 +7,7 @@ internal sealed partial class CatSurface
 {
     private void MarchEye(int joint,float open,string style)
     {
+        using var eyeShine=new SolidBrush(look.Glint);
         var state=g.Save();
         g.ScaleTransform(1,open);
         using var ring=new GraphicsPath();
@@ -14,7 +15,7 @@ internal sealed partial class CatSurface
         using var sky=new LinearGradientBrush(new PointF(0,-55),new PointF(0,40),
             look.Gradient?look.IrisTop:look.Iris,look.Iris);
         using var plum=new SolidBrush(look.Pupil);
-        using var edge=Stroke(look.Pupil,6);
+        using var edge=Stroke(look.EyeLine,6);
         g.FillPath(sky,ring);
         var clip=g.Save();
         g.SetClip(ring,CombineMode.Intersect);
@@ -30,7 +31,7 @@ internal sealed partial class CatSurface
             mask.AddEllipse(pupil);
             g.SetClip(mask,CombineMode.Intersect);
             PointF S(float dx,float dy)=>new(x+shine*(dx-.15f*dy),y+shine*(dy+.15f*dx));
-            g.FillPolygon(Brushes.White,new[]{S(0,-30),S(10,-10),S(26,0),S(10,10),
+            g.FillPolygon(eyeShine,new[]{S(0,-30),S(10,-10),S(26,0),S(10,10),
                 S(0,30),S(-10,10),S(-26,0),S(-10,-10)});
         }
         g.Restore(clip);
@@ -93,6 +94,29 @@ internal sealed partial class CatSurface
         g.FillEllipse(glass,-34,-38,122,122);
         g.FillRectangle(gleam,7,3,40,40);
         g.FillEllipse(Brushes.White,51,-17,12,12);
+    }
+
+    private static readonly float[] BrushVolume=[0,0,.23f,.81f,1,.71f,-.61f];
+
+    // Local tangent and half-width define the tuft even when the whole animal
+    // is inverted. Keep 20 cap sections for markings which index the tip.
+    private static void BrushTip(Contour cap,PointF end,Vector2 tangent)
+    {
+        var a=V(cap.Points[0]);
+        var half=(a-V(end))*.5f;
+        var basePoint=a-half;
+        var forward=tangent*Math.Min(half.Length()*1.87f,81);
+        PointF Tip(float length,float side)
+        {
+            var p=basePoint+forward*length+half*side;
+            return P(Vector2.Clamp(p,new(12),new(988)));
+        }
+        cap.To(Tip(.15f,.91f),Tip(.38f,.80f),Tip(.62f,.83f),4);
+        cap.To(Tip(.59f,.67f),Tip(.51f,.52f),Tip(.43f,.42f),3);
+        cap.To(Tip(.72f,.33f),Tip(.9f,.06f),Tip(1,-.31f),5);
+        cap.To(Tip(.72f,-.22f),Tip(.39f,-.64f),Tip(.23f,-.72f),5);
+        cap.To(Tip(.26f,-.81f),Tip(.32f,-.96f),Tip(.34f,-1.1f),2);
+        cap.To(Tip(.20f,-1.04f),Tip(.08f,-1.06f),end,1);
     }
 
     private void PaleTailMark(List<PointF> a,List<PointF> b,List<PointF> cap,int begin)

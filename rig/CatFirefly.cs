@@ -58,7 +58,7 @@ internal sealed partial class CatSurface
         g.FillEllipse(rose,Box(new(x,y+44),24,12));
         if(glint>0)g.FillEllipse(gleam,Box(new(x-14,y-25),15*glint,15*glint));
         g.Restore(clip);
-        using var border=Stroke(look.Line,8);
+        using var border=Stroke(look.EyeLine,8);
         g.DrawPath(border,rim);
         g.Restore(saved);
     }
