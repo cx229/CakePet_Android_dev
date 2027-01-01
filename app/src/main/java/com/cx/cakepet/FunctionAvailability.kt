@@ -139,7 +139,16 @@ internal object FunctionAvailability {
         return functions.keys().asSequence().filter { id ->
             val fn=functions.optJSONObject(id) ?: return@filter false
             val f=facts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role")))
-            paths.isEmpty() || paths.any { path ->
+            val presetLinks=when(id) {
+                "f001","f003" -> listOf("移动","抛掷")
+                "f008","f009","f_roll_wind","f_roll_speed" -> listOf("移动","抛掷","重力")
+                "f016","f017" -> listOf("移动","飞跃","自动觅食")
+                "f018","f_food_unreachable" -> listOf("自动觅食")
+                "f010" -> listOf("吸附")
+                "f020","f021","f023" -> listOf("自动觅食","投食","吸附")
+                else -> emptyList()
+            }
+            paths.isEmpty() || presetLinks.any { "module:$it" in paths } || paths.any { path ->
                 if(path.startsWith("module:") || path !in legacyPaths && !path.startsWith("preview/")) matches(f,path) || actionFacts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role"))).any { matches(it.facts,path) }
                 else actionFacts(CompoundConditions.expandedEntry(root,fn,fn.optString("scope","role"))).any { matches(it.facts,path) }
             }

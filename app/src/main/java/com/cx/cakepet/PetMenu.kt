@@ -142,6 +142,16 @@ class PetMenu(
         val swCt = v.findViewById<android.widget.Switch>(R.id.sw_clickthrough)
         val swG = v.findViewById<android.widget.Switch>(R.id.sw_gravity)
         val swT = v.findViewById<android.widget.Switch>(R.id.sw_tilt)
+        v.findViewById<android.widget.Switch>(R.id.sw_mouse_quick).apply {
+            isChecked=cfg.mouseFollow
+            isEnabled=PointerInput.allowed && cfg.moveEnabled
+            setOnClickListener { val on=isChecked; service.updateConfig(roleId){copy(mouseFollow=on)} }
+        }
+        v.findViewById<android.widget.Switch>(R.id.sw_forage_quick).apply {
+            isChecked=cfg.autoForage
+            isEnabled=cfg.moveEnabled
+            setOnClickListener { val on=isChecked; service.updateConfig(roleId){copy(autoForage=on)} }
+        }
         swCt.isChecked = cfg.clickThrough
         swG.isChecked = cfg.gravityEnabled
         swT.isChecked = cfg.tiltGravity

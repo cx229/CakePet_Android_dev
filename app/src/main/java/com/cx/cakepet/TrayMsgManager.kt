@@ -360,7 +360,47 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
 
     private fun showRandomText() = enterRandomText()
 
+    private var attachedToPet=false
+    private var abovePet=false
+    internal fun followPet(on:Boolean, body:android.graphics.RectF, area:android.graphics.Rect, side:Int) {
+        if(!on) {
+            if(attachedToPet) {
+                attachedToPet=false
+                textView.maxWidth=Int.MAX_VALUE
+                params.flags=params.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+                params.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                reposition()
+            }
+            return
+        }
+        if(area.isEmpty)return
+        val first=!attachedToPet
+        attachedToPet=true
+        if(textView.maxWidth!=area.width())textView.maxWidth=area.width()
+        val w=minOf(area.width(),textView.width)
+        val h=minOf(area.height(),textView.height)
+        val dp=textView.resources.displayMetrics.density
+        val gap=(4*dp+offsetY).coerceAtLeast(0f)
+        val down=body.bottom+gap
+        val up=body.top-gap-h
+        val room=area.bottom-down-h
+        abovePet=when {
+            side==3 -> false
+            side==0 -> true
+            up<area.top -> false
+            else -> room < (if(abovePet) 10*dp else 0f)
+        }
+        val x=(body.centerX()-w*.5f).toInt().coerceIn(area.left,area.right-w)
+        val y=(if(abovePet)up else down).toInt().coerceIn(area.top,area.bottom-h)
+        if(!first && params.x==x && params.y==y)return
+        params.gravity=Gravity.TOP or Gravity.LEFT
+        params.flags=params.flags or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        params.x=x;params.y=y
+        if(textView.isAttachedToWindow)runCatching { windowManager.updateViewLayout(textView,params) }
+    }
+
     private fun reposition() {
+        if(attachedToPet)return
         // 紧贴屏幕底部，水平居中；仅受 offsetY（碎碎念偏移）影响 Y。
         // Gravity.BOTTOM 下：窗口底边 = 容器底边 - y，即 y 为正表示窗口向上抬升、离屏幕底边更远。
         // 故 offsetY 正 = 向上（与辅助线 showTrayGuide 的 vis.bottom - offset 保持一致）。

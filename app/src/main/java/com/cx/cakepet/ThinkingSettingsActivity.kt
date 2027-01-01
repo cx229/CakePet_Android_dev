@@ -103,6 +103,10 @@ class ThinkingSettingsActivity : AppCompatActivity() {
                 R.id.item_threshold to { startActivity(Intent(this, ThinkingThresholdActivity::class.java).apply { putExtra("role_id", roleId) }) }
             )
         )
+        findViewById<android.widget.Switch>(R.id.sw_below_pet).setOnClickListener { view ->
+            val on=(view as android.widget.Switch).isChecked
+            lifecycleScope.launch { config.update { it.copy(belowPet=on) } }
+        }
         thinkBtnMore.setOnClickListener { thinkMoreMenu.show() }
 
         sizeBar = findViewById(R.id.text_size_bar)
@@ -171,6 +175,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
     private var folding: SettingsFoldController? = null
 
     private suspend fun applyConfigToUi(c: PetConfigData) {
+        findViewById<android.widget.Switch>(R.id.sw_below_pet).isChecked=c.belowPet
         val b = PetBounds.forRole(this@ThinkingSettingsActivity, roleId).getBlocking(SettingsPage.THINKING)
         val bs2 = b.sliders.first { it.key == "thinkingTextSize" }
         val ba2 = b.sliders.first { it.key == "thinkingAlpha" }

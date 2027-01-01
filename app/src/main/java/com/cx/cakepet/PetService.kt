@@ -796,6 +796,7 @@ class PetService : Service() {
                             "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
                     })
                 }
+                greetPairs(roleFacts.map { it.first.view },android.os.SystemClock.elapsedRealtime())
                 for (inst in pets.toList()) inst.view.dispatchRoleProximity()
                 // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
                 // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
@@ -1415,7 +1416,7 @@ class PetService : Service() {
             val showForThis = thinkingEnabled && (index == 0 || !singleTrayMsg)
             inst.petMsg.setVisible(showForThis && rolePetVisible(rt.roleId))
             inst.petMsg.setEnabled(showForThis)
-            inst.petMsg.setOffsetY(c.thinkingOffset + index * TRAY_ROW_STEP)
+            inst.petMsg.setOffsetY(c.thinkingOffset + (if(c.belowPet) 0 else index) * TRAY_ROW_STEP)
             inst.petMsg.applyStyle(
                 c.thinkingTextSize, c.thinkingAlpha, c.thinkingColor,
                 c.thinkingEmptyMin, c.thinkingEmptyMax,
@@ -1536,6 +1537,29 @@ class PetService : Service() {
      * 与宠物【当前位置/朝向/动画帧锚点】完全无关（= physics.snapMin/Max，不含图片 inset、不随脚朝向变）。
      * 故判定结果稳定，不会时好时坏。无宠物实例时按本角色偏移配置同源兜底。
      */
+    private val nearbyPairs=mutableSetOf<Pair<PetView,PetView>>()
+    private val nextEncounter=mutableMapOf<Pair<PetView,PetView>,Long>()
+    private val nextGreeting=mutableMapOf<PetView,Long>()
+    private fun greetPairs(live:List<PetView>,now:Long) {
+        nearbyPairs.removeAll { it.first !in live || it.second !in live }
+        nextEncounter.keys.removeAll { it.first !in live || it.second !in live }
+        nextGreeting.keys.retainAll(live.toSet())
+        for(i in live.indices) for(j in i+1 until live.size) {
+            val a=live[i];val b=live[j];val pair=a to b
+            val x=a.interactionRect();val y=b.interactionRect()
+            val gap=kotlin.math.hypot(maxOf(0f,x.left-y.right,y.left-x.right),maxOf(0f,x.top-y.bottom,y.top-x.bottom)) /
+                minOf(x.width(),y.width()).coerceAtLeast(1f)
+            if(gap>1.25f){nearbyPairs.remove(pair);continue}
+            if(gap>1f || !nearbyPairs.add(pair) || now<(nextEncounter[pair]?:0L))continue
+            val first=a.greetingEnabled();val second=b.greetingEnabled()
+            fun ready(v:PetView)=v.greetingReady() && now>=(nextGreeting[v]?:0L)
+            if(!first && !second || first && !ready(a) || second && !ready(b) || kotlin.random.Random.nextDouble()>=.25)continue
+            nextEncounter[pair]=now+60000
+            if(first){a.greet(b);nextGreeting[a]=now+5000}
+            if(second){b.greet(a);nextGreeting[b]=now+5000}
+        }
+    }
+
     private fun roleActivityRect(roleId: String): Rect {
         val sb = pets.firstOrNull { it.roleId == roleId }?.view?.physics
         if (sb != null) {
@@ -2649,9 +2673,38 @@ class PetService : Service() {
     }
 
     /** Frame, touch, resize and summon all consume the same final physical geometry. */
+    private val safeDesktop=android.graphics.Rect()
+    private var safeUntil=0L
+    private fun visibleDesktop():android.graphics.Rect {
+        val now=android.os.SystemClock.uptimeMillis()
+        if(now>=safeUntil) {
+            safeUntil=now+350
+            safeDesktop.set(getScreenBounds())
+            if(Build.VERSION.SDK_INT>=30) {
+                val insets=windowManager.maximumWindowMetrics.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
+                safeDesktop.inset(insets.left,insets.top,insets.right,insets.bottom)
+            } else {
+                val frame=android.graphics.Rect()
+                pets.firstOrNull()?.view?.getWindowVisibleDisplayFrame(frame)
+                if(!frame.isEmpty)safeDesktop.intersect(frame)
+            }
+        }
+        return safeDesktop
+    }
+
     private fun syncPetGeometry(inst: PetInstance) {
         val v = inst.view
         val (w, h) = v.getBaseBitmapSize()
+        val safe=visibleDesktop()
+        val p=v.physics
+        val side=if(p.isSnapped)p.snapSide else if(p.isClimbing)p.climbSide else -1
+        if(p.isSnapped && !p.isDragging && side==0) {
+            val excess=v.displayRect().bottom-safe.bottom
+            if(excess>0)p.y-=excess
+        }
+        val area=android.graphics.Rect(safe)
+        area.intersect(p.snapMinX.toInt(),p.snapMinY.toInt(),p.snapMaxX.toInt(),p.snapMaxY.toInt())
+        inst.petMsg.followPet(v.authoredConfig.belowPet,v.interactionRect(),area,side)
         val rect = v.displayRect()
         val x = rect.left.toInt()
         val y = rect.top.toInt()

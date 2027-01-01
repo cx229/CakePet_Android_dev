@@ -69,6 +69,16 @@
                 </LinearLayout>
         </LinearLayout>
 
+            <Switch android:id="@+id/sw_mouse_quick" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:minHeight="48dp"
+                android:paddingHorizontal="12dp" android:layout_marginVertical="3dp"
+                android:background="@drawable/cell_bg" android:textColor="@color/cp_title"
+                android:text="鼠标跟随" android:textSize="14sp" />
+            <Switch android:id="@+id/sw_forage_quick" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:minHeight="48dp"
+                android:paddingHorizontal="12dp" android:layout_marginVertical="3dp"
+                android:background="@drawable/cell_bg" android:textColor="@color/cp_title"
+                android:text="自动觅食" android:textSize="14sp" />
     <LinearLayout android:layout_width="match_parent"
         android:layout_height="56dp" android:orientation="horizontal"
         android:layout_marginTop="4dp" android:layout_marginBottom="4dp">

@@ -61,6 +61,7 @@ class ForageSettingsActivity : AppCompatActivity() {
             add(R.id.sw_auto_forage, listOf(R.id.group_forage_path, R.id.sw_forage_leap, R.id.group_forage_probability, R.id.group_forage_speed),
                 dependency = { it.moveEnabled }, unavailableText = "移动总开关已关闭，此功能暂不生效")
         }
+        SettingsMaterialLink.attach(this, roleId, R.id.sw_forage_leap, "飞跃觅食", "飞跃", "climb/leap")
         SettingsMaterialLink.attach(this, roleId, R.id.sw_auto_forage, "自动觅食", "自动觅食", "climb/forage")
         SettingsSpinnerBinder.bind(path, listOf("边缘", "跟踪"), if (initial.foragePath == "track") 1 else 0) { index ->
             val selected = if (index == 1) "track" else "edge"

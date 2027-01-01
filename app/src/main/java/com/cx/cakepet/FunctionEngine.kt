@@ -13,6 +13,23 @@ internal class FunctionEngine(
 ) {
     private data class Definition(val id: String, val conditions: JSONObject,
                                   val actions: List<JSONObject>, val probability: Any?, val continuation: JSONObject?)
+    private var moodDefinition: JSONObject? = null
+    private var paired = false
+    internal fun canGreet() = paired && definitions["f_role_encounter"]?.actions?.any { it.optString("type")=="animation.set" }==true
+    private fun moodChoice(action:JSONObject):JSONObject {
+        val pools=moodDefinition?.optJSONArray("idlePools") ?: return action
+        val value=(userValues["mood"] as? Number)?.toDouble() ?: return action
+        val ids=action.optJSONArray("modes") ?: return action
+        if((0 until ids.length()).none { ids.optString(it)=="静坐" })return action
+        for(i in 0 until pools.length()) {
+            val band=pools.optJSONObject(i) ?: continue
+            if(value !in band.optDouble("from")..band.optDouble("to"))continue
+            val choices=band.optJSONArray("modes") ?: continue
+            if(choices.length()>0 && kotlin.random.Random.nextDouble()<.55)
+                return JSONObject(action.toString()).put("modes",choices)
+        }
+        return action
+    }
     private val definitions = linkedMapOf<String, Definition>()
     private val rules = mutableListOf<JSONObject>()
     private val activeConditions = mutableMapOf<String, Boolean>()
@@ -47,7 +64,8 @@ internal class FunctionEngine(
             "string" -> candidate is String
             else -> false
         }
-        if (valid) userValues[name] = candidate
+        if (valid) userValues[name] = if(name=="mood" && candidate is Number && moodDefinition?.has("idlePools")==true)
+            candidate.toDouble().coerceIn(-10.0,10.0) else candidate
     }
     private fun resolve(value: Any?): Any? =
         if (value is RuntimeVariableStore.ObjectRef) (registry.queries[value.source] ?: variableStore.queries[value.source])?.read()?.firstOrNull { it["object"] === value.identity }
@@ -68,6 +86,11 @@ internal class FunctionEngine(
         presentationScene=null
         continuingEvents.clear()
         freshReaction=false
+        moodDefinition=root.optJSONObject("variables")?.optJSONObject("mood")
+        val standard=root.optString("id")=="baisu-rig"
+        if(standard && moodDefinition!=null && !moodDefinition!!.has("idlePools"))
+            moodDefinition=JSONObject(moodDefinition.toString()).put("idlePools",org.json.JSONArray("""[{"from":7,"to":10,"modes":["高兴","高兴","摇头","静坐"]},{"from":3,"to":6,"modes":["高兴","摇头","静坐","趴着"]},{"from":-6,"to":-3,"modes":["摸头低落","趴着"]},{"from":-10,"to":-7,"modes":["生气","生气","摸头低落","摸头低落","趴着","宕机","炸毛"]}]"""))
+        paired=root.optJSONObject("functions")?.optJSONObject("f_role_encounter")?.optBoolean("pairGreeting",standard)==true
         variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()
@@ -237,6 +260,7 @@ internal class FunctionEngine(
                 val presentationGuards = mutableListOf<String>()
                 for (definition in dispatchDefinitions.values) {
                     val fid=definition.id
+                    if(id=="role.nearEntered" && data.containsKey("pairedGreeting")!=(paired && fid=="f_role_encounter"))continue
                     if (requestedFunction!=null && fid!=requestedFunction) continue
                     val local=ctx.fork()
                     val stateLocal=stateContext.fork()
@@ -301,6 +325,7 @@ internal class FunctionEngine(
                 val competeWithStates=selectPresentation || (stateUpdate && (rising.isNotEmpty() || explicitEvents.isNotEmpty()))
                 val eligible=dispatchDefinitions.values.filter { definition ->
                     val fid=definition.id
+                    if(id=="role.nearEntered" && data.containsKey("pairedGreeting")!=(paired && fid=="f_role_encounter"))return@filter false
                     val context=contexts[fid] ?: return@filter false
                     val trigger=fid in explicitEvents ||
                         (stateUpdate && fid in rising) ||
@@ -427,8 +452,9 @@ internal class FunctionEngine(
                         context.commit(guarded); commitCaptures(context)
                         // "interrupt" permits taking over a reaction; it does not
                         // turn a continuously satisfied state into a protected one-shot.
-                        val playback=if(stateOwned && type=="animation.set" && action.optBoolean("interrupt"))
+                        val basePlayback=if(stateOwned && type=="animation.set" && action.optBoolean("interrupt"))
                             JSONObject(action.toString()).put("interrupt",false) else action
+                        val playback=if(function=="f001" && type=="animation.set" && !explicit) moodChoice(basePlayback) else basePlayback
                         val serial=registry.animationSerial?.invoke()
                         // An explicit reaction that actually runs replaces an earlier state selection.
                         val replaceStateAnimation = resource=="animation" && explicit && !explicitAnimationStarted && animationStarted

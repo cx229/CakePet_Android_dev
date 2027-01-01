@@ -31,6 +31,7 @@ class CakePetApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appCtx = this
+        PointerInput.install(this)
         // Keep the APK template available for creation, but register only player-owned packs.
         RoleRegistry.init(this)
         val cfg = try {

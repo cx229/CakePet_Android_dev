@@ -139,7 +139,15 @@ class MovementSettingsActivity : AppCompatActivity() {
                 unavailableText = "需开启移动与攀岩走壁")
         }
 
+        val follow=findViewById<Switch>(R.id.sw_mouse_follow)
+        val prefer=findViewById<Switch>(R.id.sw_prefer_mouse)
+        follow.setOnClickListener { val on=follow.isChecked; lifecycleScope.launch { config.update { it.copy(mouseFollow=on) } } }
+        prefer.setOnClickListener { val on=prefer.isChecked; lifecycleScope.launch { config.update { it.copy(preferMouse=on) } } }
         fun applyConfig(c: PetConfigData) {
+            follow.isChecked=c.mouseFollow
+            follow.isEnabled=c.moveEnabled && PointerInput.allowed
+            prefer.isChecked=c.preferMouse
+            prefer.isEnabled=follow.isEnabled && c.mouseFollow
             // 用 setValueFromConfig 而非直接赋值：换算可能是小数与 stepSize 冲突；用户拖动中跳过回写避免抖动
             if (maxSpeedBar.setValueFromConfig(bizToSliderValue(c.maxSpeed, bs["maxSpeed"]!!.from, bs["maxSpeed"]!!.to), pendingMaxSpeed)) {
                 pendingMaxSpeed = null

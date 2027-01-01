@@ -128,7 +128,7 @@ class PetPhysics {
     // Ordinary animation movement is handled by PetView's frame displacement.
     private var primaryImpact = false
 
-    private fun primaryGravitySide(): Int {
+    internal fun primaryGravitySide(): Int {
         if (!gravityEnabled) return -1
         if (tiltGravity) {
             if (kotlin.math.abs(tiltGx) < 0.01f && kotlin.math.abs(tiltGy) < 0.01f) return -1

@@ -19,6 +19,51 @@
       "default": 0
     },
     "mood": {
+      "min": -10,
+      "max": 10,
+      "idlePools": [
+        {
+          "from": 7,
+          "to": 10,
+          "modes": [
+            "高兴",
+            "高兴",
+            "摇头",
+            "静坐"
+          ]
+        },
+        {
+          "from": 3,
+          "to": 6,
+          "modes": [
+            "高兴",
+            "摇头",
+            "静坐",
+            "趴着"
+          ]
+        },
+        {
+          "from": -6,
+          "to": -3,
+          "modes": [
+            "摸头低落",
+            "趴着"
+          ]
+        },
+        {
+          "from": -10,
+          "to": -7,
+          "modes": [
+            "生气",
+            "生气",
+            "摸头低落",
+            "摸头低落",
+            "趴着",
+            "宕机",
+            "炸毛"
+          ]
+        }
+      ],
       "name": "心情值",
       "type": "number",
       "default": 0
@@ -2222,6 +2267,7 @@
       "actions": []
     },
     "f_role_encounter": {
+      "pairGreeting": true,
       "name": "遇到其他角色",
       "groups": [
         "角色互动"
@@ -2684,8 +2730,16 @@
       "rig": "skeletal/baisu.cp3d.json"
     },
     "生气": {
-      "defaultEyes": { "left": "angry", "right": "angry", "transition": "cut" },
-      "eyes": { "left": "angry", "right": "angry", "transition": "cut" },
+      "defaultEyes": {
+        "left": "angry",
+        "right": "angry",
+        "transition": "cut"
+      },
+      "eyes": {
+        "left": "angry",
+        "right": "angry",
+        "transition": "cut"
+      },
       "loopMode": "timed",
       "duration": {
         "min": 1000,
@@ -2867,8 +2921,14 @@
           "anchorY": -234,
           "verticalAlign": "top",
           "pose": "落地·1",
-          "defaultEyes": { "left": "squeeze", "transition": "cut" },
-          "eyes": { "left": "squeeze", "transition": "cut" }
+          "defaultEyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          },
+          "eyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          }
         },
         {
           "delay": [
@@ -2878,8 +2938,14 @@
           "anchorY": -117,
           "verticalAlign": "top",
           "pose": "落地·2",
-          "defaultEyes": { "left": "squeeze", "transition": "cut" },
-          "eyes": { "left": "squeeze", "transition": "cut" }
+          "defaultEyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          },
+          "eyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          }
         },
         {
           "delay": [
@@ -3526,15 +3592,27 @@
           ],
           "verticalAlign": "top",
           "pose": "扒鱼·4",
-          "defaultEyes": { "left": "squeeze", "transition": "cut" },
-          "eyes": { "left": "squeeze", "transition": "cut" }
+          "defaultEyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          },
+          "eyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          }
         },
         {
           "delay": 70,
           "verticalAlign": "top",
           "pose": "扒鱼·5",
-          "defaultEyes": { "left": "squeeze", "transition": "cut" },
-          "eyes": { "left": "squeeze", "transition": "cut" }
+          "defaultEyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          },
+          "eyes": {
+            "left": "squeeze",
+            "transition": "cut"
+          }
         },
         {
           "delay": 70,
@@ -3704,8 +3782,15 @@
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
-      "groups": ["角色展示"],
-      "keyframes": [{ "delay": 120, "pose": "外出·1" }]
+      "groups": [
+        "角色展示"
+      ],
+      "keyframes": [
+        {
+          "delay": 120,
+          "pose": "外出·1"
+        }
+      ]
     },
     "吸引": {
       "loopMode": "infinite",
@@ -3741,8 +3826,14 @@
       "rig": "skeletal/baisu.cp3d.json"
     },
     "吸引落空": {
-      "defaultEyes": { "left": "round", "transition": "cut" },
-      "eyes": { "left": "round", "transition": "cut" },
+      "defaultEyes": {
+        "left": "round",
+        "transition": "cut"
+      },
+      "eyes": {
+        "left": "round",
+        "transition": "cut"
+      },
       "loopMode": "timed",
       "duration": {
         "min": 1000,
@@ -3800,8 +3891,14 @@
       "rig": "skeletal/baisu.cp3d.json"
     },
     "吸引落空-探头": {
-      "defaultEyes": { "left": "round", "transition": "cut" },
-      "eyes": { "left": "round", "transition": "cut" },
+      "defaultEyes": {
+        "left": "round",
+        "transition": "cut"
+      },
+      "eyes": {
+        "left": "round",
+        "transition": "cut"
+      },
       "loopMode": "timed",
       "duration": {
         "min": 1000,

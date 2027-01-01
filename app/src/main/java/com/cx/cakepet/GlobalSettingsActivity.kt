@@ -117,6 +117,10 @@ class GlobalSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_global_settings)
+        findViewById<android.widget.Switch>(R.id.sw_mouse_limit).apply {
+            isChecked=PointerInput.allowed
+            setOnClickListener { PointerInput.enable(context,isChecked) }
+        }
         if (savedInstanceState == null &&
             intent.getBooleanExtra(ExternalZipImportActivity.EXTRA_EXTERNAL_IMPORT, false)) {
             intent.data?.let(::handleBackupImport)
