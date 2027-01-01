@@ -422,6 +422,12 @@ class RigPlaybackTest {
         val stock=rigDoc()
         val previous=ctx.assets.open("PreviousRig.json").bufferedReader().use {JSONObject(it.readText())}
         val doc=rigDoc()
+        // The previous release predates pointer events and the paired encounter flag.
+        doc.remove("interactionEdition")
+        val legacyFunctions=doc.getJSONObject("functions")
+        for(cue in listOf("leftDown","rightDown","wheelUp","wheelDown"))
+            legacyFunctions.remove("f_mouse_"+cue)
+        legacyFunctions.getJSONObject("f_role_encounter").remove("pairGreeting")
         doc.getJSONObject("modes").remove("生气")
         for(f in listOf("modes","functions")) {
             val delta=previous.getJSONObject(f)
@@ -432,6 +438,26 @@ class RigPlaybackTest {
         assertTrue(PresetUpgrade.match(doc,stock,previous,"外出/白酥.png"))
         doc.getJSONObject("functions").getJSONObject("f023").put("enabled",false)
         assertFalse(PresetUpgrade.match(doc,stock,previous,"外出/白酥.png"))
+    }
+
+    @Test fun pointerPresetUpgradeKeepsUserBindingsAndDoesNotRecreateDeletedActions() {
+        val doc=rigDoc()
+        doc.remove("interactionEdition")
+        val functions=doc.getJSONObject("functions")
+        functions.remove("f_mouse_wheelDown")
+        val user=functions.getJSONObject("f_mouse_wheelUp").getJSONArray("actions")
+            .getJSONObject(0).getJSONArray("modes")
+        user.put(0,"静坐")
+        functions.getJSONObject("f_role_encounter").remove("pairGreeting")
+        assertTrue(PresetUpgrade.upgrade(ctx,ctx.cacheDir,doc))
+        assertTrue(functions.getJSONObject("f_role_encounter").getBoolean("pairGreeting"))
+        assertEquals("静坐",functions.getJSONObject("f_mouse_wheelUp").getJSONArray("actions")
+            .getJSONObject(0).getJSONArray("modes").getString(0))
+        assertEquals("摸头低落",functions.getJSONObject("f_mouse_wheelDown").getJSONArray("actions")
+            .getJSONObject(0).getJSONArray("modes").getString(0))
+        functions.remove("f_mouse_wheelDown")
+        assertFalse(PresetUpgrade.upgrade(ctx,ctx.cacheDir,doc))
+        assertFalse(functions.has("f_mouse_wheelDown"))
     }
 
     @Test fun lookLayersStayOnSelectedOccurrences() {
