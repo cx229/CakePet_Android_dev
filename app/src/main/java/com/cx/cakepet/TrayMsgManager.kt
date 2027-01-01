@@ -361,18 +361,16 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
     private fun showRandomText() = enterRandomText()
 
     private var attachedToPet=false
-    private var abovePet=false
-    internal fun followPet(on:Boolean, body:android.graphics.RectF, area:android.graphics.Rect, side:Int) {
-        if(!on) {
-            if(attachedToPet) {
-                attachedToPet=false
-                textView.maxWidth=Int.MAX_VALUE
-                params.flags=params.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
-                params.gravity=Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                reposition()
-            }
-            return
-        }
+    internal fun stopFollowingPet() {
+        if (!attachedToPet) return
+        attachedToPet = false
+        textView.maxWidth = Int.MAX_VALUE
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN.inv()
+        params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        reposition()
+    }
+
+    internal fun followPet(body: android.graphics.RectF, area: android.graphics.Rect) {
         if(area.isEmpty)return
         val first=!attachedToPet
         attachedToPet=true
@@ -383,13 +381,7 @@ class TrayMsgManager(private val context: Context, private val roleId: String? =
         val gap=(4*dp+offsetY).coerceAtLeast(0f)
         val down=body.bottom+gap
         val up=body.top-gap-h
-        val room=area.bottom-down-h
-        abovePet=when {
-            side==3 -> false
-            side==0 -> true
-            up<area.top -> false
-            else -> room < (if(abovePet) 10*dp else 0f)
-        }
+        val abovePet = down + h > area.bottom
         val x=(body.centerX()-w*.5f).toInt().coerceIn(area.left,area.right-w)
         val y=(if(abovePet)up else down).toInt().coerceIn(area.top,area.bottom-h)
         if(!first && params.x==x && params.y==y)return

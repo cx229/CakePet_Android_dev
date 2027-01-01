@@ -2695,16 +2695,12 @@ class PetService : Service() {
     private fun syncPetGeometry(inst: PetInstance) {
         val v = inst.view
         val (w, h) = v.getBaseBitmapSize()
-        val safe=visibleDesktop()
-        val p=v.physics
-        val side=if(p.isSnapped)p.snapSide else if(p.isClimbing)p.climbSide else -1
-        if(p.isSnapped && !p.isDragging && side==0) {
-            val excess=v.displayRect().bottom-safe.bottom
-            if(excess>0)p.y-=excess
+        // Message placement is independent of snap limits and must never move the pet.
+        if (v.authoredConfig.belowPet) {
+            inst.petMsg.followPet(v.interactionRect(), visibleDesktop())
+        } else {
+            inst.petMsg.stopFollowingPet()
         }
-        val area=android.graphics.Rect(safe)
-        area.intersect(p.snapMinX.toInt(),p.snapMinY.toInt(),p.snapMaxX.toInt(),p.snapMaxY.toInt())
-        inst.petMsg.followPet(v.authoredConfig.belowPet,v.interactionRect(),area,side)
         val rect = v.displayRect()
         val x = rect.left.toInt()
         val y = rect.top.toInt()

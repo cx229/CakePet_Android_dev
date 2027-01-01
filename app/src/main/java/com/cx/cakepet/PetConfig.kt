@@ -68,7 +68,6 @@ data class PetConfigData(
     val leapProbability: Float = ConfigDefaults.LEAP_PROBABILITY,
     // 自动觅食：攀岩走壁的子开关（需先开启移动→攀岩走壁）。开启且非吸附态时，攀岩态从动作池选动作前插队优先：
     // 遍历全部食物选直线最近者，沿墙“走”过去吃（吃到=正常投喂变大）；无食物则回落飞跃/选池。默认开。
-    val belowPet: Boolean = true,
     val autoForage: Boolean = ConfigDefaults.AUTO_FORAGE,
     val foragePath: String = "edge",
     val forageLeap: Boolean = false,
@@ -116,6 +115,7 @@ data class PetConfigData(
     val imeLiftOffset: Float = ConfigDefaults.IME_LIFT_OFFSET,   // 抬高偏移（px）：对键盘抬高后的宠物地面再额外修正，范围 -800~800，默认 100
     val imeHide: Boolean = ConfigDefaults.IME_HIDE, // Legacy keyboard option retained for old saved configs
     val imeMode: String = AppBounds.KEYBOARD_DEFAULT_MODE, // Exclusive mode; "" remains a legacy migration marker
+    val belowPet: Boolean = ConfigDefaults.BELOW_PET,
     val thinkingEnabled: Boolean = ConfigDefaults.THINKING_ENABLED, // 碎碎念：屏幕底部居中随机轮播文字
     val thinkingOffset: Float = ConfigDefaults.THINKING_OFFSET,   // 碎碎念 Y 偏移（px）：不受底部偏移影响，正=向上（离屏幕底边更远）
     // ===== 碎碎念样式 =====
@@ -533,7 +533,7 @@ class PetConfig private constructor(
             wallClimb = prefs[KEY_WALL_CLIMB] ?: ConfigDefaults.WALL_CLIMB,
             leapEnabled = prefs[KEY_LEAP_ENABLED] ?: ConfigDefaults.LEAP_ENABLED,
             leapProbability = (prefs[KEY_LEAP_PROBABILITY] ?: ConfigDefaults.LEAP_PROBABILITY).coerceIn(0f, 1f),
-            belowPet = prefs[KEY_BELOW_PET] ?: true,
+            belowPet = prefs[KEY_BELOW_PET] ?: ConfigDefaults.BELOW_PET,
             autoForage = prefs[KEY_AUTO_FORAGE] ?: ConfigDefaults.AUTO_FORAGE,
             foragePath = prefs[KEY_FORAGE_PATH]?.takeIf { it in listOf("edge", "track") } ?: "edge",
             forageLeap = prefs[KEY_FORAGE_LEAP] ?: false,
@@ -883,6 +883,7 @@ class PetConfig private constructor(
                     "reboundLeft" -> nc.copy(reboundLeft = sw.default)
                     "reboundRight" -> nc.copy(reboundRight = sw.default)
                     "thinkingEnabled" -> nc.copy(thinkingEnabled = sw.default)
+                    "belowPet" -> nc.copy(belowPet = sw.default)
                     "thinkingFlashIn" -> nc.copy(thinkingFlashIn = sw.default)
                     "thinkingFlashOut" -> nc.copy(thinkingFlashOut = sw.default)
                     "thinkingBgEnabled" -> nc.copy(thinkingBgEnabled = sw.default)

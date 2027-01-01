@@ -289,6 +289,7 @@ object AppBounds {
     )
     val THINKING_SWITCHES = listOf(
         SwitchBound("thinkingEnabled", "底部消息", "碎碎念", true),
+        SwitchBound("belowPet", "显示在角色下方", "显示", ConfigDefaults.BELOW_PET),
         SwitchBound("thinkingFlashIn", "文字闪现", "闪回", true),
         SwitchBound("thinkingFlashOut", "文字闪回", "闪回", true),
         SwitchBound("thinkingBgEnabled", "气泡背景", "背景", false)
@@ -299,7 +300,7 @@ object AppBounds {
     )
     val THINKING_ORDER = listOf(
         "thinkingEnabled",
-        "thinkingTextSize", "thinkingAlpha", "thinkingOffset", "thinkingEmpty",
+        "belowPet", "thinkingTextSize", "thinkingAlpha", "thinkingOffset", "thinkingEmpty",
         "thinkingColor",
         "thinkingFlashIn", "thinkingFlashOut",
         "thinkingBgEnabled", "thinkingBgAlpha", "thinkingBgColor"
@@ -512,6 +513,7 @@ object ConfigDefaults {
     val THINKING_OFFSET = 0f              // 气泡相对宠物底部的纵向偏移（px，正=更靠上）
     val THINKING_TEXT_SIZE = 10f          // 气泡文字字号（sp）
     val THINKING_ALPHA = 1f               // 气泡整体透明度 0-1
+    const val BELOW_PET = false
     val THINKING_COLOR = 0xFF333333.toInt() // 气泡文字颜色（ARGB，此处深灰）
     val THINKING_EMPTY_MIN = 2            // 两次气泡间的空窗最短时长（秒）
     val THINKING_EMPTY_MAX = 15           // 两次气泡间的空窗最长时长（秒），实际每次随机取 [min,max]

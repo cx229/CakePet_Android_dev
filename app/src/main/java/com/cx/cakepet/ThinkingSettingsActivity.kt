@@ -235,6 +235,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
 
     /** 启用/禁用「显示」「闪回」两个模块卡片（碎碎念总开关关闭时禁用）。 */
     private fun setCardsEnabled(enabled: Boolean) {
+        findViewById<android.widget.Switch>(R.id.sw_below_pet).isEnabled = enabled
         cardDisplay.isEnabled = enabled
         cardFlash.isEnabled = enabled
         cardBg.isEnabled = enabled

@@ -944,6 +944,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
         "imeAdapt" -> c.copy(imeAdapt = value)
                 "imeHide" -> c.copy(imeHide = value)
         "thinkingEnabled" -> c.copy(thinkingEnabled = value)
+        "belowPet" -> c.copy(belowPet = value)
         "thinkingFlashIn" -> c.copy(thinkingFlashIn = value)
         "thinkingFlashOut" -> c.copy(thinkingFlashOut = value)
         "thinkingBgEnabled" -> c.copy(thinkingBgEnabled = value)
