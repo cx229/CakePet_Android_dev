@@ -81,7 +81,7 @@ class PetView @JvmOverloads constructor(
 
     internal fun isFoodRefreshSuppressed() = configuredEngine?.isRestricted("food.refreshSuppress") == true
     private fun isAutoForageSuppressed() = configuredEngine?.isRestricted("food.forageSuppress") == true
-    private fun automaticForageAllowed() = autoForage && !(wantsPointer() && authoredConfig.preferMouse) && !isAutoForageSuppressed() && !useStaticPool && !physics.isSnapped
+    private fun automaticForageAllowed() = autoForage && !isAutoForageSuppressed() && !useStaticPool && !physics.isSnapped
     private fun atForageGravityEdge(): Boolean = when(gravityDir) {
         1 -> physics.x <= physics.minX+4f
         2 -> physics.x >= physics.maxX-4f
@@ -354,7 +354,7 @@ class PetView @JvmOverloads constructor(
 
     internal fun greetingEnabled()=configuredEngine?.canGreet()==true
     internal fun greetingReady()=configuredVisible && canTriggerInteraction() && !hasEngineReaction() &&
-        !imageManager.isPlayingForced() && !forageActive && !isFoodLureAnimation() && !followingPointer
+        !imageManager.isPlayingForced() && !forageActive && !isFoodLureAnimation()
     internal fun greet(other:PetView) {
         val facts=roleQueryObjects.firstOrNull { it["object"]===other } ?: return
         val data=mutableMapOf<String,Any?>("pairedGreeting" to true,"role" to facts,"range" to 1.0,"unit" to "rw")
@@ -675,7 +675,6 @@ class PetView @JvmOverloads constructor(
                     startLeapFlight("", (t["x"] as Number).toFloat() to (t["y"] as Number).toFloat())
                 }
             }
-            EngineRegistry.Catalog.settingModules.getValue("鼠标事件").forEach { registry.event(it) }
             registry.event("input.doubleTap")
             registry.event("menu.actionSelected")
             registry.event("input.dragStart")
@@ -777,7 +776,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.relativeVx") { physics.vx.toDouble() / referenceWidth() }
             registry.variable("self.relativeVy") { physics.vy.toDouble() / referenceWidth() }
             registry.variable("self.viewHeight") { getBaseBitmapSize().second }
-            registry.variable("self.idle") { !followingPointer && canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
+            registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
             registry.variable("self.config.forageEnabled") { autoForage && !isAutoForageSuppressed() && !useStaticPool }
@@ -1520,56 +1519,6 @@ class PetView @JvmOverloads constructor(
      * 由 frameRunnable 以【固定步长】调用（对齐 PC follow_update_interval=3ms），
      * 与屏幕刷新率解耦，保证位移平滑连续（不随显示帧率波动）。
      */
-    private var followingPointer=false
-    private var pointerMoving=false
-    private var seenCue=PointerInput.serial
-    override fun dispatchGenericMotionEvent(event:MotionEvent):Boolean {
-        PointerInput.observe(event)
-        return super.dispatchGenericMotionEvent(event)
-    }
-    override fun dispatchTouchEvent(event:MotionEvent):Boolean {
-        PointerInput.observe(event)
-        return super.dispatchTouchEvent(event)
-    }
-    private fun wantsPointer() = authoredConfig.mouseFollow && authoredConfig.moveEnabled &&
-        PointerInput.allowed && PointerInput.x.isFinite() && !PointerInput.paused &&
-        configuredVisible && !useStaticPool && !physics.isSnapped && canTriggerInteraction() &&
-        movementTarget==null && !isFoodLureAnimation() && foodQueryObjects.none { it["held"]==true }
-    private fun stepPointer(dt:Float):Boolean {
-        val cue=PointerInput.serial!=seenCue
-        seenCue=PointerInput.serial
-        if(!wantsPointer() || hasEngineReaction() || imageManager.isPlayingForced() ||
-            (forageActive && !authoredConfig.preferMouse)) {
-            followingPointer=false
-            pointerMoving=false
-            return false
-        }
-        if(forageActive)clearConfiguredForage()
-        val p=physics
-        if(p.isClimbing)restoreBaseGravity()
-        p.vx=0f;p.vy=0f
-        if(cue)dispatchFunctionEvent(PointerInput.cue)
-        if(imageManager.isPlayingForced()) {
-            followingPointer=false
-            suspendedReaction=unsupported()
-            return true
-        }
-        val size=referenceWidth()
-        val dx=PointerInput.x.coerceIn(p.minX,maxOf(p.minX,p.maxX))-p.x
-        val dy=(PointerInput.y+size*.5f).coerceIn(p.minY,maxOf(p.minY,p.maxY))-p.y
-        val distance=kotlin.math.hypot(dx,dy)
-        val moving=distance>size*(if(pointerMoving).52f else .66f)
-        if(!followingPointer || moving!=pointerMoving) {
-            imageManager.playConfiguredMode(listOf(if(moving)"走路" else "静坐"),false)
-        }
-        pointerMoving=moving;followingPointer=true
-        if(moving) {
-            val step=minOf(distance-size*.5f,dt*size*2.25f)/distance
-            if(kotlin.math.abs(dx)>size*.1f)flipX=dx<0f
-            p.x+=dx*step;p.y+=dy*step
-        }
-        return true
-    }
     private var suspendedReaction=false
     private fun unsupported():Boolean {
         val p=physics
@@ -1583,24 +1532,12 @@ class PetView @JvmOverloads constructor(
         }
     }
     fun stepPhysics(fixedDt: Float) {
-        if(!canTriggerInteraction() || physics.isSnapped) {
-            suspendedReaction=false
-            followingPointer=false
-        }
-        if(PointerInput.allowed && PointerInput.paused && authoredConfig.mouseFollow && authoredConfig.moveEnabled && followingPointer && !hasEngineReaction() && !imageManager.isPlayingForced()) {
-            physics.vx=0f;physics.vy=0f
-            if(pointerMoving)imageManager.playConfiguredMode(listOf("静坐"),false)
-            pointerMoving=false
-            return
-        }
+        if(!canTriggerInteraction() || physics.isSnapped)suspendedReaction=false
         if((hasEngineReaction() || imageManager.isPlayingForced()) && unsupported() && movementTarget==null) {
-            seenCue=PointerInput.serial
-            followingPointer=false
             suspendedReaction=true
             physics.vx=0f;physics.vy=0f
             return
         }
-        if(stepPointer(fixedDt)){if(followingPointer)suspendedReaction=false;return}
         if(suspendedReaction) {
             suspendedReaction=false
             if(!trackingForage() && !isFoodLureAnimation() && unsupported() && movementTarget==null) {
@@ -1780,7 +1717,7 @@ class PetView @JvmOverloads constructor(
     private fun applyFrameMotion() {
         val (dx, dy) = imageManager.consumeFrameDisplacement() ?: return
         if (dx == 0 && dy == 0) return
-        if (followingPointer || suspendedReaction || physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick || trackingForage() || engineReaction?.keepTrackingPolicy == true || (forageFlight && flying)) return
+        if (suspendedReaction || physics.isDragging || physics.isThrowing || physics.isSnapped || useStaticPool || movementTarget != null || targetMovedThisTick || trackingForage() || engineReaction?.keepTrackingPolicy == true || (forageFlight && flying)) return
         val navigating = isForageNavigationDriving() && !imageManager.isPlayingForced()
         val side = if (physics.isClimbing) physics.climbSide else gravityDir
         val multiplier = if (navigating) forageMultiplier.coerceAtLeast(0f) else 1f

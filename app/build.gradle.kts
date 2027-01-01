@@ -88,6 +88,22 @@ dependencies {
     androidTestImplementation(libs.ext.junit)
 }
 
+// Keep the classic pack in source for standalone distribution and frame-player tests.
+val runtimeAssets = layout.buildDirectory.dir("cakepetAssets/runtime")
+val frameTestAssets = layout.buildDirectory.dir("cakepetAssets/frameTests")
+val prepareCakePetAssets by tasks.registering(Sync::class) {
+    from("src/main/assets") { exclude("白酥/**") }
+    into(runtimeAssets)
+}
+val prepareFrameTestAssets by tasks.registering(Sync::class) {
+    from("src/main/assets") { include("白酥/**") }
+    into(frameTestAssets)
+}
+android.sourceSets.getByName("main").assets.setSrcDirs(listOf(runtimeAssets.get().asFile))
+android.sourceSets.getByName("androidTest").assets.srcDir(frameTestAssets.get().asFile)
+tasks.named("preBuild") { dependsOn(prepareCakePetAssets) }
+tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach { dependsOn(prepareFrameTestAssets) }
+
 // Produce the JNI libraries before AGP snapshots its jniLibs inputs.
 val compileCakeRig by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)

@@ -63,7 +63,7 @@ object RoleStore {
             removeIncompleteInitialRole(ctx, id)
         }
         try {
-            val template = RoleDescriptor("baishu-rig", "白酥", "baishu-rig", -1)
+            val template = RoleRegistry.DEFAULT
             RolePackEditing.duplicate(ctx, template, template.displayName, id, "白酥")
             val instanceId = "inst_" + id.removePrefix("custom_")
             addHomeRole(ctx, HomeRoleInstance(instanceId, id))

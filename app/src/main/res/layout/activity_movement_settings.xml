@@ -77,23 +77,6 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow"
-                android:paddingHorizontal="12dp" android:paddingVertical="8dp" android:background="@drawable/card_bg">
-                <LinearLayout style="@style/SettingsSwitchTexts">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:text="跟随外接鼠标" style="@style/SettingsOptionTitle"/>
-                </LinearLayout>
-                <Switch android:id="@+id/sw_mouse_follow" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" />
-            </com.cx.cakepet.SettingsRippleRow>
-            <Switch android:id="@+id/sw_prefer_mouse" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:minHeight="48dp"
-                android:paddingHorizontal="12dp" android:layout_marginVertical="3dp"
-                android:background="@drawable/cell_bg" android:textColor="@color/cp_title"
-                android:text="优先跟随鼠标" android:textSize="14sp" />
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="在 CakePet 窗口内移动鼠标即可跟随。上滚高兴，下滚低落。"
-                android:textSize="12sp" android:textColor="@color/cp_sub" android:layout_marginBottom="10dp"/>
             <!-- ===== 模块：动动动 ===== -->
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="动动动" android:textSize="14dp" android:textColor="@color/cp_sub"

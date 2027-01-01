@@ -422,11 +422,8 @@ class RigPlaybackTest {
         val stock=rigDoc()
         val previous=ctx.assets.open("PreviousRig.json").bufferedReader().use {JSONObject(it.readText())}
         val doc=rigDoc()
-        // The previous release predates pointer events and the paired encounter flag.
         doc.remove("interactionEdition")
         val legacyFunctions=doc.getJSONObject("functions")
-        for(cue in listOf("leftDown","rightDown","wheelUp","wheelDown"))
-            legacyFunctions.remove("f_mouse_"+cue)
         legacyFunctions.getJSONObject("f_role_encounter").remove("pairGreeting")
         doc.getJSONObject("modes").remove("生气")
         for(f in listOf("modes","functions")) {
@@ -440,24 +437,35 @@ class RigPlaybackTest {
         assertFalse(PresetUpgrade.match(doc,stock,previous,"外出/白酥.png"))
     }
 
-    @Test fun pointerPresetUpgradeKeepsUserBindingsAndDoesNotRecreateDeletedActions() {
+    @Test fun onlyRigTemplateShipsAndOldPackIdResolvesToRig() {
+        assertFalse(ctx.assets.list("").orEmpty().contains("白酥"))
+        assertEquals("baishu-rig",RoleRegistry.DEFAULT.rootPath)
+        assertEquals("baishu-rig",buildSpritePack(ctx,3).base)
         val doc=rigDoc()
-        doc.remove("interactionEdition")
+        assertFalse(doc.getJSONObject("functions").keys().asSequence().any { it.startsWith("f_mouse_") })
+        assertFalse(doc.getJSONArray("functionOrder").toString().contains("f_mouse_"))
+        assertFalse(EngineRegistry.Catalog.eventDefinitions.keys.any { it.startsWith("mouse.") })
+    }
+
+    @Test fun retireAndroidTrialWithoutTouchingCustomBindings() {
+        val doc=rigDoc().put("interactionEdition",1)
         val functions=doc.getJSONObject("functions")
-        functions.remove("f_mouse_wheelDown")
-        val user=functions.getJSONObject("f_mouse_wheelUp").getJSONArray("actions")
-            .getJSONObject(0).getJSONArray("modes")
-        user.put(0,"静坐")
+        val order=doc.getJSONArray("functionOrder")
+        val stock=JSONObject("""{"name":"滚轮下滑","groups":["玩家交互"],
+            "conditions":{"all":[{"event":"mouse.wheelDown"},{"compound":"c_ready"}]},
+            "actions":[{"type":"animation.set","modes":["摸头低落"],"interrupt":true}]}""")
+        functions.put("f_mouse_wheelDown",stock)
+        val custom=JSONObject(stock.toString()).put("name","我的动作")
+        functions.put("f_mouse_wheelUp",custom)
+        order.put("f_mouse_wheelDown").put("f_mouse_wheelUp")
         functions.getJSONObject("f_role_encounter").remove("pairGreeting")
         assertTrue(PresetUpgrade.upgrade(ctx,ctx.cacheDir,doc))
         assertTrue(functions.getJSONObject("f_role_encounter").getBoolean("pairGreeting"))
-        assertEquals("静坐",functions.getJSONObject("f_mouse_wheelUp").getJSONArray("actions")
-            .getJSONObject(0).getJSONArray("modes").getString(0))
-        assertEquals("摸头低落",functions.getJSONObject("f_mouse_wheelDown").getJSONArray("actions")
-            .getJSONObject(0).getJSONArray("modes").getString(0))
-        functions.remove("f_mouse_wheelDown")
-        assertFalse(PresetUpgrade.upgrade(ctx,ctx.cacheDir,doc))
         assertFalse(functions.has("f_mouse_wheelDown"))
+        assertFalse(order.toString().contains("f_mouse_wheelDown"))
+        assertSame(custom,functions.getJSONObject("f_mouse_wheelUp"))
+        assertFalse(PresetUpgrade.upgrade(ctx,ctx.cacheDir,doc))
+        assertFalse(functions.has("f_mouse_leftDown"))
     }
 
     @Test fun lookLayersStayOnSelectedOccurrences() {
@@ -574,8 +582,10 @@ class RigPlaybackTest {
         }
     }
 
-    private fun manager(base: String = "baishu-rig") =
-        ImageModeManager(ctx, loadPackMeta(ctx, base, RoleSource.ASSETS))
+    private fun manager(base: String = "baishu-rig"): ImageModeManager {
+        val source = if(base=="白酥") InstrumentationRegistry.getInstrumentation().context else ctx
+        return ImageModeManager(source,loadPackMeta(source,base,RoleSource.ASSETS))
+    }
 
     @Test fun idleHoldsOneBitmapAndKeepsTheBlink() {
         val m = manager()

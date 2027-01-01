@@ -68,8 +68,6 @@ data class PetConfigData(
     val leapProbability: Float = ConfigDefaults.LEAP_PROBABILITY,
     // 自动觅食：攀岩走壁的子开关（需先开启移动→攀岩走壁）。开启且非吸附态时，攀岩态从动作池选动作前插队优先：
     // 遍历全部食物选直线最近者，沿墙“走”过去吃（吃到=正常投喂变大）；无食物则回落飞跃/选池。默认开。
-    val mouseFollow: Boolean = false,
-    val preferMouse: Boolean = true,
     val belowPet: Boolean = true,
     val autoForage: Boolean = ConfigDefaults.AUTO_FORAGE,
     val foragePath: String = "edge",
@@ -360,8 +358,6 @@ class PetConfig private constructor(
         KEY_WALL_CLIMB.name,
         KEY_LEAP_ENABLED.name,
         KEY_LEAP_PROBABILITY.name,
-        KEY_MOUSE_FOLLOW.name,
-        KEY_PREFER_MOUSE.name,
         KEY_BELOW_PET.name,
         KEY_AUTO_FORAGE.name,
         KEY_FORAGE_PATH.name,
@@ -488,8 +484,6 @@ class PetConfig private constructor(
     private val KEY_WALL_CLIMB = booleanPreferencesKey("wall_climb")
     private val KEY_LEAP_ENABLED = booleanPreferencesKey("leap_enabled")
     private val KEY_LEAP_PROBABILITY = floatPreferencesKey("leap_probability")
-    private val KEY_MOUSE_FOLLOW = booleanPreferencesKey("mouse_follow")
-    private val KEY_PREFER_MOUSE = booleanPreferencesKey("prefer_mouse")
     private val KEY_BELOW_PET = booleanPreferencesKey("below_pet")
     private val KEY_AUTO_FORAGE = booleanPreferencesKey("auto_forage")
     private val KEY_FORAGE_PATH = androidx.datastore.preferences.core.stringPreferencesKey("forage_path")
@@ -539,8 +533,6 @@ class PetConfig private constructor(
             wallClimb = prefs[KEY_WALL_CLIMB] ?: ConfigDefaults.WALL_CLIMB,
             leapEnabled = prefs[KEY_LEAP_ENABLED] ?: ConfigDefaults.LEAP_ENABLED,
             leapProbability = (prefs[KEY_LEAP_PROBABILITY] ?: ConfigDefaults.LEAP_PROBABILITY).coerceIn(0f, 1f),
-            mouseFollow = prefs[KEY_MOUSE_FOLLOW] ?: false,
-            preferMouse = prefs[KEY_PREFER_MOUSE] ?: true,
             belowPet = prefs[KEY_BELOW_PET] ?: true,
             autoForage = prefs[KEY_AUTO_FORAGE] ?: ConfigDefaults.AUTO_FORAGE,
             foragePath = prefs[KEY_FORAGE_PATH]?.takeIf { it in listOf("edge", "track") } ?: "edge",
@@ -716,8 +708,6 @@ class PetConfig private constructor(
         prefs[KEY_WALL_CLIMB] = updated.wallClimb
         prefs[KEY_LEAP_ENABLED] = updated.leapEnabled
         prefs[KEY_LEAP_PROBABILITY] = updated.leapProbability
-        prefs[KEY_MOUSE_FOLLOW] = updated.mouseFollow
-        prefs[KEY_PREFER_MOUSE] = updated.preferMouse
         prefs[KEY_BELOW_PET] = updated.belowPet
         prefs[KEY_AUTO_FORAGE] = updated.autoForage
         prefs[KEY_FORAGE_PATH] = updated.foragePath

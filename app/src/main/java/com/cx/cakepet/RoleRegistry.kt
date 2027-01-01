@@ -3,11 +3,7 @@ package com.cx.cakepet
 import android.content.Context
 import org.json.JSONObject
 
-/**
- * 角色注册表：当前仅预装角色（顺序即首页卡片顺序）。
- * 将来用户上传包 = 在 [scanUserRoles] 里扫描 filesDir/roles/<id>/ 含合法 modes.jsonc 的包，
- * 并入 [PRESETS]；引擎（PetRole）与 [RoleDescriptor] 结构不变，故无需为未知角色改动底层。
- */
+/** Built-in creation template and the separate library of player-owned material packs. */
 object RoleRegistry {
 
     /** 预装角色：启动时扫描 assets 下「含合法 modes.jsonc」的素材目录自动注册（packId 取自 JSON）。不再写死。 */
@@ -15,7 +11,7 @@ object RoleRegistry {
 
     /** 唯一内置模板为白酥，其余角色通过素材包导入。 */
     val DEFAULT: RoleDescriptor
-        get() = PRESETS.firstOrNull { it.id == "baiasu" } ?: PRESETS.first()
+        get() = PRESETS.first { it.packId == ConfigDefaults.DEFAULT_SPRITE_PACK }
 
     /** 用户上传素材模板缓存（由 [refreshUserRoles] 从 RoleStore 载入，避免每次走 DataStore）。 */
     @Volatile private var cachedUser: List<RoleDescriptor> = emptyList()
@@ -35,7 +31,7 @@ object RoleRegistry {
      * 新增预装包：在此加一行 + assets 放带合法 modes.jsonc 的目录即可。
      */
     private val PRESET_FOLDERS: Map<Int, String> = mapOf(
-        3 to "白酥"
+        ConfigDefaults.DEFAULT_SPRITE_PACK to "baishu-rig"
     )
 
     /**
@@ -63,7 +59,7 @@ object RoleRegistry {
                 authors = parseAuthors(root)
             )
         }
-        presets = list.sortedWith(compareBy<RoleDescriptor> { it.id != "baiasu" }.thenBy { it.packId })
+        presets = list.sortedBy { it.packId }
         setPresetPacks(presets.associate { it.packId to PackRef(it.id, it.rootPath, RoleSource.ASSETS) })
     }
 
