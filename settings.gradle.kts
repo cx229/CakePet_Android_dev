@@ -17,20 +17,13 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // CI sometimes receives HTTP 504 from Maven Central -> GitHub redirects.
-        // Prioritize stable mirrors in CI; keep local IDE behavior unchanged.
-        if (System.getenv("GITHUB_ACTIONS") == "true") {
-            maven { url = uri("https://maven.aliyun.com/repository/central") }
-            maven { url = uri("https://maven.aliyun.com/repository/google") }
-            maven { url = uri("https://maven.aliyun.com/repository/public") }
-        }
+        // Resolve AndroidX from Google first. A 5xx on a mirror disables the
+        // entire repository for Gradle, including unrelated dependency groups.
         google()
         mavenCentral()
-        if (System.getenv("GITHUB_ACTIONS") != "true") {
-            maven { url = uri("https://maven.aliyun.com/repository/google") }
-            maven { url = uri("https://maven.aliyun.com/repository/public") }
-            maven { url = uri("https://maven.aliyun.com/repository/central") }
-        }
+        maven { url = uri("https://maven.aliyun.com/repository/google") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        maven { url = uri("https://maven.aliyun.com/repository/central") }
     }
 }
 
