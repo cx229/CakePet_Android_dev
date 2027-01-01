@@ -1018,6 +1018,7 @@
     },
     "f019": {
       "name": "摸摸头－复杂",
+      "keepCurrentReaction": true,
       "groups": [
         "玩家交互"
       ],

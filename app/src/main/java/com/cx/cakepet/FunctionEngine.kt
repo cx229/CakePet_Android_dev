@@ -12,7 +12,7 @@ internal class FunctionEngine(
     private val variableStore: RuntimeVariableStore = RuntimeVariableStore()
 ) {
     private data class Definition(val id: String, val conditions: JSONObject,
-                                  val actions: List<JSONObject>, val probability: Any?, val continuation: JSONObject?)
+                                  val actions: List<JSONObject>, val probability: Any?, val continuation: JSONObject?, val keepCurrentReaction:Boolean=false)
     private var moodDefinition: JSONObject? = null
     private var paired = false
     internal fun canGreet() = paired && definitions["f_role_encounter"]?.actions?.any { it.optString("type")=="animation.set" }==true
@@ -42,6 +42,8 @@ internal class FunctionEngine(
     internal fun isRestricted(action: String): Boolean = action in restrictions
     private val continuingEvents = linkedSetOf<String>()
     private var freshReaction=false
+    private var reactionOwner:String?=null
+    private var reactionSerial:Long?=null
     private val userValues get() = variableStore.values
     private val variableTypes get() = variableStore.types
     private val registeredVariables = mutableSetOf<String>()
@@ -90,6 +92,8 @@ internal class FunctionEngine(
         presentationScene=null
         continuingEvents.clear()
         freshReaction=false
+        reactionOwner=null
+        reactionSerial=null
         moodDefinition=root.optJSONObject("variables")?.optJSONObject("mood")
         paired=root.optJSONObject("functions")?.optJSONObject("f_role_encounter")?.optBoolean("pairGreeting")==true
         variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
@@ -127,7 +131,8 @@ internal class FunctionEngine(
                 },{ guard,locals -> ConditionEvaluator.valid(guard,registry,locals) },
                     ConditionEvaluator.queryOutputs(condition))
                 if(actions.isEmpty()) continue
-                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("continuation")?.takeIf { ConditionEvaluator.valid(it, registry) })
+                definitions[id] = Definition(id, condition, actions, f.opt("probability") ?: 1.0, f.optJSONObject("continuation")?.takeIf { ConditionEvaluator.valid(it, registry) },
+                    f.optBoolean("keepCurrentReaction"))
                 if (previousDefinitions[id]?.conditions?.toString() == condition.toString()) activeConditions[id] = previousActive[id] == true
             }
         }
@@ -462,19 +467,29 @@ internal class FunctionEngine(
                         // An explicit reaction that actually runs replaces an earlier state selection.
                         val replaceStateAnimation = resource=="animation" && explicit && !explicitAnimationStarted && animationStarted
                         val queued=resource=="animation" && animationStarted && !replaceStateAnimation && registry.appendAnimation!=null
+                        // A repeated gesture may update variables and timers while
+                        // the already-running animation finishes its current pass.
+                        val repeated=explicit && !animationStarted && type=="animation.set" &&
+                            dispatchDefinitions.getValue(function).keepCurrentReaction &&
+                            protectedPresentation && reactionOwner==function && serial!=null && serial==reactionSerial &&
+                            EngineRegistry.animationModes(playback,context).singleOrNull()?.let { it==snapshot["self.animation"] }==true
                         val handledIdle=!queued && idle!=null && registry.playIdle?.invoke(
                             EngineRegistry.animationModes(playback,context),idle,(userValues["mood"] as? Number)?.toDouble()?:0.0)==true
                         if (queued) {
                             registry.appendAnimation?.invoke(EngineRegistry.animationModes(playback, context), playback.optBoolean("interrupt"), playback.optBoolean("avoidCurrent"))
                         } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
                             registry.appendThinking?.invoke(action)
-                        } else if (!handledIdle) {
+                        } else if (!handledIdle && !repeated) {
                             registry.actions.getValue(type).execute(playback, context)
                         }
-                        if(resource=="animation" && (handledIdle || queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
+                        if(resource=="animation" && (repeated || handledIdle || queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
                             if(!animationStarted || replaceStateAnimation) animationOwners.clear()
                             if(stateOwned) animationOwners.add(function)
-                            else if(explicit && registry.isPresentationProtected?.invoke()==true) freshReaction=true
+                            else if(explicit && registry.isPresentationProtected?.invoke()==true) {
+                                freshReaction=true
+                                reactionOwner=function
+                                reactionSerial=registry.animationSerial?.invoke()
+                            }
                             if (explicit) explicitAnimationStarted=true
                             if (interrupt) allowedInterrupt=true
                             animationStarted=true

@@ -36,6 +36,26 @@ internal object PresetUpgrade {
         }
     }
     // Compare against the previous shipped values, never just names or IDs.
+    private fun priorPat(source:JSONObject):JSONObject {
+        val old=JSONObject(source.getJSONObject("f019").toString())
+        old.remove("keepCurrentReaction")
+        val actions=old.getJSONArray("actions")
+        actions.remove(3)
+        actions.getJSONObject(1).remove("conditions")
+        val branches=actions.getJSONObject(2).getJSONArray("actions")
+        val overload=branches.getJSONObject(0).getJSONArray("actions")
+        overload.remove(overload.length()-1)
+        for((index,op) in listOf(1 to "subtract",2 to "add"))
+            branches.getJSONObject(index).getJSONArray("actions").put(JSONObject()
+                .put("type","variable.set").put("variable","mood").put("operation",op).put("value",3))
+        return old
+    }
+    private fun priorMode(name:String,fresh:JSONObject):JSONObject {
+        val prior=JSONObject(fresh.toString())
+        if(name!="摇头")prior.put("duration",JSONObject().put("min",if(name=="摸摸头")2000 else 3000).put("max",4000))
+        if(name!="摸摸头-探头")prior.put("nextMode",if(name=="摸摸头")"摇头" else "生气")
+        return prior
+    }
     internal fun upgradeIdle(doc:JSONObject,stock:JSONObject):Boolean {
         if(doc.has("idleEdition")||stock.optInt("idleEdition")!=1||doc.optString("id")!="baisu-rig"||
             doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return false
@@ -48,16 +68,7 @@ internal object PresetUpgrade {
                 same(mood.opt("idlePools"),defaults.opt("idlePools")))
                 mood.put("idleRhythm",defaults.getJSONObject("idleRhythm"))
         }
-        val old=JSONObject(source.getJSONObject("f019").toString())
-        val actions=old.getJSONArray("actions")
-        actions.remove(3)
-        actions.getJSONObject(1).remove("conditions")
-        val branches=actions.getJSONObject(2).getJSONArray("actions")
-        val overload=branches.getJSONObject(0).getJSONArray("actions")
-        overload.remove(overload.length()-1)
-        for((index,op) in listOf(1 to "subtract",2 to "add"))
-            branches.getJSONObject(index).getJSONArray("actions").put(JSONObject()
-                .put("type","variable.set").put("variable","mood").put("operation",op).put("value",3))
+        val old=priorPat(source)
         if(!functions.has("f_pat_window")&&same(functions.opt("f019"),old)){
             functions.put("f019",source.getJSONObject("f019"))
             functions.put("f_pat_window",source.getJSONObject("f_pat_window"))
@@ -67,23 +78,22 @@ internal object PresetUpgrade {
         }
         for(name in listOf("摸摸头","摸摸头-探头","摇头")){
             val fresh=stock.getJSONObject("modes").getJSONObject(name)
-            val prior=JSONObject(fresh.toString())
-            if(name!="摇头")prior.put("duration",JSONObject().put("min",if(name=="摸摸头")2000 else 3000).put("max",4000))
-            if(name!="摸摸头-探头")prior.put("nextMode",if(name=="摸摸头")"摇头" else "生气")
+            val prior=priorMode(name,fresh)
             if(same(prior,modes.opt(name)))modes.put(name,fresh)
         }
         doc.put("idleEdition",1)
         return true
     }
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
-        val rigChanged=upgradeRig(ctx,folder,doc)
-        val legacy=if(doc.has("idleEdition")||doc.optString("id")!="baisu-rig")rigChanged else {
+        val legacy=upgradeRig(ctx,folder,doc)
+        fun finish(changed:Boolean):Boolean {
+            if(doc.has("idleEdition") || doc.optString("id")!="baisu-rig")return changed
             val fresh=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
-            upgradeIdle(doc,fresh) || rigChanged
+            return upgradeIdle(doc,fresh) || changed
         }
-        if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return legacy
-        val functions=doc.optJSONObject("functions") ?: return legacy
-        if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return legacy
+        if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return finish(legacy)
+        val functions=doc.optJSONObject("functions") ?: return finish(legacy)
+        if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return finish(legacy)
         val stock=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
         val source=stock.getJSONObject("functions")
         if(doc.optInt("interactionEdition")==1)retireTrialDefaults(doc,functions)
@@ -96,7 +106,7 @@ internal object PresetUpgrade {
             for(k in listOf("min","max","idlePools"))if(!mood.has(k))mood.put(k,defaults.get(k))
         }
         doc.put("interactionEdition",2)
-        return true
+        return finish(true)
     }
     private fun upgradeRig(ctx:Context,folder:File,doc:JSONObject):Boolean {
         val modes=doc.optJSONObject("modes")?:return false
@@ -128,6 +138,16 @@ internal object PresetUpgrade {
     }
     internal fun match(doc:JSONObject,stock:JSONObject,previous:JSONObject,portrait:String):Boolean {
         val baseline=JSONObject(stock.toString())
+        // PreviousRig contains only deltas from the original preset. Restore
+        // that reference before comparing an actual pre-rhythm installation.
+        if(!doc.has("idleEdition") && stock.optInt("idleEdition")==1) {
+            val functions=baseline.getJSONObject("functions")
+            functions.remove("f_pat_window")
+            functions.put("f019",priorPat(functions))
+            val modes=baseline.getJSONObject("modes")
+            for(name in listOf("摸摸头","摸摸头-探头","摇头"))
+                modes.put(name,priorMode(name,modes.getJSONObject(name)))
+        }
         baseline.getJSONObject("modes").remove("生气")
         baseline.getJSONObject("functions").optJSONObject("f_role_encounter")?.remove("pairGreeting")
         for(key in listOf("modes","functions")) {
