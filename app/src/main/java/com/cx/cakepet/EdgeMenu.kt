@@ -23,7 +23,18 @@ import kotlin.math.roundToInt
 /** One small non-modal window for the entire service, including while pets are hidden. */
 internal class EdgeMenu(private val service: PetService, private val wm: WindowManager) {
     private fun dp(value: Int) = (value * service.resources.displayMetrics.density).roundToInt()
-    private val root = FrameLayout(service)
+    private val root = object : FrameLayout(service) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            // A food spawn must not detach a switch or a scroll view mid-gesture.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) touching = true
+            val handled = super.dispatchTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                touching = false
+                if (pendingRaise) raise()
+            }
+            return handled
+        }
+    }
     private val lp = LayoutParams().apply {
         type = LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
@@ -178,7 +189,6 @@ internal class EdgeMenu(private val service: PetService, private val wm: WindowM
             val dy = (e.rawY - startY).roundToInt()
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    touching = true
                     dragging = false
                     pulling = false
                     x = lp.x
@@ -198,7 +208,6 @@ internal class EdgeMenu(private val service: PetService, private val wm: WindowM
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    touching = false
                     val inward = if (dock.right) -dx else dx
                     when {
                         e.actionMasked == MotionEvent.ACTION_CANCEL -> {
@@ -214,7 +223,6 @@ internal class EdgeMenu(private val service: PetService, private val wm: WindowM
                             PersonalizationPrefs.saveEdgeDock(service, dock)
                         }
                     }
-                    if (pendingRaise) raise()
                 }
             }
             true
@@ -232,16 +240,16 @@ internal class EdgeMenu(private val service: PetService, private val wm: WindowM
             service.clearAllFish()
             collapse()
         }
+        updatePanel()
         fun toggle(id: Int, change: EdgeControls.(Boolean) -> EdgeControls) {
             root.requireViewById<Switch>(id).apply {
-                setOnClickListener { service.applyEdgeControls(controls.change(isChecked)) }
+                setOnCheckedChangeListener { _, on -> service.applyEdgeControls(controls.change(on)) }
             }
         }
         toggle(R.id.edge_refresh) { copy(pauseRefresh = it) }
         toggle(R.id.edge_forage) { copy(pauseForage = it) }
         toggle(R.id.edge_thinking) { copy(hideThinking = it) }
         toggle(R.id.edge_pass) { copy(passThrough = it) }
-        updatePanel()
     }
 
     private fun updatePanel() {
