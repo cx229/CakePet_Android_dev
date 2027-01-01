@@ -47,7 +47,9 @@ data class SpritePack(
  */
 class ImageModeManager(
     private val ctx: android.content.Context,
-    initialPack: SpritePack
+    initialPack: SpritePack,
+    preparedRoot: JSONObject? = null,
+    preparedText: String? = null
 ) {
 
     /**
@@ -113,7 +115,7 @@ class ImageModeManager(
     private var rigPack: RigPack? = null
     internal val rigRenderCount: Long get() = rigPack?.renders?.get() ?: 0L
     private val imageReadyCache = mutableMapOf<String, Boolean>()
-    private fun isPlayableCandidate(start: String): Boolean {
+    @Synchronized private fun isPlayableCandidate(start: String): Boolean {
         return playableModeCache.getOrPut(start) {
             val visited = mutableSetOf<String>()
             var next: String? = start
@@ -125,14 +127,8 @@ class ImageModeManager(
                     if (frame.resName.isBlank()) return@getOrPut false
                     val valid = imageReadyCache.getOrPut(frame.resName) checkImage@{
                         if (RigModes.token(frame.resName)) return@checkImage rigPack?.ready(frame.resName) == true
-                        val resource = currentPack.resolve(frame.resName)
-                        if (resource == null) false else {
-                            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                            runCatching {
-                                openPackStream(resource)?.use { BitmapFactory.decodeStream(it, null, opts) }
-                                opts.outWidth > 0 && opts.outHeight > 0
-                            }.getOrDefault(false)
-                        }
+                        val (width, height) = sourceBitmapSize(frame.resName)
+                        width > 0 && height > 0
                     }
                     if (!valid) return@getOrPut false
                 }
@@ -182,7 +178,7 @@ class ImageModeManager(
 
     init {
         currentPack.configPath?.let { path ->
-            try { loadModesFromJson(path) }
+            try { loadModesFromJson(path, parsed = preparedRoot, raw = preparedText) }
             catch (e: Exception) { Log.e("ImageModeManager", "无效素材包: $path", e) }
         }
     }
@@ -191,9 +187,10 @@ class ImageModeManager(
      * 从 assets 下的 JSON 配置加载动画模式（帧序列/延迟/锚点/待机池等）。
      * 解析失败由调用方捕获并回退到内建模式，本函数不抛未处理异常。
      */
-    private fun loadModesFromJson(path: String, refresh: Boolean = false) {
-        val text = openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
-        val root = parseJsonc(text).also(PackSpace::normalize)
+    private fun loadModesFromJson(path: String, refresh: Boolean = false, parsed: JSONObject? = null,
+                                  raw: String? = null) {
+        val text = raw ?: openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
+        val root = parsed ?: parseJsonc(text).also(PackSpace::normalize)
         // 包级元数据：全部来自 modes.jsonc 根节点（覆盖 currentPack/Skeleton 默认值，实现资产与程序解耦）。
         val decodeTarget = if (root.has("decodeTarget")) root.optInt("decodeTarget", currentPack.decodeTarget) else currentPack.decodeTarget
         val anchorRes = if (root.has("anchorRes")) root.optInt("anchorRes", currentPack.anchorRes) else currentPack.anchorRes
@@ -447,6 +444,30 @@ class ImageModeManager(
                 ?.let { transformBitmap(it, transform) } }
         }
 
+        /** Preview packs never switch under a cursor. Decode a missing PNG on
+         * the worker and publish cache entries only from the main thread. */
+        internal fun requestPicture(queue: RigPlayback, show: (Bitmap) -> Unit) {
+            val res = currentResName
+            val transform = currentTransform
+            val key = Triple(res, currentVerticalAlign, transform)
+            bitmapCache[key]?.let {
+                queue.cancel()
+                show(it)
+                return
+            }
+            val source = currentPack
+            val mode = def
+            queue.request(null, { decodePicture(res, transform) }) { image ->
+                if (currentPack === source) {
+                    val cached = bitmapCache[key] ?: image.also {
+                        bitmapCache[key] = it
+                        bitmapSizes[it] = rawBitmapSize(res, transform)
+                    }
+                    if (def === mode && !skeletal) show(cached)
+                }
+            }
+        }
+
         internal fun requestBitmap(queue: RigPlayback, player: Long = rigPlayer, x: Double = 0.0,
                                    facing: Int = 1, flight: Float = -1f, overlay: Boolean = false,
                                    show: (Bitmap) -> Unit) {
@@ -640,7 +661,7 @@ class ImageModeManager(
         return if (transform == "rotate90" || transform == "rotate270") size.second to size.first else size
     }
 
-    private fun sourceBitmapSize(resName: String): Pair<Int, Int> =
+    @Synchronized private fun sourceBitmapSize(resName: String): Pair<Int, Int> =
         rawSizeCache.getOrPut(resName) {
             if (RigModes.token(resName)) return@getOrPut currentPack.sourceRes to currentPack.sourceRes
             val path = currentPack.resolve(resName) ?: return@getOrPut (0 to 0)
@@ -753,6 +774,13 @@ class ImageModeManager(
         }
         val key = Triple(resName, alignment, transform)
         bitmapCache[key]?.let { return it }
+        val transformed = decodePicture(resName, transform) ?: return null
+        bitmapCache[key] = transformed
+        bitmapSizes[transformed] = rawBitmapSize(resName, transform)
+        return transformed
+    }
+
+    private fun decodePicture(resName: String, transform: String): Bitmap? {
         val path = currentPack.resolve(resName) ?: return null
         val decoded = try {
             if (currentPack.decodeTarget > 0) decodeAssetScaled(path, currentPack.decodeTarget)
@@ -760,8 +788,6 @@ class ImageModeManager(
         } catch (_: Exception) { null } ?: return null
         val transformed = transformBitmap(decoded, transform)
         if (transformed !== decoded) decoded.recycle()
-        bitmapCache[key] = transformed
-        bitmapSizes[transformed] = rawBitmapSize(resName, transform)
         return transformed
     }
 

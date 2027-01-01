@@ -23,34 +23,27 @@ import java.util.WeakHashMap
  * 同样 resName 的帧只合成一次（composedCache）。
  * 首页与素材管理页共用同一实现（不再依赖 MainActivity 内部状态）。
  */
-class PreviewPlayer(
-    private val assets: ImageModeManager,
+class PreviewPlayer internal constructor(
+    private val session: PreviewSession,
     private val imageView: ImageView,
     density: Float
 ) {
-    private val mgr = PetAnimationController(assets)
+    constructor(assets: ImageModeManager, imageView: ImageView, density: Float) :
+        this(PreviewSession(assets, imageView.context.applicationContext), imageView, density)
+
+    private val mgr = session.mgr
     private val boxPx = (64f * density).toInt().coerceAtLeast(1)
     // Same decoded frame + its declared anchor always produce the same preview.
     // Never key by resName alone: one resource may use different alignment/transform.
     private val composedCache = mutableMapOf<Triple<Bitmap, Pair<Int, Int>, Pair<Int, Int>>, Bitmap?>()
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
-    private var previewScene = ""
+    private var suspended = false
+    private var previewScene: String
+        get() = session.previewScene
+        set(value) { session.previewScene = value }
     private var lastTick = 0L
-    private val functionEngine: FunctionEngine? = mgr.functionConfig?.let { root ->
-        val registry = EngineRegistry()
-        registry.event("preview.started")
-        registry.event("animation.selection")
-        registry.event("input.tap")
-        registry.variable("self.previewStyle") { previewScene }
-        registry.variable("self.previewSource") { previewScene }
-        registry.variable("self.previewPatEnabled") { PersonalizationPrefs.previewPat(imageView.context) }
-        registry.isPresentationProtected = mgr::isPlayingForced
-        registry.animationSerial = { mgr.configuredPlaybackSerial }
-        registry.releaseAnimation = mgr::releaseConfiguredPresentation
-        registry.bindAnimation { modes, interrupt, avoid -> mgr.playConfiguredMode(modes, interrupt, avoid) }
-        FunctionEngine(root, registry, "preview")
-    }
+    private val functionEngine get() = session.functionEngine
     private fun startConfigured(source: String): Boolean {
         val engine = functionEngine ?: return false
         stop()
@@ -92,9 +85,18 @@ class PreviewPlayer(
         mgr.cancelRendering()
         lastTick = 0L
     }
+    internal fun suspendPlayback() {
+        suspended = true
+        pause()
+    }
+    internal fun resumePlayback() {
+        if (!suspended) return
+        suspended = false
+        restart()
+    }
     private fun restart() {
         pause()
-        if (running && imageView.isAttachedToWindow) handler.post(tickTask)
+        if (running && !suspended && imageView.isAttachedToWindow) handler.post(tickTask)
     }
 
     /** Each source is a normal Functions pool with full frame/chain playback. */
@@ -174,13 +176,14 @@ class PreviewPlayer(
      * 置 modeChangedFlag=true，现有 tick() 下一帧即接管渲染，pat_head-* 帧由 composedCache 复用。
      */
     fun triggerPat() {
-        if (functionEngine != null) functionEngine.dispatch("input.tap")
+        val engine = functionEngine
+        if (engine != null) engine.dispatch("input.tap")
         else mgr.modeOf("pat_head", "pat_head")?.let { mgr.playOnce(it) }
         restart()
     }
 
     private fun tick() {
-        if (!running || !imageView.isAttachedToWindow) return
+        if (!running || suspended || !imageView.isAttachedToWindow) return
         if (!imageView.isShown || imageView.windowVisibility != View.VISIBLE ||
             !imageView.getLocalVisibleRect(visibleRect)) {
             pause()
@@ -199,8 +202,8 @@ class PreviewPlayer(
     private fun renderCurrent() {
         val anchor = mgr.currentAnchor()
         val size = mgr.currentBitmapSize()
-        mgr.requestBitmap { frame ->
-            if (!running || frame == null || !imageView.isAttachedToWindow) return@requestBitmap
+        mgr.requestPreview { frame ->
+            if (!running || frame == null || !imageView.isAttachedToWindow) return@requestPreview
             if (mgr.skeletal) {
                 sprite.setFrame(frame, anchor, size)
                 if (imageView.drawable !== sprite) imageView.setImageDrawable(sprite)
@@ -263,4 +266,26 @@ private fun composePreviewBitmap(frame: Bitmap, boxPx: Int, anchor: Pair<Int, In
         canvas.drawBitmap(frame, null, RectF(left, top, left + width, top + height), paint)
         out
     } catch (_: Exception) { null }
+}
+
+
+// No views or Activity references. Compile each instance's state and event
+// bindings off the UI thread, then transfer ownership to its player.
+internal class PreviewSession(assets: ImageModeManager, context: android.content.Context) {
+    val mgr = PetAnimationController(assets)
+    var previewScene = ""
+    val functionEngine: FunctionEngine? = mgr.functionConfig?.let { root ->
+        val registry = EngineRegistry()
+        registry.event("preview.started")
+        registry.event("animation.selection")
+        registry.event("input.tap")
+        registry.variable("self.previewStyle") { previewScene }
+        registry.variable("self.previewSource") { previewScene }
+        registry.variable("self.previewPatEnabled") { PersonalizationPrefs.previewPat(context) }
+        registry.isPresentationProtected = mgr::isPlayingForced
+        registry.animationSerial = { mgr.configuredPlaybackSerial }
+        registry.releaseAnimation = mgr::releaseConfiguredPresentation
+        registry.bindAnimation { modes, interrupt, avoid -> mgr.playConfiguredMode(modes, interrupt, avoid) }
+        FunctionEngine(root, registry, "preview")
+    }
 }

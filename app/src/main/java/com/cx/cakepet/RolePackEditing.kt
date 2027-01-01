@@ -140,10 +140,11 @@ object RolePackEditing {
      * retain unknown JSON members, and back up unsupported source values.
      * Runtime readiness is checked separately when adding a role to home.
      */
-    fun prepareEditable(directory: File, id: String, suggestedName: String, persist: Boolean = true): JSONObject {
+    fun prepareEditable(directory: File, id: String, suggestedName: String, persist: Boolean = true,
+                        manifestText: String? = null): JSONObject {
         directory.mkdirs()
         val file = File(directory, "modes.jsonc")
-        val source = if (file.isFile) file.readText() else ""
+        val source = manifestText ?: if (file.isFile) file.readText() else ""
         val result = runCatching { parseJsonc(source) }
         val parsed = result.getOrNull()
         val parseError = if (source.isNotBlank() && parsed == null)

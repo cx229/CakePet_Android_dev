@@ -1,6 +1,11 @@
 package com.cx.cakepet
 
 import android.graphics.Bitmap
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.test.core.app.ActivityScenario
+import androidx.lifecycle.Lifecycle
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONObject
@@ -191,5 +196,84 @@ class RigPlaybackTest {
         }
         assertTrue(done.await(15, java.util.concurrent.TimeUnit.SECONDS))
         assertEquals(listOf("new"), results)
+    }
+
+    private fun <T : android.app.Activity> awaitUi(scenario: ActivityScenario<T>, check: (T) -> Boolean) {
+        val deadline = android.os.SystemClock.uptimeMillis() + 15000L
+        do {
+            var ready = false
+            scenario.onActivity { ready = check(it) }
+            if (ready) return
+            android.os.SystemClock.sleep(50)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        fail("Page did not become ready")
+    }
+
+    @Test fun homeReusesPlayerOnReturnAndSkipsBlankPreview() {
+        val old = PersonalizationPrefs.previewSource(ctx)
+        PersonalizationPrefs.setPreviewSource(ctx, PersonalizationPrefs.STATIC_POOL)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                fun card(activity: MainActivity) =
+                    activity.findViewById<RecyclerView>(R.id.role_list)
+                        .findViewHolderForAdapterPosition(0) as? MainActivity.HomeAdapter.VH
+                awaitUi(scenario) { card(it)?.thumb?.drawable != null }
+                var first: PreviewPlayer? = null
+                scenario.onActivity { first = requireNotNull(card(it)?.preview?.player) }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                awaitUi(scenario) { card(it)?.thumb?.drawable != null }
+                scenario.onActivity { assertSame(first, card(it)?.preview?.player) }
+                scenario.moveToState(Lifecycle.State.CREATED)
+                PersonalizationPrefs.setPreviewSource(ctx, PersonalizationPrefs.BLANK)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                awaitUi(scenario) { card(it)?.thumb?.contentDescription == "角色预览 · 空白" }
+                scenario.onActivity {
+                    assertNull(card(it)?.preview?.player)
+                    assertNull(card(it)?.thumb?.drawable)
+                }
+            }
+        } finally { PersonalizationPrefs.setPreviewSource(ctx, old) }
+    }
+
+    @Test fun editorReopensWithReadyMenusAndPreview() {
+        RoleStore.ensureInitialRole(ctx)
+        val role = RoleStore.getHomeRoles(ctx).first()
+        val intent = android.content.Intent(ctx, RolePackEditorActivity::class.java)
+            .putExtra("role_id", role.templateId)
+        repeat(2) {
+            ActivityScenario.launch<RolePackEditorActivity>(intent).use { scenario ->
+                awaitUi(scenario) { activity ->
+                    val panel = activity.findViewById<LinearLayout>(R.id.editor_content)
+                    val top = panel.getChildAt(0) as? LinearLayout
+                    val image = top?.getChildAt(0) as? ImageView
+                    panel.childCount >= 6 && image?.drawable != null
+                }
+            }
+        }
+    }
+
+    @Test fun previewManagersAndDiagnosticsAreRevisionScoped() {
+        kotlinx.coroutines.runBlocking {
+            val id = "test-page-cache"
+            val key = PageVersion(id, "baishu-rig", RoleSource.ASSETS)
+            val manager = PageMaterials.manager(ctx, key, null)
+            assertSame(manager, PageMaterials.manager(ctx, key, null))
+            assertTrue(manager.isPlayableMode("静坐"))
+            val first = PreviewSession(manager, ctx)
+            val second = PreviewSession(manager, ctx)
+            assertNotSame(first.mgr, second.mgr)
+            assertNotSame(first.functionEngine, second.functionEngine)
+            val broken = PageManifest(JSONObject("""{"modes":{"demo":{"frames":[{"res":"missing.png","delay":120}]}}}"""))
+            val diagnosticKey = PageVersion(id, "test-dir", RoleSource.FILES)
+            val issues = PageMaterials.issues(ctx, diagnosticKey, broken)
+            assertTrue(issues.isNotEmpty())
+            assertSame(issues, PageMaterials.issues(ctx, diagnosticKey, broken))
+            RolePackEditing.invalidateImported(listOf(id))
+            assertFalse(key.current())
+            assertNotSame(manager, PageMaterials.manager(ctx, PageVersion(id, key.base, key.source), null))
+            val fixed = PageManifest(JSONObject("""{"modes":{}}"""))
+            assertTrue(PageMaterials.issues(ctx, PageVersion(id, "test-dir", RoleSource.FILES), fixed).isEmpty())
+        }
     }
 }

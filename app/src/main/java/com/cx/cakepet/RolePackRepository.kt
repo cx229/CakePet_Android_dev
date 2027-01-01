@@ -49,6 +49,13 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         }
     } catch (_: Exception) { return skeleton }
     val root = try { parseJsonc(raw).also { RolePackMigration.migrate(it); PackSpace.normalize(it) } } catch (_: Exception) { return skeleton }
+    return packFromManifest(skeleton, root)
+}
+
+/** Modern previews dispatch authored events directly. Building every legacy
+ * settings mapping walks the entire function tree once per path. */
+internal fun packFromManifest(skeleton: SpritePack, root: JSONObject, preview: Boolean = false): SpritePack {
+    val base = skeleton.base
     val functionConfig = root.takeIf(FunctionAvailability::isConfigured)
     return skeleton.copy(
         id = if (root.has("id")) root.optString("id", base) else base,
@@ -57,7 +64,7 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         sourceRes = root.optInt("sourceRes", 1000).coerceAtLeast(1),
         name = if (root.has("name")) root.optString("name", "") else "",
         shortName = if (root.has("shortName")) root.optString("shortName", "") else "",
-        functions = parseFunctions(root),
+        functions = if (preview && functionConfig != null) emptyMap() else parseFunctions(root),
         thinking = PackThinking.parse(root),
         functionConfig = functionConfig
     )

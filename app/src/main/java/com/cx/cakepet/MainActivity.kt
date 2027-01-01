@@ -26,6 +26,8 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import androidx.recyclerview.widget.DiffUtil
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -129,23 +131,13 @@ class MainActivity : AppCompatActivity() {
         PetService.onActiveRolesChanged = {
             runOnUiThread { if (::binding.isInitialized && !isFinishing && !isDestroyed) refreshCards() }
         }
-        // The editor may have committed a new version of a pack while this page was paused.
-        // Only invalidate engines whose source pack actually changed.
-        previewMgrCache.keys.toList().forEach { id ->
-            if (previewMgrVersions[id] != RolePackEditing.revision(id)) previewMgrCache.remove(id)
-        }
-        previewPlayers.values.forEach { it.stop() }
-        previewPlayers.clear()
         if (initialRoleCheckFinished) buildRoleCards()
-        // Each card applies its own presentation state (animated / still / summoned).
-        // Do not unconditionally restart placeholders or static previews here.
     }
 
     override fun onPause() {
         // 取消注册，避免泄漏/对已销毁页面回调。
         PetService.onActiveRolesChanged = null
-        // 停止预览播放器，避免后台持续解码/刷新。
-        previewPlayers.values.forEach { it.stop() }
+        homeLoad?.cancel()
         super.onPause()
     }
 
@@ -189,9 +181,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 为每个首页实例构建一张卡片（实例绑定素材模板，但配置按 instanceId 完全独立）。 */
+    private var homeLoad: kotlinx.coroutines.Job? = null
     private fun buildRoleCards() {
-        homeAdapter.submit(RoleStore.getHomeRoles(this))
-        refreshCards()
+        homeLoad?.cancel()
+        homeLoad = lifecycleScope.launch {
+            val list = withContext(Dispatchers.IO) { RoleStore.homeRolesFlow(applicationContext).first() }
+            homeAdapter.submit(list)
+            refreshCards()
+        }
     }
 
     /** 状态文字：实时圈圈（●已召唤/○未召唤）+ 真实作者署名（与素材管理页一致）。作者为空兜底「未知作者」。 */
@@ -201,40 +198,23 @@ class MainActivity : AppCompatActivity() {
         return circle + by
     }
 
-    /** Render this instance's preview according to global preferences and active status. */
-    private fun applyHomePreview(active: Boolean,
-                                 thumb: ImageView, player: PreviewPlayer) {
-        val source = PersonalizationPrefs.previewSource(this)
-        val visible = source != PersonalizationPrefs.BLANK
-        val away = visible && active &&
-            PersonalizationPrefs.homePreviewMode(this) == PersonalizationPrefs.DYNAMIC
-        when {
-            !visible -> player.showBlank()
-            away -> player.startSummonedPreview()
-            else -> player.start(source)
-        }
-        val canPat = visible && !away && PersonalizationPrefs.previewPat(this)
-        thumb.setOnClickListener(if (canPat) View.OnClickListener { player.triggerPat() } else null)
-        thumb.isClickable = canPat
-        if (!away) thumb.contentDescription = "角色预览"
+    private fun bindPresentation(holder: HomeAdapter.VH, inst: HomeRoleInstance) {
+        val role = RoleRegistry.byId(inst.templateId)
+        val active = PetService.instance?.isRoleActive(inst.instanceId) == true
+        holder.name?.text = inst.displayName.takeIf { it.isNotBlank() } ?: role?.displayName ?: "未知角色"
+        holder.status?.text = buildStatusText(active, role?.authors.orEmpty())
+        holder.summon?.text = if (active) "归位" else "召唤"
+        holder.recall?.visibility = if (active) View.VISIBLE else View.GONE
+        val away = active && PersonalizationPrefs.homePreviewMode(this) == PersonalizationPrefs.DYNAMIC
+        holder.preview?.bind(role, inst.instanceId, summoned = away)
     }
 
-    /** 依据当前已召唤角色刷新各卡片状态（仅更新可见项的文字/按钮，不重建列表）。 */
     private fun refreshCards() {
-        val svc = PetService.instance
-        for (i in homeRoles.indices) {
-            // 列表内只有角色卡片，「+」不在列表里，故 position 即数据索引，无需偏移。
-            val holder = binding.roleList.findViewHolderForAdapterPosition(i) as? HomeAdapter.VH ?: continue
-            val inst = homeRoles[i]
-            val activeHere = svc?.isRoleActive(inst.instanceId) == true
-            val authors = RoleRegistry.byId(inst.templateId)?.authors ?: emptyList()
-            holder.status?.text = buildStatusText(activeHere, authors)
-            holder.summon?.text = if (activeHere) "归位" else "召唤"
-            // 未召唤：召回 GONE → 召唤独占全宽；已召唤：归位与召回各占一半（XML 中两者 weight=1）。
-            holder.recall?.visibility = if (activeHere) View.VISIBLE else View.GONE
-            val thumb = holder.thumb
-            val player = previewPlayers[inst.instanceId]
-            if (thumb != null && player != null) applyHomePreview(activeHere, thumb, player)
+        val list = binding.roleList
+        for (i in 0 until list.childCount) {
+            val holder = list.getChildViewHolder(list.getChildAt(i)) as? HomeAdapter.VH ?: continue
+            val inst = homeRoles.getOrNull(holder.bindingAdapterPosition) ?: continue
+            if (holder.instId == inst.instanceId) bindPresentation(holder, inst)
         }
     }
 
@@ -253,62 +233,40 @@ class MainActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val inst = homeRoles[position]
             holder.instId = inst.instanceId
-            val ctx = holder.itemView.context
-            // 显示实例的「已改名」名称（resolveDisplayName 先取实例改名，回落素材包名），而非模板名。
-            // 仅角色卡片布局含这些视图；若取不到说明布局异常，放弃绑定该卡片。
-            val name = holder.name ?: return
-            val thumb = holder.thumb ?: return
-            val status = holder.status ?: return
-            val summon = holder.summon ?: return
-            val settings = holder.settings ?: return
-            val recall = holder.recall ?: return
-            // 取素材模板（用于作者署名与动态预览）；可能为空，下面分别判空。
-            val role = RoleRegistry.byId(inst.templateId)
-            name.text = RoleStore.resolveDisplayName(ctx, inst.instanceId)
-            // 绑定「是否召唤」状态文字（在视图创建时即写入，避免 RecyclerView 异步建 Holder
-            // 导致 refreshCards 取不到 Holder 而漏写——这是之前状态副标题不显示的根因）。
-            // 圈圈（●/○ 实时召唤指示）+ 真实作者署名「by xxx, xxx」，与素材管理页一致。
-            val svc = PetService.instance
-            val activeHere = svc?.isRoleActive(inst.instanceId) == true
-            status.text = buildStatusText(activeHere, role?.authors ?: emptyList())
-            summon.text = if (activeHere) "归位" else "召唤"
-            recall.visibility = if (activeHere) View.VISIBLE else View.GONE
-            // 动态预览：每实例一个播放器（静坐一遍 → 之后随机动作循环）。管理器按模板 id 共享。
-            if (role != null) {
-                val mgr = previewMgrCache.getOrPut(role.id) {
-                    ImageModeManager(ctx, buildSpritePackForRole(ctx, role)).also {
-                        previewMgrVersions[role.id] = RolePackEditing.revision(role.id)
-                    }
-                }
-                val player = PreviewPlayer(mgr, thumb, ctx.resources.displayMetrics.density)
-                previewPlayers[inst.instanceId]?.stop()
-                previewPlayers[inst.instanceId] = player
-                applyHomePreview(activeHere, thumb, player)
-            }
+            if (holder.itemView.isAttachedToWindow) bindPresentation(holder, inst)
             val iid = inst.instanceId
-            summon.setOnClickListener { onSummon(iid) }
-            settings.setOnClickListener { onSettings(iid) }
-            recall.setOnClickListener { onRecall(iid) }
+            holder.summon?.setOnClickListener { onSummon(iid) }
+            holder.settings?.setOnClickListener { onSettings(iid) }
+            holder.recall?.setOnClickListener { onRecall(iid) }
+        }
+
+        override fun onViewAttachedToWindow(holder: VH) {
+            homeRoles.getOrNull(holder.bindingAdapterPosition)?.let { bindPresentation(holder, it) }
         }
 
         override fun onViewRecycled(holder: VH) {
-            val id = holder.instId
-            if (id.isNotEmpty()) {
-                previewPlayers[id]?.stop()
-                previewPlayers.remove(id)
-            }
+            holder.preview?.clear()
+            holder.instId = ""
         }
 
-        /** 提交新列表（加入/重命名后刷新）。 */
         fun submit(list: List<HomeRoleInstance>) {
+            if (list == homeRoles) return
+            val changes = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize() = homeRoles.size
+                override fun getNewListSize() = list.size
+                override fun areItemsTheSame(old: Int, new: Int) =
+                    homeRoles[old].instanceId == list[new].instanceId
+                override fun areContentsTheSame(old: Int, new: Int) = homeRoles[old] == list[new]
+            })
             homeRoles.clear()
             homeRoles.addAll(list)
-            notifyDataSetChanged()
+            changes.dispatchUpdatesTo(this)
         }
 
         /** 拖拽重排：仅角色卡片区间（列表内无「+」卡片，position 即数据索引）。 */
         fun move(from: Int, to: Int) {
             if (from == to) return
+            homeLoad?.cancel()
             val it = homeRoles.removeAt(from)
             homeRoles.add(to, it)
             notifyItemMoved(from, to)
@@ -325,6 +283,7 @@ class MainActivity : AppCompatActivity() {
             var instId: String = ""
             // 角色卡片布局才有这些视图；末尾「+」footer 卡片布局无这些 id，故可空。
             val thumb: ImageView? = itemView.findViewById(R.id.role_thumb)
+            internal val preview = thumb?.let { PagePreview(this@MainActivity, it) }
             val name: TextView? = itemView.findViewById(R.id.role_name)
             val status: TextView? = itemView.findViewById(R.id.role_status)
             val summon: Button? = itemView.findViewById(R.id.btn_summon)
@@ -379,12 +338,6 @@ class MainActivity : AppCompatActivity() {
             putExtra("role_id", instanceId)
         })
     }
-
-    /** 预览图管理器缓存（按模板 id 共享，避免每次重建解析 modes.json / 重算统一画布）。 */
-    private val previewMgrCache = mutableMapOf<String, ImageModeManager>()
-    private val previewMgrVersions = mutableMapOf<String, Long>()
-    /** 每实例一个动态预览播放器（静坐一遍 → 之后随机模式循环）。 */
-    private val previewPlayers = mutableMapOf<String, PreviewPlayer>()
 
     /** 首页角色实例列表（Adapter 直接复用，便于拖拽重排）。 */
     private val homeRoles = mutableListOf<HomeRoleInstance>()

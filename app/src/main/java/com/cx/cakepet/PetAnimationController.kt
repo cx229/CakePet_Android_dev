@@ -70,6 +70,15 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private var renderQueue: RigPlayback? = null
     internal fun cancelRendering() { renderQueue?.cancel() }
     internal fun previewWait(): Long = if (frozenDisplay) 500L else clip?.previewWait() ?: 100L
+    internal fun requestPreview(show: (Bitmap?) -> Unit) {
+        val cursor = clip
+        if (cursor == null || cursor.skeletal) {
+            requestBitmap(show = show)
+            return
+        }
+        val queue = renderQueue ?: RigPlayback().also { renderQueue = it }
+        cursor.requestPicture(queue) { if (clip === cursor) show(it) }
+    }
     internal fun requestBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f, show: (Bitmap?) -> Unit) {
         val cursor = clip
         if (cursor == null || !cursor.skeletal) {

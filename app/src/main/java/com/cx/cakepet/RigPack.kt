@@ -62,7 +62,9 @@ internal class RigPack(
         return file.inputStream()
     }
 
-    @Synchronized private fun load(out: ByteBuffer): Boolean {
+    @Synchronized private fun load(out: ByteBuffer, reload: Boolean = false): Boolean {
+        // Diagnostics and preview preparation can request the same model at once.
+        if (opened && !reload) return true
         val models = JSONObject()
         val modes = root.getJSONObject("modes")
         val paths = mutableSetOf<String>()
@@ -89,7 +91,7 @@ internal class RigPack(
         out.clear()
         if (!opened && !load(out)) return -3
         val n = RigNative.execute(input, out)
-        return if (n == -1 && load(out)) RigNative.execute(input, out) else n
+        return if (n == -1 && load(out, reload = true)) RigNative.execute(input, out) else n
     }
 
     private fun request(op: Int, name: String): ByteBuffer {

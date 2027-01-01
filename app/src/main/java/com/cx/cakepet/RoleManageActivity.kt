@@ -202,6 +202,7 @@ class RoleManageActivity : AppCompatActivity() {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from < 0 || to < 0 || from !in adapter.items.indices || to !in adapter.items.indices) return false
+                listJob?.cancel()
                 adapter.move(from, to)
                 return true
             }
@@ -222,22 +223,21 @@ class RoleManageActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         // Material edits make only affected cached preview engines stale.
-        adapter.invalidateChangedPreviews()
-        RoleRegistry.refreshUserRoles(this)
+        adapter.invalidateChangedIssues()
         loadList()
     }
 
-    override fun onPause() {
-        adapter.stopAll()
-        super.onPause()
-    }
-
     /** 重建素材模板列表（按素材页持久化顺序；导入/删除/重排后刷新）。预览播放器由适配器自管。 */
+    private var listJob: kotlinx.coroutines.Job? = null
     private fun loadList() {
-        adapter.stopAll()
-        // 计数一次性读入：getHomeRoles 是 runBlocking 的 DataStore 读，不能在 bind 里逐项调用。
-        val counts = RoleStore.getHomeRoles(this).groupingBy { it.templateId }.eachCount()
-        adapter.submit(RoleStore.orderedCatalog(this), counts)
+        listJob?.cancel()
+        listJob = lifecycleScope.launch {
+            val (roles, counts) = withContext(Dispatchers.IO) {
+                val counts = RoleStore.getHomeRoles(applicationContext).groupingBy { it.templateId }.eachCount()
+                RoleStore.orderedCatalog(applicationContext) to counts
+            }
+            adapter.submit(roles, counts)
+        }
     }
 
     /** 拖拽落定后持久化素材页的模板顺序（仅本页展示用，与首页实例排序互不干扰）。 */
@@ -261,6 +261,7 @@ class RoleManageActivity : AppCompatActivity() {
         Toast.makeText(this, "已加入：${role.displayName}", Toast.LENGTH_SHORT).show()
         // 实时更新该卡片的已加入数量（局部刷新，预览动画不中断）。
         adapter.updateCount(role.id, adapter.countFor(role.id) + 1)
+        if (listJob?.isActive == true) loadList()
     }
 
     /** 从本机选择 .zip 角色素材包导入：
@@ -465,9 +466,6 @@ class RoleManageActivity : AppCompatActivity() {
     inner class CatalogAdapter : RecyclerView.Adapter<CatalogAdapter.VH>() {
 
         val items = mutableListOf<RoleDescriptor>()
-        private val players = mutableMapOf<String, PreviewPlayer>()
-        private val mgrCache = mutableMapOf<String, ImageModeManager>()
-        private val mgrVersions = mutableMapOf<String, Long>()
         private val issueCache=mutableMapOf<String,Pair<Long,List<PackDiagnostics.Issue>>>()
         private val scanningIssues=mutableSetOf<Pair<String,Long>>()
         private fun cachedIssues(role:RoleDescriptor):List<PackDiagnostics.Issue> {
@@ -486,11 +484,8 @@ class RoleManageActivity : AppCompatActivity() {
             }
             return emptyList()
         }
-        fun invalidateChangedPreviews() {
+        fun invalidateChangedIssues() {
             issueCache.keys.toList().forEach { id -> if(issueCache[id]?.first!=RolePackEditing.revision(id)) issueCache.remove(id) }
-            mgrCache.keys.toList().forEach { id ->
-                if (mgrVersions[id] != RolePackEditing.revision(id)) mgrCache.remove(id)
-            }
         }
         /** templateId → 已加入首页的实例数量（由 loadList 一次性读入，不随 bind 逐项查盘）。 */
         private val counts = mutableMapOf<String, Int>()
@@ -525,11 +520,6 @@ class RoleManageActivity : AppCompatActivity() {
             notifyItemMoved(from, to)
         }
 
-        fun stopAll() {
-            players.values.forEach { it.stop() }
-            players.clear()
-        }
-
         override fun getItemCount(): Int = items.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -553,10 +543,8 @@ class RoleManageActivity : AppCompatActivity() {
         override fun onBindViewHolder(holder: VH, position: Int) {
             val role = items[position]
             holder.roleId = role.id
-            val ctx = holder.itemView.context
             // 仅素材卡片布局含这些视图。
             val name = holder.name ?: return
-            val thumb = holder.thumb ?: return
             name.text = role.displayName
             holder.bindIssues(role,cachedIssues(role))
             // 已加入首页的实例数量：小号灰字紧跟标题后实时显示（如 "(2)"）。
@@ -573,23 +561,7 @@ class RoleManageActivity : AppCompatActivity() {
                 }
             }
 
-            // 复用/重建该模板的预览播放器（静坐一遍 → 之后随机动作循环）。
-            players[role.id]?.stop()
-            val mgr = mgrCache.getOrPut(role.id) {
-                ImageModeManager(ctx, buildSpritePackForRole(ctx, role)).also {
-                    mgrVersions[role.id] = RolePackEditing.revision(role.id)
-                }
-            }
-            val player = PreviewPlayer(mgr, thumb, ctx.resources.displayMetrics.density)
-            players[role.id] = player
-            val source = PersonalizationPrefs.previewSource(ctx)
-            player.start(source)
-            val allowPat = source != PersonalizationPrefs.BLANK &&
-                PersonalizationPrefs.previewPat(ctx)
-            thumb.setOnClickListener(if (allowPat) View.OnClickListener {
-                player.triggerPat()
-            } else null)
-            thumb.isClickable = allowPat
+            holder.preview?.bind(role, role.id)
 
             // 删除统一置于更多菜单，预装模板通过弹窗提示不可删除。
             holder.itemView.setOnClickListener {
@@ -599,11 +571,7 @@ class RoleManageActivity : AppCompatActivity() {
         }
 
         override fun onViewRecycled(holder: VH) {
-            val id = holder.roleId
-            if (id.isNotEmpty()) {
-                players[id]?.stop()
-                players.remove(id)
-            }
+            holder.preview?.clear()
         }
 
         inner class VH(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -611,6 +579,7 @@ class RoleManageActivity : AppCompatActivity() {
             // 视图字段可空：布局稳定含这些 id，但保留空安全以稳妥。
             val thumb: ImageView? = itemView.findViewById(R.id.role_thumb)
             val name: TextView? = itemView.findViewById(R.id.role_name)
+            internal val preview = thumb?.let { PagePreview(this@RoleManageActivity, it) }
             val count: TextView? = itemView.findViewById(R.id.role_count)
             private val titleRow: LinearLayout? = itemView.findViewById(R.id.role_title_row)
             private var issueView:TextView?=null

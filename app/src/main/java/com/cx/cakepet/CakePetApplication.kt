@@ -22,7 +22,10 @@ class CakePetApplication : Application() {
         super.onTrimMemory(level)
         // The floating pet still needs its poses when the settings UI goes away.
         if (level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN &&
-            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) RigFrames.clear()
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            RigFrames.clear()
+            PageMaterials.clear()
+        }
     }
 
     override fun onCreate() {

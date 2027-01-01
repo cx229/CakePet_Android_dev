@@ -24,6 +24,11 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -341,7 +346,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private lateinit var scroll: ScrollView
     private lateinit var titleText: TextView
     private lateinit var subtitleText: TextView
-    private var homePreviewPlayer: PreviewPlayer? = null
+    private var homePreview: PagePreview? = null
+    private var homeScan: kotlinx.coroutines.Job? = null
+    private var pageManifest: PageManifest? = null
+    private var importReport: JSONObject? = null
+
+    private fun stopHome() {
+        homeScan?.cancel()
+        homeScan = null
+        homePreview?.clear()
+        homePreview = null
+    }
     private val expandedResourceFolders = mutableSetOf<String>()
     private var screen = "home"
     private data class EditorPage(val name: String, val mode: String, val scrollY: Int)
@@ -964,15 +979,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
         super.onCreate(state)
         if (linkedMode) { setupLinkedOverlay(); return }
         id = intent.getStringExtra("role_id") ?: run { finish(); return }
-        try {
-            draft = RolePackEditing.draft(this, id)
-            val name = RoleRegistry.byId(id)?.displayName ?: id
-            root = RolePackEditing.prepareEditable(draft, id, name, persist = false)
-        } catch (e: Exception) {
-            Toast.makeText(this, e.message ?: "打开失败", Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
         setContentView(R.layout.activity_role_pack_editor)
         findViewById<View>(R.id.status_bar_spacer).apply {
             layoutParams.height = getStatusBarHeight()
@@ -1004,19 +1010,57 @@ open class RolePackEditorActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = navigateBack()
         })
+        titleText.text = "素材包编辑"
+        val name = RoleRegistry.byId(id)?.displayName ?: id
+        subtitleText.text = name
+        panel.addView(ProgressBar(this), LinearLayout.LayoutParams(px(32), px(32)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        })
+        val app = applicationContext
+        lifecycleScope.launch {
+            val loaded = try {
+                withContext(Dispatchers.IO) {
+                    val directory = RolePackEditing.draft(app, id)
+                    val file = File(directory, "modes.jsonc")
+                    val raw = if (file.isFile) file.readText() else ""
+                    val editable = RolePackEditing.prepareEditable(directory, id, name,
+                        persist = false, manifestText = raw)
+                    Triple(directory, PageManifest(editable, raw), RolePackNormalizer.report(directory))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Toast.makeText(this@RolePackEditorActivity, e.message ?: "打开失败", Toast.LENGTH_LONG).show()
+                finish()
+                return@launch
+            }
+            if (isFinishing || isDestroyed) return@launch
+            draft = loaded.first
+            pageManifest = loaded.second
+            root = loaded.second.root
+            importReport = loaded.third
+            openInitialPage()
+        }
+    }
+
+    private fun openInitialPage() {
         val initialMode = intent.getStringExtra("initial_mode_id")
         val initialFunction = intent.getStringExtra("initial_function_path")
-        home()
-        if (intent.getBooleanExtra("initial_thinking_resources", false)) thinkingResources()
-        if (intent.getBooleanExtra("initial_functions_page", false)) functions()
-        if (intent.getBooleanExtra("initial_modes_page", false)) modes()
+        var direct = false
+        if (intent.getBooleanExtra("initial_thinking_resources", false)) { thinkingResources(); direct = true }
+        if (intent.getBooleanExtra("initial_functions_page", false)) { functions(); direct = true }
+        if (intent.getBooleanExtra("initial_modes_page", false)) { modes(); direct = true }
         if (!initialFunction.isNullOrBlank()) {
             val path = initialFunction.split("/")
-            functions()
+            if (screen != "functions") functions()
             functionDetails(path, functionAnimationsAt(path))
+            direct = true
         }
-        if (initialMode != null && root.optJSONObject("modes")?.has(initialMode) == true)
+        if (initialMode != null && root.optJSONObject("modes")?.has(initialMode) == true) {
             showMode(initialMode)
+            direct = true
+        }
+        if (!direct) home()
     }
     override fun onResume() {
         super.onResume()
@@ -1039,8 +1083,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         detailPreviewTasks.values.toList().forEach { handler.removeCallbacks(it) }
         detailPreviewTasks.clear()
         previewRefreshers.clear()
-        homePreviewPlayer?.stop()
-        homePreviewPlayer = null
+        stopHome()
         super.onDestroy()
     }
     private fun currentPageScrollY(): Int = modePageRecycler?.scrollY ?: scroll.scrollY
@@ -1154,7 +1197,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         })
     }
 
-    private fun menuCard(title: String, note: String, iconRes: Int, danger: Boolean = false, click: () -> Unit) {
+    private fun menuCard(title: String, note: String, iconRes: Int, danger: Boolean = false, index: Int = -1, click: () -> Unit) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1187,7 +1230,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         })
         card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
         card.addView(text("›", 24f))
-        panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply {
+        panel.addView(card, index, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = px(8)
         })
     }
@@ -1226,8 +1269,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         scroll.visibility = View.VISIBLE
         scroll.setPadding(scroll.paddingLeft, scroll.paddingTop, scroll.paddingRight, 0)
         stopAnimation()
-        homePreviewPlayer?.stop()
-        homePreviewPlayer = null
+        stopHome()
         val pageChanged = screen != dest
         if (!restoringPage && pageChanged)
             pageHistory.addLast(EditorPage(screen, modeId, currentPageScrollY()))
@@ -1291,11 +1333,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             if (dialog in navigationDialogs) refresh()
             else modeChainPickerRefreshers.remove(dialog)
         }
-        if (!linkedMode && screen == "home") {
-            homePreviewPlayer?.stop()
-            homePreviewPlayer = null
-            home()
-        }
+        if (!linkedMode && screen == "home") home()
         if (linkedMode) linkedTreeContainer?.let { tree ->
             tree.removeAllViews()
             renderV2LinkedCards(tree)
@@ -1703,7 +1741,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val names = RigPresets.palettes(this).keys().asSequence().toList()
                     optionsDialog("切换形象模板", names) { i ->
                         change { RigPresets.apply(this, it, names[i]) }
-                        home()
                     }
                 }
                 "专属食物" -> {
@@ -1731,7 +1768,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             } else {
                                 val next = JSONObject(input.text.toString())
                                 change { it.put("appearance", next) }
-                                home()
                             }
                         }
                         save
@@ -1746,7 +1782,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val form = json.optJSONObject("appearance") ?: JSONObject().also { json.put("appearance", it) }
             update(form)
         }
-        home()
     }
 
     private fun appearanceFields(colors: Boolean) {
@@ -1915,28 +1950,29 @@ open class RolePackEditorActivity : AppCompatActivity() {
         panel.addView(previewColumn, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = px(10)
         })
-        RoleRegistry.byId(id)?.let { role ->
-            runCatching {
-                val mgr = ImageModeManager(this, buildSpritePackForRole(this, role))
-                PreviewPlayer(mgr, preview, resources.displayMetrics.density)
-            }.onSuccess { player ->
-                homePreviewPlayer = player
-                val previewSource = PersonalizationPrefs.previewSource(this)
-                player.start(previewSource)
-                val allowPat = previewSource != PersonalizationPrefs.BLANK &&
-                    PersonalizationPrefs.previewPat(this)
-                preview.setOnClickListener(if (allowPat) View.OnClickListener {
-                    player.triggerPat()
-                } else null)
-                preview.isClickable = allowPat
+        val snapshot = pageManifest?.takeIf { it.root === root }
+            ?: PageManifest(root).also { pageManifest = it }
+        val role = RoleRegistry.byId(id)
+        homePreview = PagePreview(this, preview).also { it.bind(role, id, manifest = snapshot) }
+        val version = PageVersion(id, id, RoleSource.FILES)
+        val app = applicationContext
+        homeScan = lifecycleScope.launch {
+            val issues = try {
+                PageMaterials.issues(app, version, snapshot)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                listOf(PackDiagnostics.Issue("素材包", e.message ?: "无法完成检查"))
+            }
+            if (screen != "home" || snapshot.root !== root || !version.current() || isFinishing) return@launch
+            if (issues.isNotEmpty()) {
+                menuCard("素材包异常", "共 ${issues.size} 项，点击查看具体问题",
+                    android.R.drawable.ic_dialog_alert, index = 1) {
+                    PackDiagnostics.show(this@RolePackEditorActivity, roleName, issues)
+                }
             }
         }
-        val allIssues=diagnostics().all()
-        if(allIssues.isNotEmpty()) {
-            menuCard("素材包异常","共 ${allIssues.size} 项，点击查看具体问题",
-                android.R.drawable.ic_dialog_alert) { PackDiagnostics.show(this,roleName,allIssues) }
-        }
-        val report = RolePackNormalizer.report(draft)
+        val report = importReport
         if (report != null) {
             val issues = report.optJSONArray("issues")
             val repaired = (0 until (issues?.length() ?: 0)).count {
@@ -2021,7 +2057,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             .filter { it.isNotEmpty() }.forEach { arr.put(it) }
                     })
                 }
-                home()
             }
             save
         }
