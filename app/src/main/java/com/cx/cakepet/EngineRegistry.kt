@@ -724,6 +724,7 @@ internal class EngineRegistry {
     internal var isPresentationProtected: (() -> Boolean)? = null
     // Engine-owned completion is independent of the authored interrupt option.
     internal var isEngineReactionActive: (() -> Boolean)? = null
+    internal var playIdle: ((List<String>, JSONObject, Double) -> Boolean)? = null
     internal var animationSerial: (() -> Long)? = null
     internal var releaseAnimation: (() -> Unit)? = null
     internal var releaseThinking: (() -> Unit)? = null

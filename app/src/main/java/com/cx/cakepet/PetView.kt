@@ -810,6 +810,9 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.flying") { flying }
             registry.isPresentationProtected = imageManager::isPlayingForced
             registry.isEngineReactionActive = ::hasEngineReaction
+            registry.playIdle = { modes,definition,mood ->
+                imageManager.playIdle(modes,definition,mood,physics.isClimbing)
+            }
             registry.animationSerial = { imageManager.configuredPlaybackSerial }
             registry.releaseAnimation = imageManager::releaseConfiguredPresentation
             registry.releaseThinking = {

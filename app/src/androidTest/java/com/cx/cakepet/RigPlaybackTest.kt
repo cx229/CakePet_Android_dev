@@ -27,6 +27,42 @@ class RigPlaybackTest {
         return pixels.count { (it ushr 24) > 32 } > 32
     }
 
+    @Test fun stableIdleResumesAfterOneAccentAndUsesAvailableRestArt() {
+        val definition=rigDoc().getJSONObject("variables").getJSONObject("mood")
+        definition.getJSONObject("idleRhythm").put("accentChance",1.0)
+        val rhythm=IdleRhythm(kotlin.random.Random(23))
+        val modes=listOf("静坐","趴着","摇头","宕机")
+        fun choose()=rhythm.choose(modes,definition,0.0,false){ it in modes }
+        val first=choose()
+        assertEquals("静坐",first.mode)
+        assertTrue(first.holdMs in 16000L..32000L)
+        assertEquals("摇头",choose().mode)
+        assertTrue(choose().mode in listOf("静坐","趴着"))
+        rhythm.advance(91000)
+        assertEquals("趴着",choose().mode)
+        assertEquals("探头",rhythm.choose(listOf("探头","宕机-探头"),definition,-8.0,false){true}.mode)
+        val controller=PetAnimationController(manager())
+        assertTrue(controller.playIdle(modes,definition,0.0,false))
+        val serial=controller.configuredPlaybackSerial
+        assertTrue(controller.playIdle(modes,definition,0.0,false))
+        assertEquals(serial,controller.configuredPlaybackSerial)
+        assertTrue(controller.playConfiguredMode(listOf("摸摸头"),true))
+        assertEquals("摸摸头",controller.getMode())
+    }
+
+    @Test fun idleUpgradePreservesEditedFollowUpAndRunsOnce() {
+        val doc=rigDoc()
+        doc.remove("idleEdition")
+        val mood=doc.getJSONObject("variables").getJSONObject("mood")
+        mood.remove("idleRhythm")
+        val shake=doc.getJSONObject("modes").getJSONObject("摇头")
+        shake.put("nextMode","高兴")
+        assertTrue(PresetUpgrade.upgradeIdle(doc,rigDoc()))
+        assertTrue(mood.has("idleRhythm"))
+        assertEquals("高兴",doc.getJSONObject("modes").getJSONObject("摇头").getString("nextMode"))
+        assertFalse(PresetUpgrade.upgradeIdle(doc,rigDoc()))
+    }
+
     @Test fun sparsePresetsOnlyInstallSelectedArt() {
         for (name in RigPresets.palettes(ctx).keys()) {
             val dir = java.io.File(ctx.cacheDir, "preset-test-" + RolePackEditing.newId())

@@ -10,6 +10,21 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private var currentName = assets.leavesOf(*currentFunctionPath.toTypedArray()).randomOrNull() ?: ""
     private var normalFunctionPath = currentFunctionPath
     private var clip: ImageModeManager.ModeClip? = assets.createClip(currentName)
+    private val rhythm=IdleRhythm()
+    private var idleClip:ImageModeManager.ModeClip?=null
+    private var boundary=false
+    internal fun playIdle(options:List<String>,definition:org.json.JSONObject,mood:Double,wall:Boolean):Boolean {
+        val modes=options.filter(assets::isPlayableMode)
+        if("探头" !in modes && ("静坐" !in modes || "趴着" !in modes))return false
+        val active=idleClip!=null && idleClip===clip && !frozenDisplay
+        if(!active)rhythm.reset()
+        if(active && !boundary && rhythm.same(modes,wall))return true
+        val pick=rhythm.choose(modes,definition,mood,wall,assets::supplementalIdle)
+        if(!playConfiguredMode(listOf(pick.mode),false))return false
+        idleClip=clip
+        clip?.setIdleTarget(pick.holdMs)
+        return true
+    }
     private var forced = false
     private var forcedReturn: String? = null
     private var forcedStart: String? = null
@@ -193,6 +208,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
     private fun startConfiguredMode(modes: List<String>, forcedPlayback: Boolean, avoidCurrent: Boolean = false,meal:MealLook?=null): Boolean {
         val candidates = modes.filter { assets.isPlayableMode(it) }
         val selected = (if (avoidCurrent) candidates.filter { it != getMode() }.ifEmpty { candidates } else candidates).randomOrNull() ?: return false
+        idleClip=null
         configuredPlaybackSerial++
         if (forcedPlayback) playOnce(selected) else {
             forced = false
@@ -276,6 +292,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (forced) return
         val next = assets.createClip(id) ?: return
         mealContext=null
+        idleClip=null
         clip = next
         frozenDisplay = false
         currentFunctionPath = consumeFunction(id)
@@ -389,6 +406,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         if (frozenDisplay) return ImageModeManager.FrameStep(false)
         val current = clip ?: return ImageModeManager.FrameStep(false)
         // Physical flight never pauses a Mode's own frame timer or nextMode chain.
+        if(current===idleClip)rhythm.advance(dtMs.coerceAtLeast(0))
         val previousCycle = current.debugCycleCount
         val step = current.advance(dtMs)
         val loopBoundary = current.isInfiniteLoop && current.debugCycleCount != previousCycle
@@ -425,7 +443,8 @@ class PetAnimationController(private val assets: ImageModeManager) {
             }
             closeObservedChain()
             if (endMode == null && onConfiguredSelection != null) {
-                val selected = onConfiguredSelection?.invoke() == true
+                boundary=true
+                val selected=try { onConfiguredSelection?.invoke()==true } finally { boundary=false }
                 if (!selected) { frozenDisplay = true; frameMotionPending = false }
                 return ImageModeManager.FrameStep(selected || step.visualChanged || step.changed)
             }

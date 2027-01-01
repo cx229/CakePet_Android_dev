@@ -12,6 +12,7 @@
   "note": "白酥是 CakePet 的基础模板，保留了纯白毛色和黑色圆眼。\n角色体型源自“芝麻球促销（_半江离）”。",
   "usage": "默认道具：小鱼干。\n专属装饰：无，保留白酥原本的素净外形。\n专属动作：暂无。",
   "gestureSchema": 1,
+  "idleEdition": 1,
   "variables": {
     "pat_count": {
       "name": "摸头次数",
@@ -19,6 +20,14 @@
       "default": 0
     },
     "mood": {
+      "idleRhythm": {
+        "steadyMs": [16000, 32000],
+        "restAfterMs": 90000,
+        "restModes": ["香箱睡", "趴着睡", "盘成一团"],
+        "wakeModes": ["醒来", "伸懒腰"],
+        "lowMoodOnly": ["宕机", "炸毛", "宕机-探头"],
+        "accentChance": 0.35
+      },
       "min": -10,
       "max": 10,
       "idlePools": [
@@ -1044,7 +1053,14 @@
           "type": "variable.set",
           "variable": "mood",
           "operation": "add",
-          "value": 1
+          "value": 1,
+          "conditions": {
+            "compare": [
+              "[self.vars.pat_count]",
+              "==",
+              1
+            ]
+          }
         },
         {
           "type": "actions.priority",
@@ -1146,6 +1162,12 @@
                   "variable": "pat_count",
                   "operation": "set",
                   "value": 0
+                },
+                {
+                  "type": "variable.set",
+                  "variable": "mood",
+                  "operation": "subtract",
+                  "value": 2
                 }
               ]
             },
@@ -1208,12 +1230,6 @@
                       "max": 4000
                     }
                   }
-                },
-                {
-                  "type": "variable.set",
-                  "variable": "mood",
-                  "operation": "subtract",
-                  "value": 3
                 }
               ]
             },
@@ -1280,12 +1296,6 @@
                       "max": 4000
                     }
                   }
-                },
-                {
-                  "type": "variable.set",
-                  "variable": "mood",
-                  "operation": "add",
-                  "value": 3
                 }
               ]
             },
@@ -1353,8 +1363,19 @@
               ]
             }
           ]
+        },
+        {
+          "type": "timer.start",
+          "timer": "连续摸头",
+          "seconds": 8
         }
       ]
+    },
+    "f_pat_window": {
+      "name": "连续摸头计数归零",
+      "groups": ["玩家交互"],
+      "conditions": {"signal": {"event": "timer.ended", "filters": [{"compare": ["[event.timer]", "==", "连续摸头"]}]}},
+      "actions": [{"type": "variable.set", "variable": "pat_count", "operation": "set", "value": 0}]
     },
     "f_pat_simple": {
       "name": "摸摸头－简单",
@@ -2820,11 +2841,10 @@
     "摸摸头": {
       "loopMode": "timed",
       "duration": {
-        "min": 2000,
-        "max": 4000
+        "min": 650,
+        "max": 1150
       },
       "finishCycle": true,
-      "nextMode": "摇头",
       "groups": [
         "摸摸头"
       ],
@@ -2880,7 +2900,6 @@
         "max": 1500
       },
       "finishCycle": true,
-      "nextMode": "生气",
       "groups": [
         "待机",
         "摸摸头"
@@ -3353,8 +3372,8 @@
     "摸摸头-探头": {
       "loopMode": "timed",
       "duration": {
-        "min": 3000,
-        "max": 4000
+        "min": 650,
+        "max": 1150
       },
       "finishCycle": true,
       "groups": [
@@ -4597,6 +4616,7 @@
     "f023",
     "f_food_unreachable",
     "f019",
+    "f_pat_window",
     "f_pat_simple",
     "f_food_create_three",
     "f_size_reset_four",

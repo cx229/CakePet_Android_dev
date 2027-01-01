@@ -140,6 +140,8 @@ class ImageModeManager(
         }
     }
     internal fun isPlayableMode(name: String): Boolean = isPlayableCandidate(name)
+    internal fun supplementalIdle(name:String):Boolean = isPlayableMode(name) &&
+        modes[name]?.let { it.loopMode!="infinite" && it.nextModeName==null }==true
     fun leavesOf(vararg path: String): List<String> =
         currentPack.functions[path.toList()].orEmpty().filter { name ->
             modes[name]?.frames?.isNotEmpty() == true &&
@@ -362,6 +364,15 @@ class ImageModeManager(
         private var frameDelay = def.frames[0].delay().coerceAtLeast(1L)
         private var timeElapsed = 0L
         private var timeTarget = sampleTimeTarget()
+        // Retiming is local to one stock idle selection, never the editor, menu or a custom chain.
+        internal fun setIdleTarget(holdMs:Long) {
+            if(def.loopMode!="timed" || def.nextModeName!=null)return
+            when (def.name) {
+                "静坐","探头"->if(holdMs>0 && def.durationMin==3000L && def.durationMax==25000L)timeTarget=holdMs
+                "趴着"->if(holdMs>0 && def.durationMin==1000L && def.durationMax==4000L)timeTarget=holdMs
+                "走路"->if(def.durationMin==1000L && def.durationMax==10000L)timeTarget=minOf(timeTarget,4000L)
+            }
+        }
         private var pendingFinish = false
         private var completedCycles = 0
         /** Read-only preview motion; each entered frame contributes once, as in PetView. */

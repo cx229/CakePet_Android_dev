@@ -25,7 +25,7 @@ internal class FunctionEngine(
             val band=pools.optJSONObject(i) ?: continue
             if(value !in band.optDouble("from")..band.optDouble("to"))continue
             val choices=band.optJSONArray("modes") ?: continue
-            if(choices.length()>0 && kotlin.random.Random.nextDouble()<.55)
+            if(choices.length()>0 && random.nextDouble()<.55)
                 return JSONObject(action.toString()).put("modes",choices)
         }
         return action
@@ -65,7 +65,11 @@ internal class FunctionEngine(
             else -> false
         }
         if (valid) userValues[name] = if(name=="mood" && candidate is Number && moodDefinition?.has("idlePools")==true)
-            candidate.toDouble().coerceIn(-10.0,10.0) else candidate
+            candidate.toDouble().let { value->
+                val low=moodDefinition?.optDouble("min",-10.0)?:-10.0
+                val high=moodDefinition?.optDouble("max",10.0)?:10.0
+                if(low<=high)value.coerceIn(low,high) else value
+            } else candidate
     }
     private fun resolve(value: Any?): Any? =
         if (value is RuntimeVariableStore.ObjectRef) (registry.queries[value.source] ?: variableStore.queries[value.source])?.read()?.firstOrNull { it["object"] === value.identity }
@@ -451,19 +455,23 @@ internal class FunctionEngine(
                         // turn a continuously satisfied state into a protected one-shot.
                         val basePlayback=if(stateOwned && type=="animation.set" && action.optBoolean("interrupt"))
                             JSONObject(action.toString()).put("interrupt",false) else action
-                        val playback=if(function=="f001" && type=="animation.set" && !explicit) moodChoice(basePlayback) else basePlayback
+                        val standby=function=="f001" && type=="animation.set" && !explicit
+                        val idle=moodDefinition?.takeIf { standby && it.optJSONObject("idleRhythm")!=null && registry.playIdle!=null }
+                        val playback=if(standby && idle==null) moodChoice(basePlayback) else basePlayback
                         val serial=registry.animationSerial?.invoke()
                         // An explicit reaction that actually runs replaces an earlier state selection.
                         val replaceStateAnimation = resource=="animation" && explicit && !explicitAnimationStarted && animationStarted
                         val queued=resource=="animation" && animationStarted && !replaceStateAnimation && registry.appendAnimation!=null
+                        val handledIdle=!queued && idle!=null && registry.playIdle?.invoke(
+                            EngineRegistry.animationModes(playback,context),idle,(userValues["mood"] as? Number)?.toDouble()?:0.0)==true
                         if (queued) {
                             registry.appendAnimation?.invoke(EngineRegistry.animationModes(playback, context), playback.optBoolean("interrupt"), playback.optBoolean("avoidCurrent"))
                         } else if (resource == "thinking" && thinkingStarted && registry.appendThinking != null) {
                             registry.appendThinking?.invoke(action)
-                        } else {
+                        } else if (!handledIdle) {
                             registry.actions.getValue(type).execute(playback, context)
                         }
-                        if(resource=="animation" && (queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
+                        if(resource=="animation" && (handledIdle || queued || serial==null || registry.animationSerial?.invoke()!=serial)) {
                             if(!animationStarted || replaceStateAnimation) animationOwners.clear()
                             if(stateOwned) animationOwners.add(function)
                             else if(explicit && registry.isPresentationProtected?.invoke()==true) freshReaction=true

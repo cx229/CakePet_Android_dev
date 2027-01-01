@@ -35,8 +35,52 @@ internal object PresetUpgrade {
             if(order!=null)for(i in order.length()-1 downTo 0)if(order.optString(i)==id)order.remove(i)
         }
     }
+    // Compare against the previous shipped values, never just names or IDs.
+    internal fun upgradeIdle(doc:JSONObject,stock:JSONObject):Boolean {
+        if(doc.has("idleEdition")||stock.optInt("idleEdition")!=1||doc.optString("id")!="baisu-rig"||
+            doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return false
+        val functions=doc.optJSONObject("functions")?:return false
+        val modes=doc.optJSONObject("modes")?:return false
+        val source=stock.getJSONObject("functions")
+        val defaults=stock.getJSONObject("variables").getJSONObject("mood")
+        doc.optJSONObject("variables")?.optJSONObject("mood")?.let { mood->
+            if(!mood.has("idleRhythm")&&same(functions.opt("f001"),source.opt("f001"))&&
+                same(mood.opt("idlePools"),defaults.opt("idlePools")))
+                mood.put("idleRhythm",defaults.getJSONObject("idleRhythm"))
+        }
+        val old=JSONObject(source.getJSONObject("f019").toString())
+        val actions=old.getJSONArray("actions")
+        actions.remove(3)
+        actions.getJSONObject(1).remove("conditions")
+        val branches=actions.getJSONObject(2).getJSONArray("actions")
+        val overload=branches.getJSONObject(0).getJSONArray("actions")
+        overload.remove(overload.length()-1)
+        for((index,op) in listOf(1 to "subtract",2 to "add"))
+            branches.getJSONObject(index).getJSONArray("actions").put(JSONObject()
+                .put("type","variable.set").put("variable","mood").put("operation",op).put("value",3))
+        if(!functions.has("f_pat_window")&&same(functions.opt("f019"),old)){
+            functions.put("f019",source.getJSONObject("f019"))
+            functions.put("f_pat_window",source.getJSONObject("f_pat_window"))
+            doc.optJSONArray("functionOrder")?.let { order->
+                if((0 until order.length()).none { order.optString(it)=="f_pat_window" })order.put("f_pat_window")
+            }
+        }
+        for(name in listOf("摸摸头","摸摸头-探头","摇头")){
+            val fresh=stock.getJSONObject("modes").getJSONObject(name)
+            val prior=JSONObject(fresh.toString())
+            if(name!="摇头")prior.put("duration",JSONObject().put("min",if(name=="摸摸头")2000 else 3000).put("max",4000))
+            if(name!="摸摸头-探头")prior.put("nextMode",if(name=="摸摸头")"摇头" else "生气")
+            if(same(prior,modes.opt(name)))modes.put(name,fresh)
+        }
+        doc.put("idleEdition",1)
+        return true
+    }
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
-        val legacy=upgradeRig(ctx,folder,doc)
+        val rigChanged=upgradeRig(ctx,folder,doc)
+        val legacy=if(doc.has("idleEdition")||doc.optString("id")!="baisu-rig")rigChanged else {
+            val fresh=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
+            upgradeIdle(doc,fresh) || rigChanged
+        }
         if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return legacy
         val functions=doc.optJSONObject("functions") ?: return legacy
         if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return legacy
