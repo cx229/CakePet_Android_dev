@@ -147,7 +147,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         setMeasuredDimension(w, w / 2 + dp(40f + chainLines(w) * 18f).toInt())
     }
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(resources.getColor(R.color.cp_preview_canvas, context.theme))
+        if(background==null)canvas.drawColor(resources.getColor(R.color.cp_preview_canvas, context.theme))
         val artHeight = width / 2f
         val side = (min(width.toFloat(), artHeight) - dp(50f)).coerceAtLeast(1f)
         val left = (width - side) / 2f
@@ -198,7 +198,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         paint.style = Paint.Style.FILL
         paint.color = resources.getColor(R.color.cp_preview_hud_text, context.theme)
         paint.textSize = 9f * scaled
-        listOf("比例参考：灰色虚线", "图片：蓝色边框", "锚点：红色十字",
+        if(showGuides)listOf("比例参考：灰色虚线", "图片：蓝色边框", "锚点：红色十字",
             "锚点：(${anchor.first}, ${anchor.second})", "位移：($dx, $dy)")
             .forEachIndexed { i, label -> canvas.drawText(label, dp(8f), dp(13f + i * 13f), paint) }
 

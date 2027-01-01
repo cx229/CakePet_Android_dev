@@ -25,6 +25,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.lifecycleScope
+import androidx.core.widget.doAfterTextChanged
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -738,7 +739,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private var animation: Runnable? = null
     private var pausePreview: (() -> Unit)?=null
     private var seekPreview: ((Int) -> Unit)?=null
-    private var playbackButton: Button?=null
+    private var playbackButton: TextView?=null
     private var frameSlider: SeekBar?=null
 
     private fun showWatermarkNotice(corner: ImportWatermark.Corner?) {
@@ -2125,11 +2126,99 @@ open class RolePackEditorActivity : AppCompatActivity() {
             relative.endsWith(".cp3d.json", true) && file.isFile) { "骨骼文件不存在" }
         return file
     }
-    private fun editRigMode(key: String, m: JSONObject, preview: RoleAnimationPreview) {
-        action(if (rigOverlay) "隐藏骨骼" else "显示骨骼") {
-            rigOverlay = !rigOverlay
-            showMode(key)
+    private fun touchPose(key:String,model:JSONObject,pose:String,index:Int,art:StudioArt){
+        val current=model.getJSONObject("poses").getJSONObject(pose)
+        if(current.optBoolean("scene")){Toast.makeText(this,"独立特效没有身体关节",Toast.LENGTH_SHORT).show();return}
+        if(model.optString("skeleton")!="cat/1"){jointEditor(key,model,pose,index);return}
+        val version=RolePackEditing.revision(id)
+        val style=StudioStyle(this)
+        editor("调整姿势 · 第 "+(index+1)+" 帧"){box->
+            val board=StudioPose(art,root,key,index,model,pose)
+            box.addView(board,-1,px(278))
+            val selected=style.chip("点选圆点或选择部位 ▾",true){
+                optionsDialog("选择部位",StudioArt.joints){board.select(it)}
+            }
+            val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
+            line.addView(selected,LinearLayout.LayoutParams(0,px(42),1f))
+            line.addView(style.chip("恢复部位"){board.reset()})
+            box.addView(line)
+            val tilt=SeekBar(this).apply {
+                max=720;progress=360;isEnabled=false;contentDescription="旋转部位"
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(v:SeekBar,n:Int,user:Boolean){if(user)board.turn(n-360)}
+                    override fun onStartTrackingTouch(v:SeekBar){}
+                    override fun onStopTrackingTouch(v:SeekBar){}
+                })
+            }
+            board.onSelection={name,angle->selected.text=name+"  ▾";tilt.isEnabled=true;tilt.progress=360+angle.toInt()}
+            box.addView(text("拖动圆点移动部位，拖动下方滑块旋转。",12f))
+            box.addView(tilt,-1,px(42))
+            val shared=CheckBox(this).apply {text="同时修改复用此姿势的其他帧"}
+            box.addView(shared)
+            val save:()->Unit={
+                check(version==RolePackEditing.revision(id)){"素材包已更新，请重新打开"}
+                val next=model.deep()
+                val poses=next.getJSONObject("poses")
+                var name=pose
+                if(!shared.isChecked){
+                    var seq=poses.length()+1
+                    do{name=pose.take(42)+"-"+seq++}while(poses.has(name))
+                }
+                poses.put(name,current.deep().put("joints",board.values.deep()))
+                resourceChange { _,json,tx->
+                    val m=json.getJSONObject("modes").getJSONObject(key)
+                    tx.replace(rigFile(m.getString("rig"))){it.writeText(next.toString())}
+                    m.getJSONArray("keyframes").getJSONObject(index).put("pose",name)
+                    validateRig(json,key)
+                }
+                showMode(key)
+            }
+            save
         }
+    }
+
+    private fun poseGallery(key:String,model:JSONObject,art:StudioArt,done:(String)->Unit){
+        val ui=StudioStyle(this)
+        val source=root
+        val names=model.getJSONObject("poses").keys().asSequence().toList()
+        ui.sheet("选择姿势"){dialog,header,list->
+            val input=EditText(this).apply {hint="搜索姿势";setSingleLine();textSize=14f}
+            header.addView(input,-1,px(44))
+            fun draw(){
+                list.removeAllViews()
+                val cards=names.filter {it.contains(input.text.toString(),true)}.map { name->
+                    val picture=art.image("pose/"+name){
+                        val frame=JSONObject().put("pose",name).put("delay",200)
+                        val m=source.getJSONObject("modes").getJSONObject(key).shallow().put("keyframes",JSONArray().put(frame))
+                        art.picture(source.shallow().put("modes",JSONObject().put(key,m)),key,model=model)
+                    }
+                    ui.tile(if(name=="idle")"静坐" else name,picture,h=78){dialog.dismiss();done(name)}
+                }
+                ui.grid(list,cards,3)
+                if(cards.isEmpty())list.addView(text("没有找到姿势"))
+            }
+            input.doAfterTextChanged {draw()};draw()
+        }
+    }
+    private fun frameTiming(index:Int,frame:JSONObject,apply:(Any,Map<String,EditText>)->Unit){
+        editor("第 "+(index+1)+" 帧 · 时间与位置"){box->
+            val delay=frame.optJSONArray("delay")
+            val a=entry(box,"停留时间（毫秒）",delay?.optString(0)?:frame.optString("delay","120"))
+            val b=entry(box,"最长停留（固定时长可留空）",delay?.optString(1).orEmpty())
+            a.inputType=InputType.TYPE_CLASS_NUMBER;b.inputType=InputType.TYPE_CLASS_NUMBER
+            val labels=mapOf("dx" to "左右移动","dy" to "上下移动","anchorX" to "水平锚点","anchorY" to "垂直锚点")
+            val fields=labels.mapValues { (name,label)->entry(box,label,frame.optString(name)) }
+            val save:()->Unit={
+                val min=a.text.toString().trim().toIntOrNull()?:error("请填写停留时间")
+                val max=b.text.toString().trim().takeIf{it.isNotEmpty()}?.toInt()?:min
+                require(min>0 && max>=min){"停留时间必须大于零，最长时间不能更短"}
+                apply(if(max==min)min else JSONArray().put(min).put(max),fields)
+            }
+            save
+        }
+    }
+
+    private fun editRigMode(key: String, m: JSONObject, preview: RoleAnimationPreview) {
         preview.post { if (animation==null && preview.isAttachedToWindow && screen == "mode" && modeId == key) animate(preview, key) }
         if (m.has("motion")) {
             action("程序动作 · ${m.optString("motion")}") {
@@ -2153,67 +2242,87 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             return
         }
-        action("更换骨骼模型") { pickModel(target=key) }
         val model = runCatching { JSONObject(rigFile(m.getString("rig")).readText()) }.getOrNull()
         val poses = model?.optJSONObject("poses")
         val frames = m.optJSONArray("keyframes")
         if (poses == null || frames == null) {
             panel.addView(text("无法读取骨骼或关键帧，请检查模型文件。", 14f))
+            action("更换骨骼模型"){pickModel(target=key)}
             return
         }
-        val names = poses.keys().asSequence().toList()
-        fun update(edit: (JSONArray) -> Unit) {
-            change { edit(it.getJSONObject("modes").getJSONObject(key).getJSONArray("keyframes")) }
+        val art=StudioArt(this,id,draft)
+        val ui=StudioStyle(this)
+        val source=root
+        fun update(edit:(JSONArray)->Unit){
+            change {edit(it.frames(key))}
             showMode(key)
         }
-        action("添加关键帧") {
-            optionsDialog("选择姿势", names) { i ->
-                update { it.put(JSONObject().put("pose", names[i]).put("delay", 120)) }
-            }
-        }
-        for (index in 0 until frames.length()) {
-            val frame = frames.optJSONObject(index) ?: continue
-            val pose = frame.optString("pose")
-            action("${index+1}   $pose   ·   ${frame.opt("delay")} ms") {
-                val choices = mutableListOf("调整关节","时长、位移与锚点","更换姿势","复制关键帧")
-                if (index > 0) choices.add("上移")
-                if (index+1 < frames.length()) choices.add("下移")
-                if (frames.length() > 1) choices.add("删除")
-                optionsDialog("关键帧 · $pose", choices) { selected ->
-                    when (choices[selected]) {
-                        "更换姿势" -> optionsDialog("选择姿势", names) { i ->
-                            update { it.getJSONObject(index).put("pose", names[i]) }
-                        }
-                        "删除" -> update { it.remove(index) }
-                        "复制关键帧" -> update { a ->
-                            for (j in a.length() downTo index+1) a.put(j, a.get(j-1))
-                        }
-                        "上移", "下移" -> update { a ->
-                            val j = index + if (choices[selected] == "上移") -1 else 1
-                            val old = a.get(j)
-                            a.put(j, a.get(index)).put(index, old)
-                        }
-                        "调整关节" -> jointEditor(key,model,pose,index)
-                        else -> editor("关键帧 · $pose") { box ->
-                            val duration = entry(box,"时长（毫秒或 [最小,最大]）",frame.opt("delay").toString())
-                            val fields = listOf("dx","dy","anchorX","anchorY").associateWith { entry(box,it,frame.optString(it)) }
-                            val save: () -> Unit = {
-                                val raw = duration.text.toString().trim()
-                                val delay: Any = if (raw.startsWith("[")) JSONArray(raw).also {
-                                    require(it.length()==2 && it.getInt(0)>0 && it.getInt(1)>=it.getInt(0))
-                                } else raw.toInt().also { require(it > 0) }
-                                update { a ->
-                                    val f = a.getJSONObject(index).put("delay",delay)
-                                    fields.forEach { (k,v) -> putOptionalInt(f,k,v) }
-                                }
-                            }
-                            save
+        fun commands(index:Int) {
+            val frame=frames.getJSONObject(index)
+            val pose=frame.optString("pose","idle")
+            val choices=mutableListOf("调整姿势","时间与位置","更换姿势","复制这一帧")
+            if(index>0)choices.add("上移")
+            if(index+1<frames.length())choices.add("下移")
+            if(frames.length()>1)choices.add("删除")
+            optionsDialog("第 "+(index+1)+" 帧",choices){selected->
+                when(choices[selected]){
+                    "更换姿势"->poseGallery(key,model,art){name->update{it.getJSONObject(index).put("pose",name)}}
+                    "调整姿势"->touchPose(key,model,pose,index,art)
+                    "时间与位置"->frameTiming(index,frame){time,fields->
+                        update{array->
+                            val f=array.getJSONObject(index).put("delay",time)
+                            fields.forEach{(name,field)->putOptionalInt(f,name,field)}
                         }
                     }
+                    "删除"->showConfirmDialog(title="删除这一帧？",bodyHtml="其他帧不受影响。",positiveText="删除"){update{it.remove(index)}}
+                    "复制这一帧"->update{array->
+                        for(j in array.length() downTo index+1)array.put(j,array.get(j-1))
+                        array.put(index+1,array.getJSONObject(index).deep())
+                    }
+                    "上移","下移"->update{StudioOrder.move(it,index,index+if(choices[selected]=="上移")-1 else 1)}
                 }
             }
         }
+        val heading=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
+        val title=ui.label("关键帧 · "+frames.length(),16,true).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL}
+        heading.addView(title,LinearLayout.LayoutParams(0,px(45),1f))
+        heading.addView(ui.chip("＋ 添加",true){
+            poseGallery(key,model,art){name->update{it.put(JSONObject().put("pose",name).put("delay",120))}}
+        })
+        heading.addView(ui.icon("more","模型设置"){
+            optionsDialog("模型设置",listOf("更换骨骼模型")){pickModel(target=key)}
+        },px(40),px(40))
+        val section=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
+        section.addView(heading)
+        section.addView(ui.label("轻点选帧，再点编辑 · 长按拖动排序",12,false,ui.subtle),-1,px(30))
+        var picked=-1
+        val tiles=mutableListOf<View>()
+        for(i in 0 until frames.length()){
+            val f=frames.getJSONObject(i)
+            val delay=f.optJSONArray("delay")
+            val time=if(delay==null)f.optString("delay","120") else delay.optString(0)+"–"+delay.optString(1)
+            val image=art.image("frame/"+i){art.picture(source,key,i,model=model)}
+            val tile=ui.tile(time+" ms",image,h=72,badge=(i+1).toString()){
+                if(picked==i)commands(i) else {
+                    picked=i
+                    seekPreview?.invoke(i)
+                    tiles.forEachIndexed {n,v->
+                        v.isSelected=n==i
+                        v.background=studioShape(if(n==i)ui.soft else ui.card,px(15),if(n==i)ui.accent else ui.edge,px(if(n==i)2 else 1))
+                    }
+                    title.text="第 "+(i+1)+" 帧 · 编辑 ›"
+                }
+            }
+            tile.contentDescription="第 "+(i+1)+" 帧"
+            StudioOrder.bind(tile,frames,i){from,to->if(root===source)update{StudioOrder.move(it,from,to)}}
+            tiles.add(tile)
+        }
+        title.setOnClickListener {if(picked>=0)commands(picked)}
+        ui.grid(section,tiles,if(resources.configuration.screenWidthDp<375)3 else 4)
+        // Keep the frame editor in thumb reach just underneath playback.
+        panel.addView(section,2,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=px(10)})
     }
+
 
     private fun home() {
         section("素材包编辑", "home")
@@ -3307,7 +3416,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         panel.addView(preview, LinearLayout.LayoutParams(-1, -2))
         if(RigModes.skeletal(m)) {
             val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-            val toggle=button("暂停"){pausePreview?.invoke()}
+            val style=StudioStyle(this)
+            val toggle=style.chip("暂停",true){pausePreview?.invoke()}
+            preview.clipToOutline=true
+            preview.background=style.stage()
             playbackButton=toggle
             line.addView(toggle)
             val slider=SeekBar(this).apply {
@@ -3321,7 +3433,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             frameSlider=slider
             line.addView(slider,LinearLayout.LayoutParams(0,px(44),1f))
-            line.addView(button("镜像"){preview.mirrored=!preview.mirrored;preview.invalidate()})
+            fun mirrorControl(){
+                val icon=style.icon("mirror","镜像",preview.mirrored){
+                    preview.mirrored=!preview.mirrored;preview.invalidate()
+                    line.removeViewAt(2);mirrorControl()
+                }
+                line.addView(icon,2,LinearLayout.LayoutParams(px(41),px(40)))
+            }
+            mirrorControl()
+            line.addView(style.icon("bones","显示骨架",rigOverlay){rigOverlay=!rigOverlay;showMode(key)},px(41),px(40))
             panel.addView(line,-1,-2)
         } else { playbackButton=null;frameSlider=null }
         // The preview is moved into the RecyclerView header later in this method.
@@ -6450,6 +6570,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun v2Functions() {
         val previousScroll=if(screen=="functions") scroll.scrollY else 0
         section("功能", "functions")
+        val functionStyle=StudioStyle(this)
+        val query=EditText(this).apply{
+            contentDescription="搜索功能";hint="搜索功能、条件或动画";setSingleLine();textSize=14f
+            background=studioShape(functionStyle.card,px(16),functionStyle.edge,px(1))
+            setPadding(px(15),0,px(15),0)
+        }
+        panel.addView(query,-1,px(46))
+        val refreshSearch=mutableListOf<(String)->Unit>()
         val filterOptions=v2FilterOptions()
         v2Filters.retainAll(filterOptions.keys)
         functionItem(panel,"条件筛选",if(v2Filters.isEmpty()) "全部功能" else v2Filters.mapNotNull { filterOptions[it] }.joinToString(" · ",transform=::v2ConditionLabel),0) {
@@ -6486,6 +6614,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             panel.addView(section,LinearLayout.LayoutParams(-1,-2))
             val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
             var populated=false
+            val searchable=mutableListOf<Pair<View,String>>()
             lateinit var folderCard: LinearLayout
             fun isOpen() = group in v2Expanded || (!all && v2Filters.isNotEmpty())
             fun populate() {
@@ -6503,15 +6632,20 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
                 }
                 val modes = v2Actions(fn).filter { it.optString("type") == "animation.set" }.flatMap { jsonStrings(it.optJSONArray("modes")) }
-                val bitmap = if(modes.isEmpty()) null else roleRandomFrame(listOf(key), modes.filter(::playableMode))
-                card.addView(ImageView(this).apply {
-                    if (bitmap != null) setImageBitmap(bitmap) else {
-                        setImageResource(if(modes.isEmpty()) android.R.drawable.ic_menu_manage else android.R.drawable.ic_menu_gallery)
-                        imageTintList=android.content.res.ColorStateList.valueOf(getColor(R.color.cp_note))
-                        setPadding(px(10),px(10),px(10),px(10))
+                val first=modes.firstOrNull{root.getJSONObject("modes").has(it)}
+                val icon=ImageView(this).apply {
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    background=studioShape(functionStyle.soft,px(13))
+                    setPadding(px(3),px(3),px(3),px(3))
+                    if(first==null)setImageResource(android.R.drawable.ic_menu_manage)
+                    else {
+                        contentDescription="预览"+first
+                        bindChainThumbnail(this,first,root.getJSONObject("modes"))
+                        setOnClickListener{modeDetails(first)}
                     }
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                }, 0, LinearLayout.LayoutParams(px(52), px(52)).apply { rightMargin = px(7) })
+                }
+                card.addView(icon,0,LinearLayout.LayoutParams(px(54),px(54)).apply{rightMargin=px(9)})
+                searchable.add(card to (fn.optString("name",key)+" "+conditionText+" "+modes.joinToString()+" "+v2FunctionSummary(fn)))
                 val drag = V2FunctionDrag(group,key)
                 targets[card]=drag
                 attachV2FunctionDrag(card,drag)
@@ -6553,8 +6687,23 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 setOnClickListener { anchor -> v2GroupMenu(anchor,group) }
             },LinearLayout.LayoutParams(px(38),px(42)))
             section.addView(children,LinearLayout.LayoutParams(-1,-2))
+            refreshSearch.add { value->
+                if(value.isBlank()){
+                    section.visibility=View.VISIBLE
+                    searchable.forEach{ it.first.visibility=View.VISIBLE }
+                    refreshFolder()
+                }else {
+                    section.visibility=if(all)View.VISIBLE else View.GONE
+                    if(all){
+                        populate()
+                        children.visibility=View.VISIBLE
+                        searchable.forEach{(row,content)->row.visibility=if(content.contains(value,true))View.VISIBLE else View.GONE}
+                    }
+                }
+            }
             refreshFolder()
         }
+        query.doAfterTextChanged { val value=it.toString().trim();refreshSearch.forEach{update->update(value)} }
         installV2FunctionDrag(targets,expanders)
         scroll.post { if(screen=="functions") scroll.scrollTo(0,previousScroll) }
     }
@@ -6834,7 +6983,29 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             val collapsedActions=mutableSetOf<JSONObject>()
-            val actionPreviews=java.util.IdentityHashMap<JSONObject,Pair<List<String>,android.graphics.Bitmap?>>()
+            val flowStyle=StudioStyle(this)
+            fun previewRow(entry:JSONObject,step:Int,edit:()->Unit):View {
+                val strip=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+                val modes=root.getJSONObject("modes")
+                val candidates=jsonStrings(entry.optJSONArray("modes"))
+                candidates.forEachIndexed { n,start->
+                    if(n>0)strip.addView(flowStyle.label("或",12,true,flowStyle.subtle),px(28),px(35))
+                    modeChain(start,modes).forEachIndexed { j,mode->
+                        if(j>0)strip.addView(flowStyle.label("›",20,true,flowStyle.accent),px(18),px(35))
+                        if(modes.has(mode)){
+                            val image=ImageView(this).apply {scaleType=ImageView.ScaleType.FIT_CENTER}
+                            bindChainThumbnail(image,mode,modes)
+                            strip.addView(flowStyle.tile(mode,image,h=46){modeDetails(mode)},px(92),-2)
+                        }else strip.addView(flowStyle.label(mode,13,true,flowStyle.subtle),-2,px(35))
+                    }
+                }
+                if(candidates.isEmpty())strip.addView(flowStyle.chip("选择动画",true){edit()})
+                return HorizontalScrollView(this).apply {
+                    contentDescription="第 "+step+" 项行为的动画预览"
+                    isHorizontalScrollBarEnabled=false
+                    addView(strip)
+                }
+            }
             fun drawActions() {
                 actions.removeAllViews()
                 val count=fn.optJSONArray("actions")?.length() ?: 0
@@ -6851,6 +7022,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     actionsOpen=!actionsOpen; drawActions()
                 })
                 if(!actionsOpen && scope() != "food") return
+                if(count>1) actions.addView(v2Note("轻点画面预览动画，长按序号调整同组行为顺序。"))
                 fun drawTree(parent: LinearLayout, owner: JSONObject, depth: Int, inherited: JSONObject?) {
                     val list=owner.optJSONArray("actions") ?: JSONArray().also { owner.put("actions",it) }
                     if(depth>48) return
@@ -6871,7 +7043,6 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 v2EditAction(a,actionScope,v2QueryOutputs(inherited),inherited) { updated ->
                                     if(weighted && a.has("weight")) updated.put("weight",ActionTree.weight(a))
                                     if(collapsedActions.remove(a) && ActionTree.isGroup(updated)) collapsedActions.add(updated)
-                                    actionPreviews.remove(a)
                                     list.put(index,updated); drawActions()
                                 }
                             } else Toast.makeText(this,"当前版本不支持该行为，原配置已保留",Toast.LENGTH_LONG).show()
@@ -6922,20 +7093,30 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 (layoutParams as? LinearLayout.LayoutParams)?.topMargin=px(1)
                             }
                             issueTitle(body,v2ActionLabel(a),report.at(a))
-                            if(a.optString("type")=="animation.set") {
-                                val modes=jsonStrings(a.optJSONArray("modes"))
-                                val cached=actionPreviews[a]
-                                val bitmap=if(cached!=null && cached.first==modes) cached.second else {
-                                    val sampled=randomFunctionFrame(modes.filter(::playableMode),root.getJSONObject("modes"),
-                                        if(linkedReadOnly) linkedPack.rootPath else null)
-                                    actionPreviews[a]=modes to sampled
-                                    sampled
+                        }
+                        val position=flowStyle.label((index+1).toString(),13,true,flowStyle.accent).apply {
+                            background=studioShape(flowStyle.soft,px(14))
+                            contentDescription="行为 "+(index+1)+"，长按拖动排序"
+                        }
+                        row.addView(position,0,LinearLayout.LayoutParams(px(28),px(28)).apply{rightMargin=px(4)})
+                        StudioOrder.bind(row,list,index){from,to->
+                            if(owner.optJSONArray("actions")===list){StudioOrder.move(list,from,to);drawActions()}
+                        }
+                        position.setOnLongClickListener{row.performLongClick()}
+                        card.addView(row)
+                        if(!group){
+                            card.background=studioShape(flowStyle.quiet,px(15),flowStyle.edge,px(1))
+                            card.setPadding(px(5),px(3),px(5),px(7))
+                            when(a.optString("type")){
+                                "animation.set"->card.addView(previewRow(a,index+1){editParameters()},-1,-2)
+                                "thinking.set"->{
+                                    val id=thinkingPoolJson(a).keys.firstOrNull()
+                                    val quote=id?.let {root.optJSONObject("thinkings")?.optJSONObject(it)?.optString("text")}
+                                    if(!quote.isNullOrBlank()&&a.optString("policy")!="off")
+                                        card.addView(flowStyle.chip("“"+quote+"”"){editParameters()},-1,-2)
                                 }
-                                addView(v2FunctionActionPreview(modes,bitmap) { editParameters() },0,
-                                    LinearLayout.LayoutParams(px(44),px(44)).apply { rightMargin=px(5) })
                             }
                         }
-                        card.addView(row)
                         if(group && a !in collapsedActions) {
                             val children=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(if(depth<3) px(7) else 0,0,0,0) }
                             drawTree(children,a,depth+1,combined)
@@ -7009,7 +7190,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             redrawOther = { drawOther() }
             drawOther(); v2AddSection(form, otherCard)
-            v2RefreshVariableReferencesOnReturn(form) { actionPreviews.clear(); drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther() }
+            v2RefreshVariableReferencesOnReturn(form) { drawProbability(); drawConditions(); drawActions(); drawContinuation(); drawOther() }
             switchScope = { next ->
                 if (next != currentScope && next in labels) {
                     fn.put("probability", probability)

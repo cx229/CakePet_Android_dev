@@ -237,7 +237,6 @@ internal class LookStudio(
     private var fine=false
     private var split=false
     private var customPosition=false
-    private var editSide=0
     private var geometry=emptyMap<Int,FloatArray>()
     private val recent=linkedSetOf<String>()
     private var film:HorizontalScrollView?=null
@@ -250,7 +249,10 @@ internal class LookStudio(
         val h=outer.height-outer.paddingBottom-outer.paddingTop
         if(h<=0)return
         val canvas=(h*fraction).toInt().coerceIn(px(124).coerceAtMost(h/3),maxOf(px(104),h-px(278)))
-        if(page.layoutParams.height!=h)page.layoutParams=page.layoutParams.apply {height=h}
+        // ScrollView measures its direct child with an unspecified height. Bound the nested
+        // editor explicitly so a long expressions list never scrolls the stage offscreen.
+        val editorHeight=(h-canvas-px(69)).coerceAtLeast(px(132))
+        if(sheet.layoutParams.height!=editorHeight)sheet.layoutParams=sheet.layoutParams.apply {height=editorHeight}
         if(stage.layoutParams.height!=canvas)stage.layoutParams=stage.layoutParams.apply {height=canvas}
     }
     fun attach(parent:LinearLayout,publish:View,menu:View) {
@@ -285,7 +287,7 @@ internal class LookStudio(
         body.addView(details,-1,-2)
         body.isVerticalScrollBarEnabled=false
         sheet.addView(body,LinearLayout.LayoutParams(-1,0,1f))
-        parent.addView(sheet,LinearLayout.LayoutParams(-1,0,1f))
+        parent.addView(sheet,-1,px(280))
         outer.addOnLayoutChangeListener(resize)
         measureStage()
         bar.addView(topBar)
@@ -459,7 +461,7 @@ internal class LookStudio(
             AlertDialog.Builder(host).setTitle(selection.mode+" · 使用此动作的功能").setItems(refs.toTypedArray(),null).setPositiveButton("知道了",null).show()},
             Gravity.TOP or Gravity.END)
         if(!enabled||keys.length()==0){
-            val info=ui.chip(if(!enabled)"骨骼已关闭 · 点击启用" else "当前模型没有关键帧"){if(!enabled)field("skeletonEnabled",true)}
+            val info=ui.chip(if(!enabled)"骨骼已关闭 · 点击启用" else "当前模型没有关键帧"){if(!enabled)edit {it.child("appearance").put("skeletonEnabled",true)}}
             put(info,Gravity.CENTER);return
         }
         put(ui.icon("focus","面部特写与还原"){

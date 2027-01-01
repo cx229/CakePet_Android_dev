@@ -43,15 +43,15 @@ jobs:
           hw.cpu.arch=x86_64
           hw.cpu.ncore=2
           hw.ramSize=2048
-          hw.lcd.width=480
-          hw.lcd.height=800
-          hw.lcd.density=160
+          hw.lcd.width=720
+          hw.lcd.height=1560
+          hw.lcd.density=320
           image.sysdir.1=system-images/android-30/default/x86_64/
           AVD
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x rig
           "$ANDROID_HOME/emulator/emulator" @rig -no-snapshot -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emulator.log 2>&1 &
           pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          trap 'adb pull /sdcard/Pictures/CakePetChecks studio-pictures || true; kill "$pid" 2>/dev/null || true' EXIT
           for i in {1..100}; do
             kill -0 "$pid" || { tail -50 emulator.log; exit 1; }
             if adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
@@ -59,7 +59,6 @@ jobs:
           done
           adb shell getprop sys.boot_completed | grep -q 1
           bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest -Pandroid.testInstrumentationRunnerArguments.studioPictures=true
-          adb pull /sdcard/Pictures/CakePetChecks studio-pictures
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -109,6 +109,81 @@ class RigPlaybackTest {
         image.recycle()
     }
 
+    @Test fun reorderMovesTheConditionWithItsAction() {
+        val doc=rigDoc()
+        val actions=doc.getJSONObject("functions").getJSONObject("f023").getJSONArray("actions")
+        val before=actions.toString()
+        val guarded=actions.getJSONObject(1)
+        assertTrue(guarded.has("conditions"))
+        StudioOrder.move(actions,1,3)
+        assertSame(guarded,actions.getJSONObject(3))
+        StudioOrder.move(actions,3,1)
+        assertEquals(before,actions.toString())
+        val sel=LookSelection().apply {scope=3;extra.add(2)}
+        sel.setEye(doc,"type","heart")
+        val frames=doc.frames("静坐")
+        for(i in listOf(0,2))assertEquals("heart",frames.getJSONObject(i).getJSONObject("eyes").getString("right"))
+        assertFalse(frames.getJSONObject(1).has("eyes"))
+    }
+
+    @Test fun visualPoseTrialsArePrivateAndFrameCardsSeek() {
+        RoleStore.ensureInitialRole(ctx)
+        val role=RoleStore.getHomeRoles(ctx).first()
+        val folder=RolePackEditing.dir(ctx,role.templateId)
+        val file=java.io.File(folder,"skeletal/baisu.cp3d.json")
+        val source=file.readText()
+        val intent=android.content.Intent(ctx,RolePackEditorActivity::class.java)
+            .putExtra("role_id",role.templateId).putExtra("initial_mode_id","静坐")
+        ActivityScenario.launch<RolePackEditorActivity>(intent).use {scenario->
+            awaitUi(scenario){byName(it,"第 2 帧")!=null}
+            lateinit var art:StudioArt
+            scenario.onActivity {host->
+                art=StudioArt(host,role.templateId,folder)
+                requireNotNull(byName(host,"第 2 帧")).performClick()
+            }
+            android.os.SystemClock.sleep(600)
+            capture("frames")
+            val model=JSONObject(source)
+            val doc=rigDoc()
+            val points=mutableMapOf<Int,FloatArray>()
+            val preview=art.engine(doc,"静坐",384,model)
+            val image=preview.inspect("@cakepet-rig/0/静坐",points)
+            assertTrue(visible(image))
+            assertTrue(points.containsKey(-2)&&points.containsKey(-1)&&points.containsKey(5))
+            val crop=requireNotNull(art.picture(doc,"静坐",eyes=true))
+            assertTrue(crop.width>crop.height)
+            assertTrue(crop.width<256)
+            val vector=StudioArt.local(floatArrayOf(0f,2f,-2f,0f,0f,0f),-8f,6f)
+            assertEquals(3f to 4f,vector)
+            scenario.onActivity { host->
+                val board=StudioPose(art,doc,"静坐",0,model,"idle")
+                board.select(5);board.turn(22)
+                assertEquals(22,board.values.getJSONArray("头").getInt(2))
+                assertNotEquals(22,model.getJSONObject("poses").getJSONObject("idle").getJSONObject("joints").getJSONArray("头").getInt(2))
+                board.reset()
+            }
+        }
+        assertEquals(source,file.readText())
+    }
+
+    @Test fun functionSearchShowsEatingActions() {
+        RoleStore.ensureInitialRole(ctx)
+        val role=RoleStore.getHomeRoles(ctx).first()
+        val intent=android.content.Intent(ctx,RolePackEditorActivity::class.java)
+            .putExtra("role_id",role.templateId).putExtra("initial_functions_page",true)
+        ActivityScenario.launch<RolePackEditorActivity>(intent).use {scenario->
+            awaitUi(scenario){byName(it,"搜索功能")!=null}
+            scenario.onActivity {host->(byName(host,"搜索功能") as android.widget.EditText).setText("吃到食物")}
+            awaitUi(scenario){byName(it,"预览投食")?.isShown==true}
+            android.os.SystemClock.sleep(500)
+            capture("functions")
+            scenario.onActivity {host->(byName(host,"预览投食")!!.parent as android.view.View).performClick()}
+            android.os.SystemClock.sleep(700)
+            capture("action")
+        }
+    }
+
+
     @Test fun stockNamesAndPropsAreIndependentOfAssetKeys() {
         val keys = listOf("白酥","芝麻酥","雪花酥","糯米团","元咪","狼咪","咖啡喵")
         assertEquals("白酥 芝麻酥 雪花酥 糯米团 元咪 游戏糕手 墨镜猫咪", keys.joinToString(" ") { CatProfiles.display(ctx,it) })

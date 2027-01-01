@@ -60,7 +60,7 @@ internal class StudioStyle(val ctx:Context) {
         val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style=if(name=="play")Paint.Style.FILL else Paint.Style.STROKE
             strokeWidth=if(name=="more")3.4f else 1.85f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND
-            color=if(active) Color.WHITE else ink
+            color=if(active&&name.length==2)accent else if(active) Color.WHITE else ink
         }
         init {
             contentDescription=desc;isSelected=active
