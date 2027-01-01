@@ -149,9 +149,9 @@ class RoleAnimationPreview(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         if(background==null)canvas.drawColor(resources.getColor(R.color.cp_preview_canvas, context.theme))
         val artHeight = width / 2f
-        val side = (min(width.toFloat(), artHeight) - dp(50f)).coerceAtLeast(1f)
+        val side = (min(width.toFloat(), artHeight) - dp(if(showGuides)50f else 14f)).coerceAtLeast(1f)
         val left = (width - side) / 2f
-        val top = (artHeight - side) / 2f
+        val top = (artHeight - side) / 2f - if(!showGuides && state.current=="静坐")side*.15f else 0f
         val ratio = side / resolution
         // dx/dy move the physical canvas; an anchor adjustment moves only the
         // bitmap relative to a fixed anchor position in that canvas.

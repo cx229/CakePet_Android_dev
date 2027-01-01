@@ -157,6 +157,17 @@ class RigPlaybackTest {
             }
             android.os.SystemClock.sleep(600)
             capture("frames")
+            scenario.onActivity {host->
+                val progress=byName(host,"定位动画帧") as android.widget.SeekBar
+                assertEquals(1,progress.progress)
+                for(name in listOf("显示骨架","显示定位辅助线","镜像")){
+                    assertFalse(name,requireNotNull(byName(host,name)).isSelected)
+                    repeat(2){requireNotNull(byName(host,name)).performClick()}
+                    assertFalse(name,requireNotNull(byName(host,name)).isSelected)
+                    assertEquals(1,progress.progress)
+                    assertTrue(progress.isAttachedToWindow)
+                }
+            }
             val model=JSONObject(source)
             val doc=rigDoc()
             val points=mutableMapOf<Int,FloatArray>()
@@ -215,7 +226,7 @@ class RigPlaybackTest {
             android.os.SystemClock.sleep(500)
             capture("functions")
             scenario.onActivity {host->(byName(host,"预览投食")!!.parent as android.view.View).performClick()}
-            android.os.SystemClock.sleep(700)
+            android.os.SystemClock.sleep(1100)
             capture("action")
         }
     }

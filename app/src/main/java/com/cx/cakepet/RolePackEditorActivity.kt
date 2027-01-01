@@ -738,6 +738,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private var animation: Runnable? = null
     private var pausePreview: (() -> Unit)?=null
+    private var refreshOverlay:(()->Unit)?=null
     private var seekPreview: ((Int) -> Unit)?=null
     private var playbackButton: TextView?=null
     private var frameSlider: SeekBar?=null
@@ -3440,6 +3441,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
             val style=StudioStyle(this)
             val toggle=style.chip("暂停",true){pausePreview?.invoke()}
+            preview.showGuides=false
             preview.clipToOutline=true
             preview.background=style.stage()
             playbackButton=toggle
@@ -3463,7 +3465,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 line.addView(icon,2,LinearLayout.LayoutParams(px(41),px(40)))
             }
             mirrorControl()
-            line.addView(style.icon("bones","显示骨架",rigOverlay){rigOverlay=!rigOverlay;showMode(key)},px(41),px(40))
+            fun helpers(){
+                while(line.childCount>3)line.removeViewAt(3)
+                line.addView(style.icon("focus","显示定位辅助线",preview.showGuides){
+                    preview.showGuides=!preview.showGuides;preview.invalidate();helpers()
+                },px(41),px(40))
+                line.addView(style.icon("bones","显示骨架",rigOverlay){
+                    rigOverlay=!rigOverlay;refreshOverlay?.invoke();helpers()
+                },px(41),px(40))
+            }
+            helpers()
             panel.addView(line,-1,-2)
         } else { playbackButton=null;frameSlider=null }
         // The preview is moved into the RecyclerView header later in this method.
@@ -3988,7 +3999,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 else renderModePreview(view,manager,clip,key,"已暂停")
             }
         }
+        refreshOverlay={renderModePreview(view,manager,clip,key,if(paused)"已暂停" else if(clip.isEnded)"已结束" else "播放中")}
         seekPreview={ n->
+            frameSlider?.progress=n
             handler.removeCallbacks(tick)
             paused=true
             playbackButton?.text="播放"
@@ -4005,6 +4018,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun addDialogPreview(parent: LinearLayout, key: String,
                                  currentKey: () -> String = { key }): RoleAnimationPreview {
         val preview = RoleAnimationPreview(this).apply {
+            showGuides=false
+            background=StudioStyle(context).stage()
+            clipToOutline=true
             onModeClick = { selected ->
                 // Do not stack a duplicate dialog when its own mode is tapped.
                 if (selected != currentKey() && root.optJSONObject("modes")?.has(selected) == true)
@@ -4086,7 +4102,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return preview
     }
     private fun stopAnimation() {
-        pausePreview=null;seekPreview=null
+        pausePreview=null;seekPreview=null;refreshOverlay=null
         animation?.let { handler.removeCallbacks(it) }
         animation = null
     }
@@ -7023,6 +7039,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             val collapsedActions=mutableSetOf<JSONObject>()
             val flowStyle=StudioStyle(this)
+            val flowArt=StudioArt(this,id,draft)
+            val flowDoc=root
+            fun actionImage(name:String):ImageView {
+                val modes=flowDoc.getJSONObject("modes")
+                val frames=modes.optJSONObject(name)?.optJSONArray("keyframes")
+                if(frames!=null && frames.length()>0 && flowDoc.optJSONObject("appearance")?.optBoolean("skeletonEnabled",true)!=false){
+                    return flowArt.image("action/"+name){flowArt.picture(flowDoc,name,frames.length()/2)}
+                }
+                return ImageView(this).apply {
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    bindChainThumbnail(this,name,modes)
+                }
+            }
             fun previewRow(entry:JSONObject,step:Int,edit:()->Unit):View {
                 val strip=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
                 val modes=root.getJSONObject("modes")
@@ -7032,9 +7061,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     modeChain(start,modes).forEachIndexed { j,mode->
                         if(j>0)strip.addView(flowStyle.label("›",20,true,flowStyle.accent),px(18),px(35))
                         if(modes.has(mode)){
-                            val image=ImageView(this).apply {scaleType=ImageView.ScaleType.FIT_CENTER}
-                            bindChainThumbnail(image,mode,modes)
-                            strip.addView(flowStyle.tile(mode,image,h=46){modeDetails(mode)},px(92),-2)
+                            strip.addView(flowStyle.tile(mode,actionImage(mode),h=46){modeDetails(mode)},px(92),-2)
                         }else strip.addView(flowStyle.label(mode,13,true,flowStyle.subtle),-2,px(35))
                     }
                 }
@@ -7128,7 +7155,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         } else v2EditRow(v2ActionLabel(a),summary,{ editParameters() },{ menu() }).apply {
                             val body=getChildAt(0) as LinearLayout
                             if(body.childCount>1) (body.getChildAt(1) as? TextView)?.apply {
-                                textSize=10f
+                                textSize=11f
+                                setTextColor(flowStyle.subtle)
                                 (layoutParams as? LinearLayout.LayoutParams)?.topMargin=px(1)
                             }
                             issueTitle(body,v2ActionLabel(a),report.at(a))
@@ -7147,7 +7175,22 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             card.background=studioShape(flowStyle.quiet,px(15),flowStyle.edge,px(1))
                             card.setPadding(px(5),px(3),px(5),px(7))
                             when(a.optString("type")){
-                                "animation.set"->card.addView(previewRow(a,index+1){editParameters()},-1,-2)
+                                "animation.set"->{
+                                    val only=jsonStrings(a.optJSONArray("modes")).singleOrNull()
+                                    val modes=flowDoc.getJSONObject("modes")
+                                    if(only!=null && modes.has(only) && modeChain(only,modes).size==1){
+                                        val picture=actionImage(only).apply {
+                                            background=studioShape(flowStyle.card,px(13))
+                                            setPadding(px(4),px(4),px(4),px(4))
+                                            contentDescription="预览"+only
+                                            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                            setOnClickListener {modeDetails(only)}
+                                        }
+                                        row.addView(picture,1,LinearLayout.LayoutParams(px(51),px(51)).apply{
+                                            rightMargin=px(4);topMargin=px(4);bottomMargin=px(4)
+                                        })
+                                    }else card.addView(previewRow(a,index+1){editParameters()},-1,-2)
+                                }
                                 "thinking.set"->{
                                     val id=thinkingPoolJson(a).keys.firstOrNull()
                                     val quote=id?.let {root.optJSONObject("thinkings")?.optJSONObject(it)?.optString("text")}
