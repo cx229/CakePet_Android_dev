@@ -4155,7 +4155,7 @@ class PetService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("${getString(R.string.app_name)} 运行中")
             .setContentText("点击打开设置")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_baisu)
             .setOngoing(true)
             .build()
     }

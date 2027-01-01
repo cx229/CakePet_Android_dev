@@ -2045,8 +2045,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val list = root.getJSONArray("authors")
             val author = entry(box, "作者（用逗号分隔）",
                 (0 until list.length()).joinToString(",") { list.getString(it) }, compact = true)
+            val note = entry(box, "备注", root.optString("note"), compact = true, multiline = true)
+            val usage = entry(box, "使用说明", root.optString("usage"), compact = true, multiline = true)
             val save: () -> Unit = {
                 change { json ->
+                    if (note.text.toString() != json.optString("note")) json.put("note", note.text.toString())
+                    if (usage.text.toString() != json.optString("usage")) json.put("usage", usage.text.toString())
                     json.put("name", name.text.toString().trim())
                     json.put("shortName", short.text.toString().trim())
                     json.put("decodeTarget", decode.text.toString().toInt())

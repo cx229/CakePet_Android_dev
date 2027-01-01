@@ -75,21 +75,31 @@ object RolePackEditing {
             File(directory,RolePackNormalizer.PRE_120_FILE) else original
         if(!target.exists()) target.writeText(source)
     }
-    internal fun migrateManifest(directory:File):Boolean {
+    internal fun migrateManifest(directory:File, ctx:Context? = null):Boolean {
         val file=File(directory,"modes.jsonc")
         if(!file.isFile) return false
         val old=file.readText()
         val root=parseJsonc(old)
-        val issues=RolePackMigration.migrate(root) ?: return false
-        backupMigration(directory,old)
-        RolePackNormalizer.writeReport(directory,RolePackMigration.SOURCE_VERSION,issues)
+        val issues=RolePackMigration.migrate(root)
+        val updated = ctx != null && CatProfiles.upgradeStock(ctx, root)
+        if (issues == null && !updated) return false
+        if (issues != null) {
+            backupMigration(directory,old)
+            RolePackNormalizer.writeReport(directory,RolePackMigration.SOURCE_VERSION,issues)
+        }
         writeManifest(file,root,old)
         return true
     }
     fun migrateInstalledManifest(ctx:Context,role:RoleDescriptor) {
         if(role.source!=RoleSource.FILES) return
         runCatching {
-            if(migrateManifest(dir(ctx,role.rootPath))) markChanged(role.id)
+            val folder = dir(ctx, role.rootPath)
+            if (migrateManifest(folder, ctx)) {
+                markChanged(role.id)
+                val authors = parseAuthors(parseJsonc(File(folder, "modes.jsonc").readText()))
+                if (authors != role.authors)
+                    RoleStore.updateUserRole(ctx, role.id, role.displayName, role.shortName, authors)
+            }
         }.onFailure { android.util.Log.w("RolePackEditing","Unable to migrate pack "+role.id,it) }
     }
     fun dir(ctx: Context, id: String): File {
@@ -114,7 +124,10 @@ object RolePackEditing {
             if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
             else check(dir(ctx, source.rootPath).copyRecursively(target))
             val json = prepareEditable(target, id, displayName.trim())
-            if (preset != null && preset != "黑猫") RigPresets.apply(ctx, json, preset)
+            if (preset != null && preset != "黑猫") {
+                RigPresets.apply(ctx, json, preset)
+                CatProfiles.apply(ctx, json, preset)
+            }
             // A copied template already has a name: the dialog input must win.
             json.put("name", displayName.trim())
             File(target, "modes.jsonc").let { manifest ->

@@ -3,6 +3,7 @@
   "id": "cakepet_cursor_animals",
   "name": "黑猫 · 骨骼动作",
   "shortName": "黑猫",
+  "authors": ["初心丶CX"],
   "note": "双击撒娇，拖动提起，抛掷翻滚。可在形象页试播所有动作。",
   "anchorRes": 192,
   "sourceRes": 1000,

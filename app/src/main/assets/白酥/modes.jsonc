@@ -9,8 +9,8 @@
   "decodeTarget": 256,
   "anchorRes": 128,
   "sourceRes": 1000,
-  "note": "白酥：CakePet 通用模板角色。使用 1.21 条件与嵌套行为配置，动画帧和碎碎念资源保持独立。",
-  "usage": "functions 定义独立功能的条件与行为。行为支持顺序执行、按优先顺序选择、随机选择及嵌套执行条件；compoundConditions 定义可复用条件，rules 描述同一条件场景的功能执行关系。",
+  "note": "白酥是 CakePet 的基础模板，保留了纯白毛色和黑色圆眼。\n角色体型源自“芝麻球促销（_半江离）”。",
+  "usage": "专属食物：白色小鱼。\n专属装饰：无，保留白酥原本的素净外形。\n专属动作：暂无。",
   "gestureSchema": 1,
   "variables": {
     "pat_count": {
