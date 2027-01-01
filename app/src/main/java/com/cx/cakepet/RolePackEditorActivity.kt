@@ -2200,14 +2200,36 @@ open class RolePackEditorActivity : AppCompatActivity() {
             input.doAfterTextChanged {draw()};draw()
         }
     }
-    private fun frameTiming(index:Int,frame:JSONObject,apply:(Any,Map<String,EditText>)->Unit){
+    private fun frameTiming(art:StudioArt,key:String,index:Int,frame:JSONObject,apply:(Any,Map<String,EditText>)->Unit){
         editor("第 "+(index+1)+" 帧 · 时间与位置"){box->
             val delay=frame.optJSONArray("delay")
             val a=entry(box,"停留时间（毫秒）",delay?.optString(0)?:frame.optString("delay","120"))
             val b=entry(box,"最长停留（固定时长可留空）",delay?.optString(1).orEmpty())
             a.inputType=InputType.TYPE_CLASS_NUMBER;b.inputType=InputType.TYPE_CLASS_NUMBER
             val labels=mapOf("dx" to "左右移动","dy" to "上下移动","anchorX" to "水平锚点","anchorY" to "垂直锚点")
-            val fields=labels.mapValues { (name,label)->entry(box,label,frame.optString(name)) }
+            val ui=StudioStyle(this)
+            val precise=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+            val fields=labels.mapValues { (name,label)->entry(precise,label,frame.optString(name)).apply {
+                inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+            }}
+            val board=StudioPosition(art,root,key,index,fields)
+            fields.values.forEach {it.doAfterTextChanged{board.invalidate()}}
+            box.addView(board,0,LinearLayout.LayoutParams(-1,px(206)))
+            val controls=LinearLayout(this)
+            fun tools(){
+                controls.removeAllViews()
+                fun option(title:String,on:Boolean,click:()->Unit){
+                    controls.addView(ui.chip(title,on,click),LinearLayout.LayoutParams(0,px(42),1f))
+                }
+                option("拖动角色",!board.anchor){board.anchor=false;tools()}
+                option("定位点",board.anchor){board.anchor=true;tools()}
+                option("还原",false){fields.forEach{(k,v)->v.setText(frame.optString(k))}}
+            }
+            tools();box.addView(controls,1)
+            box.addView(ui.chip("精确调整位置  ▾"){
+                precise.visibility=if(precise.visibility==View.VISIBLE)View.GONE else View.VISIBLE
+            },-1,-2)
+            box.addView(precise)
             val save:()->Unit={
                 val min=a.text.toString().trim().toIntOrNull()?:error("请填写停留时间")
                 val max=b.text.toString().trim().takeIf{it.isNotEmpty()}?.toInt()?:min
@@ -2268,7 +2290,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 when(choices[selected]){
                     "更换姿势"->poseGallery(key,model,art){name->update{it.getJSONObject(index).put("pose",name)}}
                     "调整姿势"->touchPose(key,model,pose,index,art)
-                    "时间与位置"->frameTiming(index,frame){time,fields->
+                    "时间与位置"->frameTiming(art,key,index,frame){time,fields->
                         update{array->
                             val f=array.getJSONObject(index).put("delay",time)
                             fields.forEach{(name,field)->putOptionalInt(f,name,field)}
@@ -6567,6 +6589,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         return box
     }
+    private var functionQuery=""
     private fun v2Functions() {
         val previousScroll=if(screen=="functions") scroll.scrollY else 0
         section("功能", "functions")
@@ -6686,8 +6709,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 gravity=Gravity.CENTER
                 setOnClickListener { anchor -> v2GroupMenu(anchor,group) }
             },LinearLayout.LayoutParams(px(38),px(42)))
+            val found=functionStyle.label("",13,true,functionStyle.subtle).apply{visibility=View.GONE}
+            if(all)section.addView(found,-1,px(40))
             section.addView(children,LinearLayout.LayoutParams(-1,-2))
             refreshSearch.add { value->
+                found.visibility=if(value.isNotBlank())View.VISIBLE else View.GONE
+                folderCard.visibility=if(value.isBlank())View.VISIBLE else View.GONE
                 if(value.isBlank()){
                     section.visibility=View.VISIBLE
                     searchable.forEach{ it.first.visibility=View.VISIBLE }
@@ -6697,13 +6724,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     if(all){
                         populate()
                         children.visibility=View.VISIBLE
-                        searchable.forEach{(row,content)->row.visibility=if(content.contains(value,true))View.VISIBLE else View.GONE}
+                        var count=0
+                        searchable.forEach{(row,content)->
+                            val match=content.contains(value,true)
+                            if(match)count++
+                            row.visibility=if(match)View.VISIBLE else View.GONE
+                        }
+                        found.text=if(count>0)"找到 "+count+" 个功能" else "没有匹配的功能，试试其他词或清除筛选"
                     }
                 }
             }
             refreshFolder()
         }
-        query.doAfterTextChanged { val value=it.toString().trim();refreshSearch.forEach{update->update(value)} }
+        query.doAfterTextChanged {
+            functionQuery=it.toString()
+            val value=functionQuery.trim()
+            refreshSearch.forEach{update->update(value)}
+            if(query.hasFocus())scroll.scrollTo(0,0)
+        }
+        if(functionQuery.isNotEmpty()){query.setText(functionQuery);query.setSelection(query.length())}
         installV2FunctionDrag(targets,expanders)
         scroll.post { if(screen=="functions") scroll.scrollTo(0,previousScroll) }
     }

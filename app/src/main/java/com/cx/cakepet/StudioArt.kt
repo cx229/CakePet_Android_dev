@@ -73,13 +73,39 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
         val points=mutableMapOf<Int,FloatArray>()
         val image=engine(root,mode,if(eyes)256 else 144,model)
             .inspect("@cakepet-rig/$frame/$mode",points)?:return null
+        if(!eyes)return trim(image)
         val l=points[-2]?:return image
         val r=points[-1]?:return image
-        if(!eyes)return image
         val w=(abs(l[4]-r[4])+52).roundToInt().coerceIn(86,image.width)
         val h=w*2/3
         return Bitmap.createBitmap(image,((l[4]+r[4]-w)/2).toInt().coerceIn(0,image.width-w),
             ((l[5]+r[5]-h)/2).toInt().coerceIn(0,image.height-h),w,h)
+    }
+    // Card framing only. The live stage retains a stable camera between frames.
+    private fun trim(image:Bitmap):Bitmap {
+        val w=image.width
+        val h=image.height
+        val row=IntArray(w)
+        var l=w;var r=-1;var t=h;var b=-1
+        for(y in 0 until h){
+            image.getPixels(row,0,w,0,y,w,1)
+            for(x in row.indices)if((row[x] ushr 24)>32){
+                l=min(l,x);r=max(r,x);t=min(t,y);b=y
+            }
+        }
+        if(r<l)return image
+        l=max(0,l-3);t=max(0,t-3)
+        return Bitmap.createBitmap(image,l,t,min(w,r+4)-l,min(h,b+4)-t)
+    }
+    fun readThumbnail(file:File):Bitmap? {
+        if(file !in files.values && !file.canonicalFile.toPath().startsWith(dir.canonicalFile.toPath()))return null
+        val opt=BitmapFactory.Options().apply {inJustDecodeBounds=true}
+        BitmapFactory.decodeFile(file.path,opt)
+        if(opt.outWidth<=0||opt.outHeight<=0)return null
+        opt.inJustDecodeBounds=false
+        while(max(opt.outWidth,opt.outHeight)/opt.inSampleSize.coerceAtLeast(1)>320)
+            opt.inSampleSize=2*opt.inSampleSize.coerceAtLeast(1)
+        return BitmapFactory.decodeFile(file.path,opt)
     }
     fun image(key:String,read:()->Bitmap?):ImageView=Thumbnail(host,key,cache,read)
     fun clear(){cache.evictAll();models.evictAll()}

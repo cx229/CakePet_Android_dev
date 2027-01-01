@@ -146,9 +146,9 @@ internal class RigPack(
             .onFailure { Log.e("CakeRig", "绘制失败 $res", it) }.getOrNull()
 
     fun inspect(res:String, points:MutableMap<Int,FloatArray>, player:Long=nextId(),
-                age:Long=0, delay:Long=120, overlay:Boolean=false):Bitmap? =
+                age:Long=0, delay:Long=120, overlay:Boolean=false, still:Boolean=true):Bitmap? =
         draw(RigModes.name(res),RigModes.index(res),player,age,delay,0.0,1,-1f,
-            SystemClock.uptimeMillis(),if(overlay)9 else 8,points)
+            SystemClock.uptimeMillis(),(if(overlay)9 else 8)+(if(still)2 else 0),points)
 
     private fun draw(name: String, frame: Int, player: Long, age: Long, delay: Long, x: Double,
                      facing: Int, flight: Float, now: Long, op: Int, points:MutableMap<Int,FloatArray>?=null): Bitmap? {

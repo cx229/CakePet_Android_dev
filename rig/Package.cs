@@ -165,7 +165,7 @@ public sealed class RolePackage
     }
 
     readonly Dictionary<long,CatTransition> players=new();
-    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false,Action<int,float[],float,float>? geometry=null)
+    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false,Action<int,float[],float,float>? geometry=null,bool still=false)
     {
         if(!Modes.TryGetValue(mode,out var clip)||(uint)index>=clip.Frames.Count)return false;
         var f=clip.Frames[index];
@@ -182,6 +182,8 @@ public sealed class RolePackage
             var sample=CatTransition.ResolveFacing(this,key,mode,facing)!;
             var pose=transition.Sample(sample,mode,duration,age,now,true)!;
             if(sample!=key)pose=key.SampleEyes(pose,age,duration);
+            // A paused editor shows the selected cue, even at the first instant of a smooth blink.
+            if(still)pose=pose.WithEyes(pose.Eyes);
             pose=transition.Follow(pose,x,now,facing)!;
             if(flight>=0 && pose.Reach>.3f){
                 var landing=Math.Clamp(1-flight/.14f,0,1);

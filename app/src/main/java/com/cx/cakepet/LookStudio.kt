@@ -12,7 +12,8 @@ import android.view.ViewGroup
 import android.widget.*
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import com.google.android.material.button.MaterialButton
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -151,20 +152,11 @@ internal class LookStudio(
         setTextColor(host.getColor(R.color.cp_text))
         setPadding(px(6),px(5),px(6),px(5))
     }
-    private fun button(s:String, active:Boolean=false, click:()->Unit) = MaterialButton(host).apply {
-        text = s
-        isAllCaps = false
-        textSize = 13f
-        minWidth = 0
-        minimumWidth = 0
-        minHeight = px(42)
-        insetTop = px(2)
-        insetBottom = px(2)
-        cornerRadius = px(12)
-        setPadding(px(10),0,px(10),0)
-        backgroundTintList = ColorStateList.valueOf(if(active) Color.rgb(108,75,182) else host.getColor(R.color.cp_card_bg))
-        setTextColor(if(active) Color.WHITE else host.getColor(R.color.cp_text))
-        setOnClickListener { click() }
+    private fun button(s:String, active:Boolean=false, click:()->Unit) = ui.chip(s,active,click).apply {
+        minHeight=px(40)
+        isSingleLine=false
+        maxLines=2
+        setPadding(px(8),px(3),px(8),px(3))
     }
     private fun row(parent:LinearLayout, vararg views:View) {
         val line=box()
@@ -200,9 +192,12 @@ internal class LookStudio(
         }
         stopTrial()
         val original=doc
-        val next=original.cloneJson()
+        val next=draft()
         action(next)
-        if(next.toString()==original.toString()){changed(reset);return}
+        val different=listOf("appearance","wardrobe","foodImages").any { k->
+            original.opt(k)!==next.opt(k) && original.opt(k).toString()!=next.opt(k).toString()
+        } || changedModes().any { k-> modes.opt(k).toString()!=next.getJSONObject("modes").opt(k).toString() }
+        if(!different){changed(reset);return}
         revision++
         undo.addLast(original)
         while(undo.size>16) undo.removeFirst()
@@ -366,11 +361,13 @@ internal class LookStudio(
         val cursor=player
         val age=frameTime
         val bones=overlay
+        val still=!playing
         val points=mutableMapOf<Int,FloatArray>()
         val res="@cakepet-rig/$index/"+selection.mode
-        renderer.request(null,{engine.inspect(res,points,cursor,age,delay,bones)}) { bitmap->
+        renderer.request(null,{engine.inspect(res,points,cursor,age,delay,bones,still)}) { bitmap->
             if(pack===engine && started) {
                 geometry=points
+                preview.centerIdle=selection.mode=="静坐"
                 preview.setImageBitmap(bitmap)
                 preview.sync()
             }
@@ -384,7 +381,7 @@ internal class LookStudio(
         selection.index=tickValue/100
         selection.cue=0
         selection.extra.clear()
-        frameTime=duration(keys.getJSONObject(selection.index))*(tickValue%100)/100
+        frameTime=(duration(keys.getJSONObject(selection.index))*(tickValue%100)+99)/100
         player=RigPack.nextId()
         renderer.cancel()
         render()
@@ -456,15 +453,16 @@ internal class LookStudio(
         left.addView(ui.chip(name+"  ›",false){looks()}.apply {contentDescription="更换形象";maxWidth=px(129)})
         left.addView(ui.icon("more","形象选项"){lookMenu()},px(35),px(36))
         put(left,Gravity.TOP or Gravity.START)
-        val refs=references(selection.mode)
+        val refs=if(selection.scope==2)selection.selected.flatMap(references).distinct() else references(selection.mode)
+        val subject=if(selection.scope==2)"所选动作" else selection.mode
         put(ui.chip(refs.size.toString()+" 个引用"){if(refs.isEmpty())note("当前动作没有绑定功能") else
-            AlertDialog.Builder(host).setTitle(selection.mode+" · 使用此动作的功能").setItems(refs.toTypedArray(),null).setPositiveButton("知道了",null).show()},
+            AlertDialog.Builder(host).setTitle(subject+" · 关联功能").setItems(refs.toTypedArray(),null).setPositiveButton("知道了",null).show()},
             Gravity.TOP or Gravity.END)
         if(!enabled||keys.length()==0){
             val info=ui.chip(if(!enabled)"骨骼已关闭 · 点击启用" else "当前模型没有关键帧"){if(!enabled)edit {it.child("appearance").put("skeletonEnabled",true)}}
             put(info,Gravity.CENTER);return
         }
-        put(ui.icon("focus","面部特写与还原"){
+        if(!baseOnly)put(ui.icon("focus","面部特写与还原"){
             if(preview.zoom>1.05f)preview.fit() else {
                 val center=geometry[5]
                 preview.zoom=2.15f
@@ -483,7 +481,7 @@ internal class LookStudio(
         tool("mirror","镜像",mirror){mirror=!mirror;preview.mirrored=mirror;preview.sync()}
         tool("bones","显示骨架",overlay){overlay=!overlay;renderer.cancel()}
         put(right,Gravity.BOTTOM or Gravity.END)
-        if(baseOnly)put(ui.chip("退出基础对照",true){baseOnly=false;changed()},Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM)
+        if(baseOnly)put(ui.chip("退出对照",true){baseOnly=false;changed()},Gravity.START or Gravity.BOTTOM,84)
     }
     private fun motions(multi:Boolean,asClip:((String)->Unit)?=null){
         val selected=LinkedHashSet(selection.selected)
@@ -645,7 +643,7 @@ internal class LookStudio(
         val names=listOf("全部动作","当前动作","多选动作","指定帧")
         val i=selection.scope
         val label=when(i){0->"全部动作";1->selection.mode;2->"已选 "+selection.selected.size+" 个动作";else->"第 "+(selection.index+1)+" 帧"+if(selection.extra.isNotEmpty())" 等 "+(1+selection.extra.size)+" 帧" else ""}
-        val picker=ui.label("修改范围   "+label+"  ▾",12,true,ui.accent).apply{
+        val picker=ui.label("编辑范围   "+label+"  ▾",12,true,ui.accent).apply{
             gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(px(9),0,0,0)
             contentDescription="编辑范围"
             setOnClickListener {pick("这次修改应用到哪里？",names){n->
@@ -745,11 +743,17 @@ internal class LookStudio(
     private fun stopTrial(){
         preview.removeCallbacks(pump);pendingSample=null;trial=null
     }
+    private fun changedModes():Set<String> = when(selection.scope){
+        0->emptySet()
+        2->selection.selected
+        else->setOf(selection.mode)
+    }
+    // Keep old revisions immutable. Only the selected branches may change in an edit.
     private fun draft():JSONObject {
         val next=doc.shallow().put("appearance",form.deep())
         val copy=modes.shallow()
-        val ids=if(selection.scope==2)selection.selected else setOf(selection.mode)
-        if(selection.scope!=0)for(name in ids)copy.put(name,modes.getJSONObject(name).deep())
+        for(name in changedModes())copy.put(name,modes.getJSONObject(name).deep())
+        if(tab==2)doc.optJSONArray("wardrobe")?.let {next.put("wardrobe",JSONArray(it.toString()))}
         if(tab==4)doc.optJSONArray("foodImages")?.let {next.put("foodImages",JSONArray(it.toString()))}
         return next.put("modes",copy)
     }
@@ -773,14 +777,15 @@ internal class LookStudio(
             progressTintList=ColorStateList.valueOf(ui.accent);thumbTintList=progressTintList
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 var dragging=false
+                var committed=n
                 override fun onStartTrackingTouch(v:SeekBar){dragging=true}
                 override fun onProgressChanged(v:SeekBar,p:Int,user:Boolean){
                     number.text=(p+min).toString()
-                    if(user){if(dragging)sample{save(p+min)}else save(p+min)}
+                    if(user){if(dragging)sample{save(p+min)}else {committed=p+min;save(committed)}}
                 }
                 override fun onStopTrackingTouch(v:SeekBar){
                     dragging=false;stopTrial()
-                    if(v.progress+min!=n)save(v.progress+min)else changed(false)
+                    if(v.progress+min!=committed){committed=v.progress+min;save(committed)}else changed(false)
                 }
             })
         },LinearLayout.LayoutParams(0,px(43),1f))
@@ -809,11 +814,12 @@ internal class LookStudio(
         val original=doc
         val idle=if(food!=null && "食物" in choices)"食物" else if("静坐" in choices)"静坐" else selection.mode
         val current=effective()
-        val artKey="card/"+idle+"/"+key+"/"+current.toString()+"/"+if(food!=null)revision else 0
+        current.remove("attachments")
+        current.remove("eyes")
+        if(food!=null){current.remove("foodChoices");current.remove("foodChoice")}
+        val artKey="card/"+idle+"/"+key+"/"+current.toString()+"/"+if(food?.startsWith("custom-")==true)revision else 0
         val image=art.image(artKey){
             val data=original.shallow().put("appearance",current)
-            current.remove("attachments")
-            current.remove("eyes")
             trialChange(current)
             val action=original.getJSONObject("modes").getJSONObject(idle).deep()
             (listOf(action)+action.getJSONArray("keyframes").objects()).forEach {
@@ -975,15 +981,35 @@ internal class LookStudio(
                 })
             if(sel.cue>0)details.addView(text("第 ${sel.index+1} 帧 · ${sel.cue}% 表情点"))
         }
+        // Re-entering an existing asymmetrical expression must not overwrite the opposite eye.
+        val authored=listOfNotNull(form.optJSONObject("eyes"),
+            modes.optJSONObject(sel.mode)?.optJSONObject("eyes").takeIf{sel.scope!=0},
+            frame?.optJSONObject("eyes").takeIf{sel.scope==3},
+            frame?.optJSONArray("eyeCues")?.objects()?.find{it.optInt("at")==sel.cue}
+                ?.optJSONObject("eyes").takeIf{sel.scope==3&&sel.cue>0})
+        var leftType="auto";var rightType="auto"
+        val leftValues=JSONObject();val rightValues=JSONObject()
+        for(layer in authored){
+            leftType=layer.optString("left",leftType)
+            rightType=layer.optString("right",if(!layer.optBoolean("independent")&&layer.has("left"))leftType else rightType)
+            for((side,values) in listOf("left" to leftValues,"right" to rightValues)){
+                layer.optJSONObject(side+"Values")?.let {patch->patch.keys().forEach{values.put(it,patch.get(it))}}
+            }
+        }
+        if(!split && (leftType!=rightType || leftValues.toString()!=rightValues.toString())){
+            split=true;sel.left=true;sel.right=false
+        }
         fun pair(independent:Boolean) {
             if(independent) {split=true;sel.left=true;sel.right=false;rebuild();return}
             fun join(side:String) {
                 split=false;sel.left=true;sel.right=true
                 edit {r->sel.owners(r).forEach {owner->
                     val o=sel.eyeOwner(owner)
-                    val e=o.optJSONObject("eyes")?:return@forEach
-                    val other=if(side=="left")"right" else "left"
-                    e.put(other,e.opt(side)).put(other+"Values",e.optJSONObject(side+"Values")?.deep()).put("independent",true)
+                    val e=o.child("eyes")
+                    val type=e.optString(side,if(side=="left")leftType else rightType)
+                    val values=e.optJSONObject(side+"Values")?:if(side=="left")leftValues else rightValues
+                    e.put("left",type).put("right",type).put("independent",true)
+                    for(name in listOf("leftValues","rightValues"))e.put(name,values.deep())
                 }}
             }
             pick("以哪一侧为准？",listOf("左眼","右眼")){join(if(it==0)"left" else "right")}
@@ -1002,12 +1028,8 @@ internal class LookStudio(
                 eye.put("right",data.get("left"))
             data.optJSONObject(side+"Values")?.let { part->part.keys().forEach { eye.put(it,part.get(it)) } }
         }
-        inherit(form.optJSONObject("eyes"))
-        if(sel.scope!=0)inherit(modes.optJSONObject(sel.mode)?.optJSONObject("eyes"))
-        if(sel.scope==3) {
-            inherit(frame?.optJSONObject("eyes"))
-            inherit(frame?.optJSONArray("eyeCues")?.objects()?.find { it.optInt("at")==sel.cue }?.optJSONObject("eyes"))
-        }
+        authored.forEach {inherit(it)}
+        eye.put("left",leftType).put("right",rightType)
         defaults["恢复所选眼型"]={edit{sel.clearEye(it,"type")}}
         defaults["恢复过渡"]={edit{sel.clearEye(it,"transition")}}
         val labels="自动 睁眼 半眯 闭眼 微笑 低落 用力 眩晕 生气 疑惑 叉眼 装傻 含泪 豆豆眼 眨眼 爱心 星星 向上 向下 向左 向右".split(" ")
@@ -1046,7 +1068,8 @@ internal class LookStudio(
         row(details,button("复制"){copied=eye.cloneJson();note("已复制表情")},button("粘贴"){
             val data=copied ?: return@button note("请先复制表情")
             edit { root->sel.owners(root).forEach { owner->sel.eyeOwner(owner).put("eyes",data.cloneJson()) } }
-        },button(if(sel.cue==0)"恢复表情" else "删除表情点"){
+        })
+        defaults[if(sel.cue==0)"恢复表情" else "删除表情点"]={
             edit { root->sel.owners(root).forEach { owner->
                 if(sel.cue==0)owner.put("eyes",owner.optJSONObject("defaultEyes")?.cloneJson()) else {
                     val list=owner.optJSONArray("eyeCues")
@@ -1054,13 +1077,39 @@ internal class LookStudio(
                         if(list.optJSONObject(i)?.optInt("at")==sel.cue)list.remove(i)
                 }
             };sel.cue=0 }
-        })
+        }
     }
     private val mounts=listOf("头顶","头","左耳","右耳","嘴巴","脖子","左前爪","右前爪","尾尖","重心","场景")
     private fun choosePicture(done:(String)->Unit) {
-        val files=dir.walkTopDown().maxDepth(12).filter { it.isFile && it.extension.lowercase() in
-            setOf("png","jpg","jpeg","webp","gif") }.map { it.relativeTo(dir).invariantSeparatorsPath }.toList()
-        pick("选择素材包图片",files) { done(files[it]) }
+        val pending=pictures.keys.toList()
+        host.lifecycleScope.launch {
+            val files=withContext(Dispatchers.IO){
+                val extensions=setOf("png","jpg","jpeg","webp","gif")
+                (pending+dir.walkTopDown().maxDepth(12).filter { it.isFile && it.extension.lowercase() in extensions }
+                    .map { it.relativeTo(dir).invariantSeparatorsPath }.toList()).distinct()
+            }
+            if(!started || !page.isAttachedToWindow)return@launch
+            if(files.isEmpty()){note("素材包里还没有图片，可以从手机导入");return@launch}
+            ui.sheet("选择素材包图片"){dialog,header,list->
+                val query=EditText(host).apply {hint="搜索图片或文件夹";setSingleLine();textSize=14f}
+                header.addView(query,-1,px(44))
+                var limit=36
+                fun show(){
+                    list.removeAllViews()
+                    val matches=files.filter { it.contains(query.text.toString().trim(),true) }
+                    ui.grid(list,matches.take(limit).map {path->
+                        val file=pictures[path]?:File(dir,path)
+                        val image=art.image("file/"+path){art.readThumbnail(file)}
+                        ui.tile(path.substringAfterLast('/').substringBeforeLast('.'),image,h=72){
+                            dialog.dismiss();done(path)
+                        }.apply {contentDescription=path;tooltipText=path}
+                    },3)
+                    if(matches.isEmpty())list.addView(text("没有找到图片"))
+                    if(matches.size>limit)list.addView(ui.chip("显示更多图片"){limit+=36;show()},-1,-2)
+                }
+                query.doAfterTextChanged {limit=36;show()};show()
+            }
+        }
     }
     fun pictureAdded(path:String) {
         if(customFood)addFood(path) else addWear("res",path)

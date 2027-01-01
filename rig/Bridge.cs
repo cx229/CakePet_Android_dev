@@ -51,7 +51,7 @@ public static unsafe class Bridge
                     w.Write(10);w.Write(index);
                     foreach(float value in matrix)w.Write(value);
                 }
-                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6 or 9,op==4,op is 5 or 6,op is 8 or 9 ? Point : null))return -2;
+                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6 or 9 or 11,op==4,op is 5 or 6,op is 8 or 9 or 10 or 11 ? Point : null,op is 10 or 11))return -2;
                 w.Write(0);return (int)output.Position;
             }finally{Graphics.Output=null!;SkeletalRigAsset.Models=null;}
         }

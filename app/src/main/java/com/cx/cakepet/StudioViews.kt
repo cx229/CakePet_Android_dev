@@ -37,8 +37,7 @@ internal class StudioStyle(val ctx:Context) {
         background=studioShape(if(on)soft else card,dp(13),if(on)accent else edge,dp(1))
         setOnClickListener{click()};isSelected=on
     }
-    fun icon(name:String,desc:String,active:Boolean=false,action:()->Unit)=object:View(ctx){
-        val pathData=mapOf(
+    private val pathData=mapOf(
             "back" to "M14 6 L8 12 L14 18","next" to "M10 6 L16 12 L10 18",
             "play" to "M8 5 L19 12 L8 19 Z","pause" to "M8 6 V18 M16 6 V18",
             "loop" to "M3 12 V10 Q3 6 7 6 H20 L17 3 M21 12 V14 Q21 18 17 18 H4 L7 21",
@@ -56,6 +55,7 @@ internal class StudioStyle(val ctx:Context) {
             "比例" to "M4 10 V4 H10 M14 20 H20 V14 M4 14 V20 H10 M14 4 H20 V10 M5 19 L19 5",
             "道具" to "M4 8 H20 V20 H4 Z M3 12 H21 M12 8 V20 M12 8 C2 8 7 -3 12 8 C17 -3 22 8 12 8"
         )
+    fun icon(name:String,desc:String,active:Boolean=false,action:()->Unit)=object:View(ctx){
         val glyph=PathParser.createPathFromPathData(pathData.getValue(name))!!
         val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style=if(name=="play")Paint.Style.FILL else Paint.Style.STROKE
@@ -119,6 +119,7 @@ internal class StudioStyle(val ctx:Context) {
 
 /** A gesture owns either the camera or the selected accessory until all fingers lift. */
 internal class StudioViewport(context:Context):ImageView(context) {
+    var centerIdle=false
     var zoom=1f
     var shiftX=0f
     var shiftY=0f
@@ -145,7 +146,7 @@ internal class StudioViewport(context:Context):ImageView(context) {
         shiftX=shiftX.coerceIn(-maxX,maxX);shiftY=shiftY.coerceIn(-maxY,maxY)
         imageMatrix=Matrix().apply {
             setScale((if(mirrored)-size else size)/bmp.intrinsicWidth,size/bmp.intrinsicHeight)
-            postTranslate((width+(if(mirrored)size else -size))/2+shiftX,(height-size)/2+shiftY)
+            postTranslate((width+(if(mirrored)size else -size))/2+shiftX,(height-size)/2+shiftY-if(centerIdle)side*.145f*(2f-zoom).coerceIn(0f,1f) else 0f)
         }
     }
     override fun onSizeChanged(w:Int,h:Int,ow:Int,oh:Int){super.onSizeChanged(w,h,ow,oh);sync()}

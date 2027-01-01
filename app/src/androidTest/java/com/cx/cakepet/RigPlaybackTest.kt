@@ -82,6 +82,20 @@ class RigPlaybackTest {
                 scenario.onActivity { assertTrue(name,requireNotNull(byName(it,name)).performClick()) }
                 android.os.SystemClock.sleep(520)
                 capture(file)
+                if(file=="eyes"){
+                    scenario.onActivity {host->
+                        fun click(label:String){assertTrue(label,requireNotNull(byName(host,label)).performClick())}
+                        click("微笑")
+                        assertTrue(byName(host,"微笑")!!.isSelected)
+                        click("撤销")
+                        assertFalse(byName(host,"微笑")!!.isSelected)
+                        click("重做")
+                        assertTrue(byName(host,"微笑")!!.isSelected)
+                    }
+                    android.os.SystemClock.sleep(600)
+                    capture("smile")
+                    scenario.onActivity {host->requireNotNull(byName(host,"撤销")).performClick()}
+                }
             }
             scenario.onActivity {requireNotNull(byName(it,"选择动作")).performClick()}
             android.os.SystemClock.sleep(650)
@@ -153,6 +167,14 @@ class RigPlaybackTest {
             val crop=requireNotNull(art.picture(doc,"静坐",eyes=true))
             assertTrue(crop.width>crop.height)
             assertTrue(crop.width<256)
+            fun expression(name:String):Bitmap {
+                val branch=doc.deep()
+                val m=branch.getJSONObject("modes").getJSONObject("静坐")
+                m.put("eyes",JSONObject().put("left",name).put("right",name))
+                m.getJSONArray("keyframes").getJSONObject(0).remove("eyes")
+                return requireNotNull(art.picture(branch,"静坐",eyes=true))
+            }
+            assertFalse("A paused smile must differ from an open eye at time zero",expression("normal").sameAs(expression("smile")))
             val vector=StudioArt.local(floatArrayOf(0f,2f,-2f,0f,0f,0f),-8f,6f)
             assertEquals(3f to 4f,vector)
             scenario.onActivity { host->
@@ -161,6 +183,21 @@ class RigPlaybackTest {
                 assertEquals(22,board.values.getJSONArray("头").getInt(2))
                 assertNotEquals(22,model.getJSONObject("poses").getJSONObject("idle").getJSONObject("joints").getJSONArray("头").getInt(2))
                 board.reset()
+                val fields=listOf("dx","dy","anchorX","anchorY").associateWith { android.widget.EditText(host) }
+                val position=StudioPosition(art,doc,"静坐",0,fields)
+                android.widget.FrameLayout(host).addView(position)
+                position.layout(0,0,400,400)
+                fun touch(action:Int,x:Float,y:Float){
+                    val event=android.view.MotionEvent.obtain(0L,0L,action,x,y,0)
+                    position.onTouchEvent(event);event.recycle()
+                }
+                touch(0,200f,200f);touch(1,240f,160f)
+                assertEquals("16",fields.getValue("dx").text.toString())
+                assertEquals("-16",fields.getValue("dy").text.toString())
+                position.anchor=true
+                touch(0,240f,160f);touch(1,240f,160f)
+                assertEquals("500",fields.getValue("anchorX").text.toString())
+                assertEquals("500",fields.getValue("anchorY").text.toString())
             }
         }
         assertEquals(source,file.readText())

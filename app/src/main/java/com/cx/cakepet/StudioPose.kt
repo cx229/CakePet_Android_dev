@@ -145,3 +145,69 @@ internal class StudioPose(val art:StudioArt,val root:JSONObject,val mode:String,
         return true
     }
 }
+
+/** dx/dy are logical canvas units. The anchor is in original pixels, Y measured from bottom. */
+internal class StudioPosition(private val art:StudioArt,private val root:JSONObject,private val mode:String,
+                             private val index:Int,private val fields:Map<String,EditText>):View(art.host) {
+    private val ui=StudioStyle(context)
+    private val source=root.optInt("sourceRes",1000).coerceAtLeast(1)
+    private val logical=root.optInt("anchorRes",128).coerceAtLeast(1)
+    private val playback=RigPlayback()
+    private val pen=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var bitmap:Bitmap?=null
+    private val side get()=min(width,height)*.8f
+    private fun value(k:String,default:Int=0)=fields.getValue(k).text.toString().toIntOrNull()?:default
+    private val x0 get()=(width-side)/2+side*value("dx")/logical
+    private val y0 get()=(height-side)/2+side*value("dy")/logical
+    var anchor=false
+        set(v){field=v;contentDescription=if(v)"拖动定位点" else "拖动角色";invalidate()}
+    private var startX=0f
+    private var startY=0f
+    init {background=ui.stage();anchor=false}
+    override fun onAttachedToWindow(){
+        super.onAttachedToWindow()
+        val pack=art.engine(root,mode,320)
+        playback.request(null,{pack.inspect("@cakepet-rig/"+index+"/"+mode,mutableMapOf())}){
+            if(isAttachedToWindow){bitmap=it;invalidate()}
+        }
+    }
+    override fun onDetachedFromWindow(){playback.cancel();super.onDetachedFromWindow()}
+    override fun onDraw(c:Canvas){
+        val ox=x0;val oy=y0
+        val ax=value("anchorX",-1).takeIf{it>=0}?:source/2
+        val x=ox+side*ax/source
+        val y=oy+side-side*value("anchorY")/source
+        pen.style=Paint.Style.STROKE;pen.color=ui.fill;pen.strokeWidth=ui.dp(1).toFloat()
+        pen.alpha=95
+        c.drawRect(ox,oy,ox+side,oy+side,pen)
+        pen.alpha=255;pen.style=Paint.Style.FILL
+        bitmap?.let{c.drawBitmap(it,null,RectF(ox,oy,ox+side,oy+side),pen)}
+        pen.color=Color.WHITE;c.drawCircle(x,y,ui.dp(8).toFloat(),pen)
+        pen.color=if(anchor)0xffec692c.toInt() else ui.fill
+        c.drawCircle(x,y,ui.dp(6).toFloat(),pen)
+    }
+    override fun performClick():Boolean {super.performClick();return true}
+    override fun onTouchEvent(e:MotionEvent):Boolean{
+        when(e.actionMasked){
+            MotionEvent.ACTION_DOWN->{
+                parent.requestDisallowInterceptTouchEvent(true)
+                startX=e.x-side*value("dx")/logical
+                startY=e.y-side*value("dy")/logical
+            }
+            MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP->{
+                if(anchor){
+                    fields.getValue("anchorX").setText(((e.x-x0)/side*source).roundToInt().coerceAtLeast(0).toString())
+                    fields.getValue("anchorY").setText(((y0+side-e.y)/side*source).roundToInt().toString())
+                }else{
+                    fields.getValue("dx").setText(((e.x-startX)/side*logical).roundToInt().toString())
+                    fields.getValue("dy").setText(((e.y-startY)/side*logical).roundToInt().toString())
+                }
+                if(e.actionMasked==MotionEvent.ACTION_UP){
+                    parent.requestDisallowInterceptTouchEvent(false);performClick()
+                }
+            }
+            MotionEvent.ACTION_CANCEL->parent.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
+    }
+}
