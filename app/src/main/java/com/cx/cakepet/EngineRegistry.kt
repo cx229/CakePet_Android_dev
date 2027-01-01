@@ -17,6 +17,7 @@ internal class EngineRegistry {
                           val dispatchPolicy: String = "event", val switchValue: Boolean = false)
     object Catalog {
         val settingModules = mapOf(
+            "鼠标事件" to setOf("mouse.leftDown","mouse.rightDown","mouse.wheelUp","mouse.wheelDown"),
             "移动" to setOf("self.config.moveEnabled", "self.idle", "config.movementChanged", "velocity.set"),
             "重力" to setOf("physics.rollEntered", "physics.throwEnded", "physics.bounce", "physics.leapLanded"),
             "抛掷" to setOf("physics.rollEntered", "physics.throwEnded", "self.throwing", "self.config.throwEnabled", "self.config.throwCoeff", "physics.throw", "physics.roll"),
@@ -509,6 +510,10 @@ internal class EngineRegistry {
             Capability("config.changed", "角色设置变化", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("oldValue", "value"), Parameter("newValue", "value"))),
             Capability("role.nearEntered", "遇到角色", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("role.nearLeft", "角色离开", listOf("role"), "roleInteraction", parameters = roleEventFields),
+            Capability("mouse.leftDown", "左键摸头", listOf("role"), "input", "", listOf()),
+            Capability("mouse.rightDown", "右键摇头", listOf("role"), "input", "", listOf()),
+            Capability("mouse.wheelUp", "滚轮上滑", listOf("role"), "input", "", listOf()),
+            Capability("mouse.wheelDown", "滚轮下滑", listOf("role"), "input", "", listOf()),
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
             Capability("menu.actionSelected", "选择菜单动作", listOf("role"), "menu", "", listOf(Parameter("mode", "string", true, listOf(), null))),
             Capability("input.dragStart", "开始拖动", listOf("role"), "input", "", listOf()),

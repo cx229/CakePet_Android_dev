@@ -46,11 +46,11 @@ internal object PointerInput : Application.ActivityLifecycleCallbacks {
             MotionEvent.ACTION_SCROLL -> {
                 val v=e.getAxisValue(MotionEvent.AXIS_VSCROLL)
                 if(v==0f)return
-                if(v>0)"高兴" else "摸头低落"
+                if(v>0)"mouse.wheelUp" else "mouse.wheelDown"
             }
             MotionEvent.ACTION_DOWN,MotionEvent.ACTION_BUTTON_PRESS -> when {
-                e.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> "摇头"
-                e.buttonState and MotionEvent.BUTTON_PRIMARY != 0 -> "摸摸头"
+                e.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> "mouse.rightDown"
+                e.buttonState and MotionEvent.BUTTON_PRIMARY != 0 -> "mouse.leftDown"
                 else -> return
             }
             else -> return

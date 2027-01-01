@@ -18,7 +18,31 @@ internal object PresetUpgrade {
         a is Number && b is Number -> a.toDouble()==b.toDouble()
         else -> a==b
     }
+    private val mouseIds=listOf("f_mouse_leftDown","f_mouse_rightDown","f_mouse_wheelUp","f_mouse_wheelDown")
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
+        val legacy=upgradeRig(ctx,folder,doc)
+        if(doc.optInt("interactionEdition")>=1 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return legacy
+        val functions=doc.optJSONObject("functions") ?: return legacy
+        if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return legacy
+        val stock=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
+        val source=stock.getJSONObject("functions")
+        val order=doc.optJSONArray("functionOrder")
+        for(id in mouseIds) {
+            if(!functions.has(id))functions.put(id,source.getJSONObject(id))
+            if(order!=null && (0 until order.length()).none { order.optString(it)==id })order.put(id)
+        }
+        functions.optJSONObject("f_role_encounter")?.let { greeting ->
+            if(!greeting.has("pairGreeting") && same(greeting.opt("conditions"),source.getJSONObject("f_role_encounter").opt("conditions")))
+                greeting.put("pairGreeting",true)
+        }
+        doc.optJSONObject("variables")?.optJSONObject("mood")?.let { mood ->
+            val defaults=stock.getJSONObject("variables").getJSONObject("mood")
+            for(k in listOf("min","max","idlePools"))if(!mood.has(k))mood.put(k,defaults.get(k))
+        }
+        doc.put("interactionEdition",1)
+        return true
+    }
+    private fun upgradeRig(ctx:Context,folder:File,doc:JSONObject):Boolean {
         val modes=doc.optJSONObject("modes")?:return false
         if(!modes.has("炸毛-立毛")||modes.has("生气")||doc.optString("version")!="1.21")return false
         val portrait=modes.optJSONObject("外出")?.optJSONArray("frames")?.optJSONObject(0)?.optString("res")?:return false
@@ -49,6 +73,8 @@ internal object PresetUpgrade {
     internal fun match(doc:JSONObject,stock:JSONObject,previous:JSONObject,portrait:String):Boolean {
         val baseline=JSONObject(stock.toString())
         baseline.getJSONObject("modes").remove("生气")
+        mouseIds.forEach { baseline.getJSONObject("functions").remove(it) }
+        baseline.getJSONObject("functions").optJSONObject("f_role_encounter")?.remove("pairGreeting")
         for(key in listOf("modes","functions")) {
             val diff=previous.getJSONObject(key)
             diff.keys().forEach { baseline.getJSONObject(key).put(it,JSONObject(diff.getJSONObject(it).toString())) }

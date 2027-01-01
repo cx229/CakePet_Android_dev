@@ -87,10 +87,7 @@ internal class FunctionEngine(
         continuingEvents.clear()
         freshReaction=false
         moodDefinition=root.optJSONObject("variables")?.optJSONObject("mood")
-        val standard=root.optString("id")=="baisu-rig"
-        if(standard && moodDefinition!=null && !moodDefinition!!.has("idlePools"))
-            moodDefinition=JSONObject(moodDefinition.toString()).put("idlePools",org.json.JSONArray("""[{"from":7,"to":10,"modes":["高兴","高兴","摇头","静坐"]},{"from":3,"to":6,"modes":["高兴","摇头","静坐","趴着"]},{"from":-6,"to":-3,"modes":["摸头低落","趴着"]},{"from":-10,"to":-7,"modes":["生气","生气","摸头低落","摸头低落","趴着","宕机","炸毛"]}]"""))
-        paired=root.optJSONObject("functions")?.optJSONObject("f_role_encounter")?.optBoolean("pairGreeting",standard)==true
+        paired=root.optJSONObject("functions")?.optJSONObject("f_role_encounter")?.optBoolean("pairGreeting")==true
         variableTypes.clear(); userValues.clear(); variableDefaults.clear(); objectKinds.clear()
         registeredVariables.forEach { registry.variables.remove("self.vars.$it") }
         registeredVariables.clear()

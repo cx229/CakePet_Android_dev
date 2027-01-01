@@ -675,6 +675,7 @@ class PetView @JvmOverloads constructor(
                     startLeapFlight("", (t["x"] as Number).toFloat() to (t["y"] as Number).toFloat())
                 }
             }
+            EngineRegistry.Catalog.settingModules.getValue("鼠标事件").forEach { registry.event(it) }
             registry.event("input.doubleTap")
             registry.event("menu.actionSelected")
             registry.event("input.dragStart")
@@ -776,7 +777,7 @@ class PetView @JvmOverloads constructor(
             registry.variable("self.relativeVx") { physics.vx.toDouble() / referenceWidth() }
             registry.variable("self.relativeVy") { physics.vy.toDouble() / referenceWidth() }
             registry.variable("self.viewHeight") { getBaseBitmapSize().second }
-            registry.variable("self.idle") { canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
+            registry.variable("self.idle") { !followingPointer && canTriggerInteraction() && !physics.isSnapped && configuredLureSnap == null && !(forageActive && imageManager.forageSelected) }
             registry.variable("self.interactionReady") { canTriggerInteraction() }
             registry.variable("self.snapIdle") { canTriggerInteraction() && physics.isSnapped && configuredLureSnap == null }
             registry.variable("self.config.forageEnabled") { autoForage && !isAutoForageSuppressed() && !useStaticPool }
@@ -1547,7 +1548,8 @@ class PetView @JvmOverloads constructor(
         val p=physics
         if(p.isClimbing)restoreBaseGravity()
         p.vx=0f;p.vy=0f
-        if(cue && imageManager.playConfiguredMode(listOf(PointerInput.cue),true)) {
+        if(cue)dispatchFunctionEvent(PointerInput.cue)
+        if(imageManager.isPlayingForced()) {
             followingPointer=false
             suspendedReaction=unsupported()
             return true
@@ -1581,8 +1583,19 @@ class PetView @JvmOverloads constructor(
         }
     }
     fun stepPhysics(fixedDt: Float) {
-        if(!canTriggerInteraction() || physics.isSnapped)suspendedReaction=false
+        if(!canTriggerInteraction() || physics.isSnapped) {
+            suspendedReaction=false
+            followingPointer=false
+        }
+        if(PointerInput.allowed && PointerInput.paused && authoredConfig.mouseFollow && authoredConfig.moveEnabled && followingPointer && !hasEngineReaction() && !imageManager.isPlayingForced()) {
+            physics.vx=0f;physics.vy=0f
+            if(pointerMoving)imageManager.playConfiguredMode(listOf("静坐"),false)
+            pointerMoving=false
+            return
+        }
         if((hasEngineReaction() || imageManager.isPlayingForced()) && unsupported() && movementTarget==null) {
+            seenCue=PointerInput.serial
+            followingPointer=false
             suspendedReaction=true
             physics.vx=0f;physics.vy=0f
             return

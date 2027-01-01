@@ -139,6 +139,7 @@ class MovementSettingsActivity : AppCompatActivity() {
                 unavailableText = "需开启移动与攀岩走壁")
         }
 
+        SettingsMaterialLink.attach(this,roleId,R.id.sw_mouse_follow,"跟随外接鼠标","鼠标事件")
         val follow=findViewById<Switch>(R.id.sw_mouse_follow)
         val prefer=findViewById<Switch>(R.id.sw_prefer_mouse)
         follow.setOnClickListener { val on=follow.isChecked; lifecycleScope.launch { config.update { it.copy(mouseFollow=on) } } }

@@ -2465,6 +2465,106 @@
       "groups": [
         "玩家交互"
       ]
+    },
+    "f_mouse_leftDown": {
+      "name": "左键摸头",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "mouse.leftDown"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摸摸头"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "f_mouse_rightDown": {
+      "name": "右键摇头",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "mouse.rightDown"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摇头"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "f_mouse_wheelUp": {
+      "name": "滚轮上滑",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "mouse.wheelUp"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "高兴"
+          ],
+          "interrupt": true
+        }
+      ]
+    },
+    "f_mouse_wheelDown": {
+      "name": "滚轮下滑",
+      "groups": [
+        "玩家交互"
+      ],
+      "conditions": {
+        "all": [
+          {
+            "event": "mouse.wheelDown"
+          },
+          {
+            "compound": "c_ready"
+          }
+        ]
+      },
+      "actions": [
+        {
+          "type": "animation.set",
+          "modes": [
+            "摸头低落"
+          ],
+          "interrupt": true
+        }
+      ]
     }
   },
   "rules": {
@@ -4609,9 +4709,14 @@
     "f_landscape_quiet",
     "f024",
     "f028",
-    "f022"
+    "f022",
+    "f_mouse_leftDown",
+    "f_mouse_rightDown",
+    "f_mouse_wheelUp",
+    "f_mouse_wheelDown"
   ],
   "appearance": {
     "model": "baisu/2"
-  }
+  },
+  "interactionEdition": 1
 }
