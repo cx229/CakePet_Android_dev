@@ -54,5 +54,30 @@
     "wrapColor": "FFFFFF", "shades": true, "scarf": true,
     "pads": true, "padColor": "ED9DA9", "still": "咖啡喵",
     "mouthColor": "FFBCA7", "foodArt": "咖啡喵", "faceStyle": "coffee"
+  },
+  "萤绒绒": {
+    "furColor": "F5F1EB", "outlineColor": "253F40", "irisColor": "60B8C7",
+    "pupilColor": "304967", "markColor": "97DED3", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "354869", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "fireflyClip": true, "goldRibbon": true,
+    "pads": true, "padColor": "F69CA7", "still": "萤绒绒",
+    "mouthColor": "FFABA1", "foodArt": "萤绒绒", "faceStyle": "firefly"
+  },
+  "月咪": {
+    "furColor": "414047", "outlineColor": "08080A", "irisColor": "9DE3EA",
+    "pupilColor": "030305", "markColor": "DB4749", "pattern": "plain",
+    "gradientEyes": false, "irisTop": "91BABB", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "FAC2BE", "still": "月咪",
+    "mouthColor": "F29B91", "foodArt": "糯米团", "faceStyle": "yue",
+    "dragonHorns": true, "jadeEars": true, "jadeScales": true, "jadeTail": true
+  },
+  "腾咪": {
+    "furColor": "414047", "outlineColor": "08080A", "irisColor": "A5DFE5",
+    "pupilColor": "030305", "markColor": "D94848", "pattern": "plain",
+    "gradientEyes": false, "irisTop": "91BABB", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "A9DAE9", "still": "腾咪",
+    "mouthColor": "F29B91", "foodArt": "糯米团", "faceStyle": "teng", "eyeStyle": "nuomi",
+    "darkEars": true, "cloudTail": true, "crownHorns": true, "cloudEarring": true,
+    "tasselCollar": true, "goldGuard": true
   }
 }

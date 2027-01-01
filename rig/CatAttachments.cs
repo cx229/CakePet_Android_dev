@@ -52,6 +52,7 @@ internal sealed partial class CatSurface
                 field.ValueKind==JsonValueKind.String?field.GetString()!:fallback;
             float Value(string key,float fallback=0)=>item.TryGetProperty(key,out var field)&&
                 field.ValueKind==JsonValueKind.Number&&field.TryGetSingle(out float n)&&float.IsFinite(n)?n:fallback;
+            if(item.TryGetProperty("hidden",out var hidden)&&hidden.ValueKind==JsonValueKind.True)continue;
             int depth=Math.Sign(Value("z",1));
             // Default collars pass under the cheek. An explicit layer wins.
             if(!item.TryGetProperty("z",out _)&&Text("mount")=="脖子")depth=0;
@@ -72,6 +73,8 @@ internal sealed partial class CatSurface
                 g.MultiplyTransform(local,MatrixOrder.Prepend);
                 g.TranslateTransform(Math.Clamp(Value("x"),-1500,1500),Math.Clamp(Value("y"),-1500,1500));
                 g.RotateTransform(Value("angle")%360);
+                if(item.TryGetProperty("mirror",out var mirror)&&mirror.ValueKind==JsonValueKind.True)g.ScaleTransform(-1,1);
+                elapsed=(long)(elapsed*Math.Clamp(Value("speed",1),.05f,8));
                 float width=Math.Clamp(Value("width",120),5,1500);
                 string clip=Text("clip");
                 if(clip!=""&&pack.Modes.TryGetValue(clip,out var mode)&&mode.Frames.Count>0)
@@ -80,7 +83,8 @@ internal sealed partial class CatSurface
                     // attaching the parent package's wearables to the child.
                     long length=0;
                     foreach(var frame in mode.Frames)length+=Math.Max(1,frame.Delay.Min);
-                    long pos=elapsed%length;
+                    long pos=item.TryGetProperty("loop",out var loop)&&loop.ValueKind==JsonValueKind.False?
+                        Math.Min(length-1,elapsed):elapsed%length;
                     foreach(var frame in mode.Frames)
                     {
                         if((pos-=Math.Max(1,frame.Delay.Min))>=0)continue;

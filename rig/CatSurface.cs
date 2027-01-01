@@ -14,6 +14,8 @@ internal sealed partial class CatSurface
     private readonly Matrix3x2[] bones=new Matrix3x2[CatPose.Count];
     private readonly CatPose pose;
     private readonly Graphics g;
+    // Optional editor hit geometry, expressed in rendered bitmap pixels.
+    private Action<int,float[],float,float>? geometry;
     private readonly Pen line;
     private readonly float paw;
     private readonly float[] widths=[1,1,1,1,1,1,1];
@@ -42,6 +44,7 @@ internal sealed partial class CatSurface
         if(!pose.HasBody)return;
         // Tilt the whole face up in skull space. The jaw also drives the
         // bite, straw and attachment anchors, so they stay on the lip.
+        bool outing=pose.Has("outing");
         float gaze=Math.Clamp(pose.Gaze,0,1);
         for(int i=0;i<bones.Length;i++)
         {
@@ -69,11 +72,16 @@ internal sealed partial class CatSurface
             }
             if(i is 8 or 9)
             {
-                v.X*=Size("eyeSpacing")*(look.Gradient&&!SesameEyes?1.045f:1);
+                // Space the eyes around the moving muzzle, not the skull origin.
+                float centre=pose.TurningFace?(pose.Joint(8).X+pose.Joint(9).X)*.5f:0;
+                v.X=centre+(v.X-centre)*Size("eyeSpacing")*(look.Gradient&&!SesameEyes?1.045f:1);
+                if(look.Wolf)v.Y+=12;
                 v.Y-=42*gaze;
             }
             if(i==10)v.Y-=36*gaze;
-            if(i>=24)v.X*=Size("tailLength");
+            // The portrait fixes the exit through the lid. Map the length slider
+            // to a shallower arc so even the shortest tail clears the rim.
+            if(i>=24)v.X*=outing?1+.15f*(Size("tailLength")-1):Size("tailLength");
             float scale=i switch
             {
                 5=>Size("headSize")*(1-.13f*pose.Dizzy),6 or 7=>Size("earSize"),8 or 9=>Size("eyeSize"),_=>1
@@ -81,7 +89,12 @@ internal sealed partial class CatSurface
             var m=Matrix3x2.CreateScale(scale,scale*(i==5?pose.Squash:1))*
                 Matrix3x2.CreateRotation(v.Z*MathF.PI/180)*Matrix3x2.CreateTranslation(v.X,v.Y);
             if(i==5)m=Matrix3x2.CreateScale(Size("headWidth"),1)*m;
-            if(i==0)m=Matrix3x2.CreateScale(Size("bodyWidth"),1)*m;
+            if(outing&&i==5)
+            {
+                float width=Size("headSize")*Size("headWidth");
+                m=Matrix3x2.CreateScale(Math.Min(1,1.09f/width),Math.Min(1,1.12f/Size("headSize")))*m;
+            }
+            if(i==0)m=Matrix3x2.CreateScale(outing?1:Size("bodyWidth"),1)*m;
             bones[i]=i==0?m:m*bones[CatPose.Parent(i)];
             if(i>=24)ConstrainTail(i);
         }
@@ -143,22 +156,23 @@ internal sealed partial class CatSurface
         bones[index].Translation=Vector2.Clamp(end,new Vector2(60),new Vector2(940));
     }
 
-    public static unsafe byte[] Draw(CatPose pose,JsonElement form,int side,int facing,bool overlay=false,RolePackage? pack=null,bool tailOnly=false)
+    public static byte[] Draw(CatPose pose,JsonElement form,int side,int facing,bool overlay=false,RolePackage? pack=null,bool tailOnly=false,Action<int,float[],float,float>? geometry=null,bool useTrack=true)
     {
-        var buffer=Array.Empty<byte>();
-        fixed(byte* ptr=buffer)
+        if(useTrack&&pose.FrameLook.ValueKind==JsonValueKind.Object)form=pose.FrameLook;
         {
-            using var graphics = new Graphics();
+            using var graphics=new Graphics();
             var look=CatLook.Read(form);
-            // Yuan's tug prop is always the white fish. Leave the saved
+            var original=pose;
+            if(pose.MealArt is {} art)look=look with { Food=art };
+            // The tug prop for Yuan and Firefly is always the white fish. Leave the saved
             // meal preference alone for the food icon and both feed modes.
-            if(look.Yuan&&(pose.Mode=="扒鱼"||pose.Has("catch")||pose.Has("pull")||pose.Has("recoil")))
+            if((look.Still is "元咪" or "萤绒绒"||look.Food=="萤绒绒")&&(pose.Mode=="扒鱼"||pose.Has("catch")||pose.Has("pull")||pose.Has("recoil")))
                 look=look with { Food="白酥" };
             CatPose? First(string id)=>pack!=null&&pack.Modes.TryGetValue(id,out var mode)&&mode.Frames.Count>0
                 ?pack.CatAt(mode.Frames[0]):null;
             if(pose.Mode=="扒鱼")
             {
-                if(look.Milk&&First("趴着") is {} prone)pose=pose.DrinkOnGround(prone);
+                if(look.MilkTea&&First("趴着") is {} prone)pose=pose.DrinkOnGround(prone);
                 else if(pose.Has("recoil"))pose=First("快速向左提起")??pose;
                 else if(pose.Flat>.99f&&!pose.Has("catch")&&!pose.Has("pull"))pose=First("趴着")??pose;
             }
@@ -174,33 +188,38 @@ internal sealed partial class CatSurface
             }
             using var pen=Stroke(look.Line,look.Stroke);
             using var fur=new SolidBrush(look.Fur);
+
+
             float scale=side/1000f;
+            if(pose.Has("outing"))facing=1;
             using var view=new Matrix(facing<0?-scale:scale,0,0,scale,facing<0?side:0,0);
             graphics.Transform=view;
             if(drop>0)graphics.TranslateTransform(0,drop);
-            var cat=new CatSurface(graphics,pen,pose,form,look,fur);
+            var cat=new CatSurface(graphics,pen,pose.WithEyes(original.Eyes,original.PreviousEyes,original.EyeProgress),form,look,fur){foodPicture=original.MealPicture??pack?.Picture(look.Food)};
+            cat.geometry=geometry;
             if(tailOnly)
             {
                 if(pose.HasBody)cat.Body(true);
                 if(overlay&&pose.HasBody)cat.Overlay(true);
-                return buffer;
+                return [];
             }
-            using var pawMask=(look.Yuan||look.Bow||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
+            using var pawMask=(look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
             cat.collarPawMask=pawMask;
             cat.Layers(form,pack,-1);
             if(pose.HasBody)
             {
-                cat.Body();
+                if(pose.Has("outing"))cat.Outing(form);else cat.Body();
                 if(look.Scarf)cat.CoffeeScarf();
                 cat.Layers(form,pack,0);
                 if(!pose.Has("shake"))cat.Head();
                 cat.Forelimbs();
-                if(pose.Sip>0)cat.GroundMilk();
+                if(pose.Sip>0)cat.SipTea(cat.At(10),pose.Sip,true);
             }
             cat.Layers(form,pack,1);
+            if(pose.HasBody&&pose.Has("outing"))cat.OutingSign();
             if(overlay&&pose.HasBody)cat.Overlay();
         }
-        return buffer;
+        return [];
     }
 
     // A closed cage of cubic spans. Keep the same sample order along every
@@ -305,6 +324,7 @@ internal sealed partial class CatSurface
             using var border=Stroke(look.Line,look.Stroke*1.85f);
             g.DrawPath(border,limbs);
             g.FillPath(fur,limbs);
+            if(look.Firefly)MintTip(limbs,B(22,0,14*paw));
         }
         Coat(c.Points,2);
         var contourState=g.Save();
@@ -331,6 +351,15 @@ internal sealed partial class CatSurface
         if(pose.Has("pull")||pose.Has("catch"))
         {
             var notch=PullNotch;
+            if(look.GoldGuard)
+            {
+                // Use the exact curved toes from PullBody, stopping at the shared notch.
+                using var toe=new GraphicsPath();
+                toe.AddBezier(notch,B(13,27,46),B(13,-36,47),B(13,-49,-13));
+                toe.AddLine(B(13,-49,-13),B(13,27,-37));
+                GoldGuard(toe,(x,y)=>B(13,x,y),1,-9);
+                Trace(c.Points,line,40,60);
+            }
             using var seam=Stroke(Detail,8);
             g.DrawBezier(seam,notch,OffsetRoot(notch,2,-10),OffsetRoot(notch,1,-21),OffsetRoot(notch,-3,-32));
         }
@@ -489,9 +518,11 @@ internal sealed partial class CatSurface
         }
         var shell=edgeA.Concat(cap.Points).Concat(edgeB.AsEnumerable().Reverse()).ToArray();
         g.FillPolygon(fur,shell);
+        if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
+        else if(look.JadeTail||look.Firefly)MintTail(edgeA,edgeB,shell);
         if(look.WrapTail)TailWrap(edgeA,edgeB,begin,shell);
-        else if(look.Wolf&&look.Pattern=="tabby")WolfTail(edgeA,edgeB,begin,shell);
-        else if(look.Nuomi)Constellation(edgeA,edgeB,begin,shell);
+        else if(look.Wolf&&look.Pattern=="tabby"&&!look.Stars)WolfTail(edgeA,edgeB,begin,shell);
+        else if(look.Stars)Constellation(edgeA,edgeB,begin,shell);
         else if(look.Pattern is "tabby" or "spots")
         {
             using var bands=new SolidBrush(look.Mark);
@@ -583,7 +614,7 @@ internal sealed partial class CatSurface
         var chinR=H(148+9*side,116+12*down);
         var chinL=H(-152,114-12*side+9*down);
         var c=new Contour(l);
-        c.To(H(-10,-132),H(10,-131),r);
+        c.To(H(-10,-132+10*pose.HeadPitch),H(10,-131+10*pose.HeadPitch),r);
         c.To(E(7,-28,-81,1),E(7,11,-102,1),edgeR);
         c.To(H(213,3),H(229+9*yaw,80),chinR);
         c.To(H(111,143+down*3),H(65,148),H(0,148));
@@ -603,6 +634,13 @@ internal sealed partial class CatSurface
             float front=202-3*turn+extra, back=-202+5*turn-extra;
             float baseY=152+4*turn+extra*.55f;
             float center=31*turn;
+            if(pose.TurningJoy)
+            {
+                // The far cheek recedes, while the chin follows the muzzle.
+                front-=11*Math.Max(0,yaw);
+                back+=11*Math.Max(0,-yaw);
+                center+=25*yaw;
+            }
             var jaw=new Contour(edgeR);
             // Vertical cheek tangents, then a broad, nearly horizontal chin.
             jaw.To(H(184, -55),H(front,-12),H(front,36),11);
@@ -626,14 +664,26 @@ internal sealed partial class CatSurface
             float contact=roundCheeks?.55f*prone:prone;
             for(int k=1;k<80;k++)c.Points[40+k]=Mix(c.Points[40+k],jaw.Points[k],contact);
         }
+        // Carry the chin with the muzzle on every cheek profile, including
+        // ledge poses. Ease the offset to zero at both ear roots.
+        if(pose.HeadPitch!=0)
+        {
+            for(int k=41;k<120;k++)
+            {
+                float u=(k-80)/40f;
+                float weight=(1-u*u)*(1-u*u);
+                var delta=new Vector2(26*yaw,-11*pose.HeadPitch)*weight;
+                c.Points[k]=P(V(c.Points[k])+Vector2.TransformNormal(delta,bones[5]));
+            }
+        }
         if(look.Wolf&&pose.Fur<=.25f)WolfCheeks(c.Points);
         Coat(c.Points,5);
-        if(look.Nuomi)NuomiEars(c.Points);
+        if((look.DarkEars||look.Nuomi)&&!look.JadeEars)NuomiEars(c.Points);
         using var fine=Stroke(Detail,7.3f);
         using var thin=Stroke(Black,8);
         if(pose.Fur>.25f)
         {
-            if(pose.Mode=="炸毛")
+            if(pose.Mode=="生气")
             {
                 Tufts(c.Points,0,20,pose.Fur*.65f);
                 Trace(c.Points,line,20,40);
@@ -697,7 +747,7 @@ internal sealed partial class CatSurface
         }
         Dot(c.Points[118],4.5f);Dot(c.Points[119],4.1f);
         Trace(c.Points,line,120,140);
-        if(!look.Wolf&&!look.Coffee&&(pose.Fur<.9f||pose.Mode=="炸毛"))
+        if(!look.Wolf&&!look.Coffee&&!look.Firefly&&(pose.Fur<.9f||pose.Mode=="生气"))
         {
             g.DrawBezier(fine,E(6,8,-25,1),E(6,13,-20,1),E(6,18,-9,1),E(6,20,1,1));
             g.DrawBezier(fine,E(7,-20,0,1),E(7,-18,-7,1),E(7,-17,-14,1),E(7,-11,-21,1));
@@ -709,24 +759,50 @@ internal sealed partial class CatSurface
             g.DrawLine(thin,OffsetRoot(a,-6,0),OffsetRoot(a,4,-1));
         }
         }
-        if(look.Wolf)WolfAccessories();
-        if(look.Coffee)CoffeeAccessories();
+        if(look.Wolf||look.Visor)WolfAccessories();
+        if(look.Coffee||look.Shades)CoffeeAccessories();
         if(look.EarTag)EarTag(edgeR,bones[7]);
-        if(look.Bow)
+        if(look.CrownHorns)CrownHorns();
+        else if(look.DragonHorns)DragonHorns();
+        if(look.CloudEarring)CloudEarring();
+        if(look.FireflyClip)FireflyClip();
+        if(look.TasselCollar)TasselCollar(c.Points);
+        else if(look.Bow||look.GoldRibbon)
         {
             var state=ProtectPaws();
-            Bow(c.Points);
+            if(look.GoldRibbon)GoldRibbon(c.Points);else Bow(c.Points);
             g.Restore(state);
         }
         if(look.Yuan)YuanFace(c.Points);
-        else for(int j=8;j<=9;j++)Eye(j);
-        if(look.Milk)
+        if(look.Bell)
+        {
+            var protection=ProtectPaws();YuanBell(c.Points);g.Restore(protection);
+        }
+        for(int j=8;j<=9;j++)Eye(j);
+        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan)
+        {
+            if(look.Nuomi)
+                g.DrawLines(fine,new[]{At(10,-12,0),At(10,0,-15),At(10,12,0)});
+            else if(look.Wolf)
+            {
+                using var smile=new SolidBrush(look.Mouth);
+                var mouth=new[]{At(10,-22,-10),At(10,22,-10),At(10,0,21)};
+                g.FillPolygon(smile,mouth);g.DrawPolygon(fine,mouth);
+            }
+            else
+            {
+                g.DrawBezier(fine,At(10,-29,-6),At(10,-27,14),At(10,-3,12),At(10,0,-3));
+                g.DrawBezier(fine,At(10,0,-3),At(10,4,12),At(10,26,12),At(10,29,-6));
+            }
+            return;
+        }
+        if(look.MilkTea)
         {
             // Keep the straw at the jaw through the two alternating swallow
-            // keys. During a blend the feed layer may already own the jar.
-            if(!pose.Has("feed")&&!pose.Has("joy")&&Math.Abs(pose.Chew)>.01f)
+            // keys. During a blend the feed layer may already own the cup.
+            if(!pose.Has("feed")&&!pose.Has("joy")&&(pose.MealArt!=null||Math.Abs(pose.Chew)>.01f))
             {
-                SipMilk(P(Mount("嘴巴").Translation),1,false);
+                SipTea(P(Mount("嘴巴").Translation),1,false);
                 return;
             }
             if(pose.Has("feed"))return;
@@ -777,21 +853,8 @@ internal sealed partial class CatSurface
 
     private void Eye(int j)
     {
-        bool accent=look.Nuomi&&j==9;
-        if(pose.Has("wait")&&Low)
-        {
-            if(accent)
-            {
-                using var mark=new GraphicsPath();
-                mark.AddBezier(At(j,40,0),At(j,32,10),At(j,18,14),At(j,0,14));
-                mark.AddBezier(At(j,0,14),At(j,29,46),At(j,52,21),At(j,40,0));
-                using var red=new SolidBrush(look.Mark);
-                g.FillPath(red,mark);
-            }
-            using var sad=Stroke(look.Coffee?look.Line:look.Pupil,15);
-            g.DrawBezier(sad,At(j,-40,0),At(j,-23,19),At(j,23,19),At(j,40,0));
-            return;
-        }
+        bool danEyes=look.EyeStyle is "nuomi" or "yue";
+        bool accent=danEyes&&(j==9||look.EyeStyle=="yue");
         var state=g.Save();
         using Brush iris=SesameEyes?new SolidBrush(look.IrisTop):look.Gradient
             ?new LinearGradientBrush(new PointF(0,-80),new PointF(0,80),look.IrisTop,look.Iris)
@@ -806,50 +869,48 @@ internal sealed partial class CatSurface
         var m=bones[j];
         using var transform=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
         g.MultiplyTransform(transform,MatrixOrder.Prepend);
-        // In the 2D face, yaw moves the eyes without changing their relative width.
-        g.ScaleTransform(1f,1+.105f*pose.Flat);
+        // Foreshorten the far eyelid and both eyes on the vertical arc.
+        float far=pose.TurningFace?Math.Max(0,(j==8?-1:1)*pose.Yaw):0;
+        g.ScaleTransform(1-.16f*far,1+.105f*pose.Flat-.14f*pose.HeadPitch*pose.HeadPitch);
         g.RotateTransform(-14*pose.Gaze);
-        if(pose.Dizzy>.5f)
+        if(geometry!=null)
         {
-            PointF[] swirl=new PointF[42];
-            for(int i=0;i<swirl.Length;i++)
-            {
-                float angle=i*.234f,r=4+1.41f*i;
-                swirl[i]=new PointF(r*MathF.Cos(angle),1.04f*r*MathF.Sin(angle));
-            }
-            if(accent)EyeAccent(swirl[27],swirl[29],swirl[31],swirl[33],28,23);
-            g.DrawLines(line,swirl);
+            using var eyeTransform=g.Transform;
+            geometry(j-10,eyeTransform.Elements,126,144);
         }
-        else
+        var settings=pose.Eyes?.ForJoint(j);
+        var style=Expression(j,settings);
+        float open=OpenAmount(style,settings);
+        if(settings!=null)
         {
-            float open=Math.Max(0,1-pose.Blink);
-            if(open<.16f)
-            {
-                float w=pose.Has("pat")?37:49;
-                if(pose.Has("joy"))
-                {
-                    if(accent)EyeAccent(new(45,10),new(34,-4),new(17,-11),new(0,-11),15,29);
-                    using var smile=Stroke(look.Coffee?look.Line:look.Pupil,16);
-                    g.DrawBezier(smile,-45,10,-23,-18,23,-18,45,10);
-                }
-                else
-                {
-                    if(accent)EyeAccent(new(w,0),new(w*.8f,1),new(w*.45f,1),new(-4,0),12,34);
-                    using var shut=Stroke(Black,16);
-                    g.DrawBezier(shut,-w,0,-w*.3f,1,w*.3f,1,w,0);
-                }
-            }
-            else if(look.Coffee)CoffeeEye(j,open,iris,pupilInk);
-            else if(look.Wolf)WolfEye(j,open);
+            g.ScaleTransform(settings.Width,settings.Height);
+            g.RotateTransform((j==8?-1:1)*settings.Tilt);
+        }
+        if(PaintExpression(j,style,accent,ref open)){g.Restore(state);return;}
+        {
+            if(look.EyeStyle=="firefly")FireflyEye(j,open,style);
+            else if(look.EyeStyle=="coffee")CoffeeEye(j,open,iris,pupilInk);
+            else if(look.EyeStyle=="wolf")WolfEye(j,open);
             else
             {
                 float h=67*open;
                 using var ring=new GraphicsPath();
-                ring.AddBezier(-54,1,-54,-h*.57f,-32,-h,1,-h);
-                ring.AddBezier(1,-h,33,-h,54,-h*.57f,54,0);
+                if(pose.Has("outing")&&!look.Nuomi)
+                {
+                    // The sloping lid travels with each eye in the diving pose.
+                    int sign=j==8?1:-1;
+                    ring.AddBezier(-54,1,-54,-18,-53,-32-17*sign,-47,-32-17*sign);
+                    ring.AddBezier(-47,-32-17*sign,-11,-27,15,-22,47,-32+17*sign);
+                    ring.AddBezier(47,-32+17*sign,53,-32+17*sign,54,-18,54,0);
+                }
+                else
+                {
+                    ring.AddBezier(-54,1,-54,-h*.57f,-32,-h,1,-h);
+                    ring.AddBezier(1,-h,33,-h,54,-h*.57f,54,0);
+                }
                 ring.AddBezier(54,0,54,h*.58f,31,h+1,0,h);
                 ring.AddBezier(0,h,-31,h,-54,h*.56f,-54,1);
-                if(accent)EyeAccent(new(54,0),new(54,h*.58f),new(31,h+1),new(0,h),
+                if(accent)EyeAccent(j,new(54,0),new(54,h*.58f),new(31,h+1),new(0,h),
                     12+21*open,24+5*open);
                 g.FillPath(iris,ring);
                 if(SesameEyes)
@@ -862,22 +923,25 @@ internal sealed partial class CatSurface
                     g.Restore(clip);
                 }
                 g.DrawPath(line,ring);
-                float pupil=(look.Nuomi?41:SesameEyes?39:look.Gradient?41:34)+pose.Hang*5+pose.Gaze*4;
+                float pupil=(danEyes?41:SesameEyes?39:look.Gradient?41:34)+pose.Hang*5+pose.Gaze*4;
                 float x=17*pose.Gaze+(j==8?12:-12)*pose.Hang;
                 float y=-12*pose.Gaze-8*pose.Hang;
                 g.SetClip(ring,CombineMode.Intersect);
-                if(look.Nuomi)
+                pupil*=settings?.Pupil??1;
+                x+=(settings?.X??0)+(style switch{"left"=>-24,"right"=>24,_=>0});
+                y+=(settings?.Y??0)+(style switch{"up"=>-26,"down"=>26,_=>0});
+                if(danEyes)
                 {
-                    float ry=52+pose.Hang*7+pose.Gaze*6;
+                    float ry=(52+pose.Hang*7+pose.Gaze*6)*(settings?.Pupil??1);
                     g.FillEllipse(pupilInk,x-pupil,(y-ry)*open,pupil*2,2*ry*open);
-                    g.FillEllipse(Brushes.White,x+5,(y-31)*open,21,21*open);
+                    g.FillEllipse(Brushes.White,x+5,(y-31)*open,21*(settings?.Shine??1),21*open*(settings?.Shine??1));
                 }
                 else
                 {
-                    float top=y-42-pose.Hang*10-pose.Gaze*10;
-                    g.FillEllipse(pupilInk,x-pupil,top*open,pupil*2,(85+pose.Hang*20+pose.Gaze*20)*open);
-                    if(look.Snow)
-                        g.FillEllipse(Brushes.White,x-13,(top+2)*open,26,27*open);
+                    float top=y-(42+pose.Hang*10+pose.Gaze*10)*(settings?.Pupil??1);
+                    g.FillEllipse(pupilInk,x-pupil,top*open,pupil*2,(85+pose.Hang*20+pose.Gaze*20)*open*(settings?.Pupil??1));
+                    if(look.EyeStyle=="snow")
+                        g.FillEllipse(Brushes.White,x-13,(top+2)*open,26*(settings?.Shine??1),27*open*(settings?.Shine??1));
                 }
             }
         }

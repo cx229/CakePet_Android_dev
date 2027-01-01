@@ -24,7 +24,7 @@ internal sealed class Pen(Color c,float width):Brush(c)
 internal static class Brushes
 {
     public static readonly Brush White=new(Color.White),Black=new(Color.Black),
-        SaddleBrown=new(Color.SaddleBrown),LemonChiffon=new(Color.LemonChiffon);
+        HotPink=new(Color.HotPink),Gold=new(Color.Gold),SaddleBrown=new(Color.SaddleBrown),LemonChiffon=new(Color.LemonChiffon);
 }
 internal sealed class ColorBlend {public float[] Positions=[];public Color[] Colors=[];}
 internal sealed class LinearGradientBrush(PointF a,PointF b,Color c,Color d):Brush(c)
@@ -39,6 +39,7 @@ internal sealed class LinearGradientBrush(PointF a,PointF b,Color c,Color d):Bru
 }
 internal sealed class Matrix(float a=1,float b=0,float c=0,float d=1,float x=0,float y=0):Disposable
 {
+    public float[] Elements=>[M.M11,M.M12,M.M21,M.M22,M.M31,M.M32];
     public Matrix3x2 M=new(a,b,c,d,x,y);
     public void Rotate(float angle)=>M=Matrix3x2.CreateRotation(angle*MathF.PI/180)*M;
 }
@@ -63,6 +64,8 @@ internal sealed class GraphicsPath(FillMode fill=FillMode.Alternate):Disposable
     {To(a);Nodes.Add((2,b));Nodes.Add((2,c));Nodes.Add((2,d));}
     public void AddBezier(float a,float b,float c,float d,float e,float f,float g,float h)=>
         AddBezier(new(a,b),new(c,d),new(e,f),new(g,h));
+    public void AddBeziers(PointF[] points){for(int i=0;i+3<points.Length;i+=3)AddBezier(points[i],points[i+1],points[i+2],points[i+3]);}
+    public void AddRectangle(RectangleF r)=>AddPolygon([new(r.Left,r.Top),new(r.Right,r.Top),new(r.Right,r.Bottom),new(r.Left,r.Bottom)]);
     public void AddPolygon(PointF[] p){CloseFigure();foreach(var q in p)To(q);CloseFigure();}
     public void AddPath(GraphicsPath other,bool connect)
     {

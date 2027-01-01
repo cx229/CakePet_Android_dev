@@ -207,9 +207,13 @@ class ImageModeManager(
         imageReadyCache.clear()
         rigPack = null
         val modesObj = root.getJSONObject("modes")
+        val disabled = if (root.optJSONObject("appearance")?.optBoolean("skeletonEnabled", true) == false)
+            modesObj.keys().asSequence().filter { modesObj.optJSONObject(it)?.let(RigModes::skeletal) == true }.toSet()
+        else emptySet()
         val kit = modesObj.keys()
         while (kit.hasNext()) {
             val name = kit.next()
+            if (name in disabled) continue
             // A damaged optional animation must not prevent other functions
             // (especially the standby pool) from being loaded.
             try {
@@ -220,7 +224,7 @@ class ImageModeManager(
                 val durationMin = if (loopMode == "timed") duration?.optLong("min") else null
                 val durationMax = if (loopMode == "timed") duration?.optLong("max") else null
                 val finishCycle = m.optBoolean("finishCycle", true)
-                val nextModeName = if (m.has("nextMode") && !m.isNull("nextMode")) m.getString("nextMode") else null
+                val nextModeName = if (m.has("nextMode") && !m.isNull("nextMode")) m.getString("nextMode").takeUnless { it in disabled } else null
                 val framesArr = RigModes.frames(name, m) ?: continue
                 val frames = mutableListOf<Frame>()
                 for (i in 0 until framesArr.length()) {

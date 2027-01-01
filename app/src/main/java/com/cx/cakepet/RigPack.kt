@@ -81,6 +81,7 @@ internal class RigPack(
                 .onFailure { Log.w("CakeRig", "无法加载骨骼 $path", it) }
         }
         val bytes = JSONObject().put("appearance", root.optJSONObject("appearance") ?: JSONObject())
+            .put("wardrobe", root.optJSONArray("wardrobe")).put("foodImages", root.optJSONArray("foodImages"))
             .put("modes", modes).put("rigs", models).toString().toByteArray()
         val input = buffer(12+bytes.size).putLong(id).putInt(0).put(bytes)
         opened = RigNative.execute(input, out) >= 0

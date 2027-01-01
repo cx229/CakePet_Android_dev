@@ -13,7 +13,7 @@ internal sealed partial class CatSurface
     {
         using var dark=Stroke(Black,16);
         using var light=Stroke(Color.White,8);
-        var start=Offset(ear,-78,-30+14*MathF.Sin(MathF.Tau*t));
+        var start=Offset(ear,-111,-66+10*MathF.Sin(MathF.Tau*t));
         if(Missed)
         {
             foreach(var pen in new[]{dark,light})

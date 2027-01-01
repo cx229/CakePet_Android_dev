@@ -28,16 +28,14 @@ class RigPlaybackTest {
             val dir = java.io.File(ctx.cacheDir, "preset-test-" + RolePackEditing.newId())
             try {
                 PresetAssets.create(ctx, dir, name)
-                val png = java.io.File(dir, "外出/$name.png")
-                assertEquals(listOf(png), dir.walkTopDown().filter { it.extension == "png" }.toList())
+                assertFalse(dir.walkTopDown().any { it.extension == "png" })
                 assertTrue(java.io.File(dir, "skeletal/baisu.cp3d.json").length() > 0)
                 val doc = parseJsonc(java.io.File(dir, "modes.jsonc").readText())
                 assertEquals(name, doc.getJSONObject("appearance").getString("preset"))
                 val other = if (name == "元咪") "白酥" else "元咪"
                 RigPresets.apply(ctx, doc, other)
                 PresetAssets.ensurePortrait(ctx, dir, doc)
-                assertTrue(java.io.File(dir, "外出/$other.png").length() > 0)
-                assertTrue(png.length() > 0)
+                assertTrue(doc.getJSONObject("modes").getJSONObject("外出").has("keyframes"))
             } finally { dir.deleteRecursively() }
         }
     }
@@ -60,7 +58,7 @@ class RigPlaybackTest {
             assertEquals(original + second.copy(templateId = next), RoleStore.getHomeRoles(ctx))
             assertTrue(runCatching { RoleStore.rebindPack(ctx, second.instanceId, source.id, next) }.isFailure)
             assertEquals(before, sourceFile.readText())
-            assertTrue(java.io.File(RolePackEditing.dir(ctx, next), "外出/元咪.png").isFile)
+            assertEquals("元咪", parseJsonc(java.io.File(RolePackEditing.dir(ctx, next), "modes.jsonc").readText()).getJSONObject("appearance").getString("preset"))
         } finally {
             RoleStore.setHomeRoles(ctx, original)
             RoleStore.removeUserRole(ctx, next)
@@ -89,20 +87,20 @@ class RigPlaybackTest {
     @Test fun stockNamesAndPropsAreIndependentOfAssetKeys() {
         val keys = listOf("白酥","芝麻酥","雪花酥","糯米团","元咪","狼咪","咖啡喵")
         assertEquals("白酥 芝麻酥 雪花酥 糯米团 元咪 游戏糕手 墨镜猫咪", keys.joinToString(" ") { CatProfiles.display(ctx,it) })
-        assertEquals("酥酥酥团咪咪咪", keys.joinToString("") { CatProfiles.shortName(ctx,it) })
+        assertEquals("酥酥酥糯咪咪咪", keys.joinToString("") { CatProfiles.shortName(ctx,it) })
         assertEquals("小鱼干 支鱼 治鱼 云鱼 快乐茶 猫爪掌机 游鱼", CatProfiles.propLabels(ctx,keys.map { if(it=="元咪") "milk" else it }).joinToString(" "))
     }
 
     @Test fun presetsRenderDistinctBodiesAndFood() {
         val bodies = mutableListOf<Bitmap>()
         val presets = RigPresets.palettes(ctx)
-        assertEquals(7, presets.length())
+        assertEquals(10, presets.length())
         presets.keys().forEach { name ->
             val base = "baishu-rig"
             val root = ctx.assets.open("$base/modes.jsonc").bufferedReader().use { JSONObject(it.readText()) }
             RigPresets.apply(ctx, root, name)
             val pack = RigPack(ctx, base, RoleSource.ASSETS, root)
-            for (mode in listOf("静坐", "食物", "摸摸头", "探头", "扒鱼", "翻滚", "投食", "风滚草")) {
+            for (mode in listOf("静坐", "食物", "摸摸头", "探头", "扒鱼", "翻滚", "投食", "风滚草", "外出", "生气")) {
                 val data = root.getJSONObject("modes").getJSONObject(mode)
                 val res = RigModes.frames(mode, data)!!.getJSONObject(0).getString("res")
                 assertTrue("$name/$mode", pack.ready(res))

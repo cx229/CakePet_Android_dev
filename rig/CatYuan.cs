@@ -13,26 +13,15 @@ internal sealed partial class CatSurface
         clip.AddPolygon(rim.ToArray());
         g.SetClip(clip,CombineMode.Intersect);
         using var blush=new SolidBrush(look.Mark);
-        using var lid=Stroke(look.Pupil,22);
         using var spot=new SolidBrush(look.Pupil);
         for(int eye=8;eye<=9;eye++)
         {
             int sign=eye==8?-1:1;
             PointF L(float x,float y)=>At(eye,sign*x,y);
             g.FillEllipse(blush,Box(L(35,42),37,35));
-            if(pose.Has("joy"))
-                g.DrawBezier(lid,L(-41,9),L(-19,-16),L(19,-16),L(41,9));
-            else if(pose.Has("wait")&&Low)
-                g.DrawBezier(lid,L(-40,-5),L(-19,11),L(17,17),L(40,4));
-            else if(pose.Has("wait")&&Missed)
-                g.DrawLine(lid,L(-38,-8),L(39,6));
-            else g.DrawBezier(lid,L(-41,7),L(-16,2),L(19,-4),L(41,-7));
             if(eye==9)g.FillEllipse(spot,Box(L(60,21),5.4f,5.4f));
         }
         g.Restore(state);
-        var collarState=ProtectPaws();
-        YuanBell(rim);
-        g.Restore(collarState);
     }
 
     private void YuanBell(List<PointF> rim)

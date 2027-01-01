@@ -1,9 +1,11 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using CakePet.Windows;
 using CakePet.Windows.CursorRig;
 
 namespace CakePet.Core;
 
+public sealed record FoodPicture(string Path,float Scale,float Angle);
 public record Interval(int Min,int Max);
 public sealed record Frame(string Resource,Interval Delay,int Dx,int Dy,int AnchorX,int? AnchorY,string Align,string Transform,string? Pose=null)
 {
@@ -49,9 +51,24 @@ public sealed class RolePackage
     public CatPose? CatAt(Frame f)=>f.Cat;
     public string ResolveAsset(string name)=>name;
     public bool HasCatAttachments=>CatTemplates.HasAttachments(Appearance);
+    readonly Dictionary<string,FoodPicture> pictures=new();
+    public FoodPicture? Picture(string key)=>pictures.GetValueOrDefault(key);
     public RolePackage(JsonElement root)
     {
         Appearance=CatTemplates.Upgrade(root.GetProperty("appearance").Clone());
+        var wardrobe=root.TryGetProperty("wardrobe",out var closet)&&closet.ValueKind==JsonValueKind.Array?
+            JsonNode.Parse(closet.GetRawText())!.AsArray():null;
+        if(root.TryGetProperty("foodImages",out var images)&&images.ValueKind==JsonValueKind.Array)
+            foreach(var image in images.EnumerateArray())
+            {
+                if(image.ValueKind!=JsonValueKind.Object)continue;
+                string Text(string k)=>image.TryGetProperty(k,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString()!:"";
+                float N(string k,float fallback)=>image.TryGetProperty(k,out var x)&&x.ValueKind==JsonValueKind.Number&&
+                    x.TryGetSingle(out var n)&&float.IsFinite(n)?n:fallback;
+                var path=Text("res");
+                if(Text("id").StartsWith("custom-",StringComparison.Ordinal)&&path.Length>0&&path[0] is not ('@' or '#'))
+                    pictures.TryAdd(Text("id"),new(path,Math.Clamp(N("scale",1),.4f,1.5f),Math.Clamp(N("angle",0),-180,180)));
+            }
         foreach(var model in root.GetProperty("rigs").EnumerateObject())
         {
             try{
@@ -66,6 +83,8 @@ public sealed class RolePackage
             try{
                 var m=item.Value;
                 var name=item.Name;
+                if(Appearance.ValueKind==JsonValueKind.Object&&Appearance.TryGetProperty("skeletonEnabled",out var enabled)&&
+                    enabled.ValueKind==JsonValueKind.False&&(m.TryGetProperty("motion",out _)||m.TryGetProperty("keyframes",out _)))continue;
                 var frames=new List<Frame>();
                 if(m.TryGetProperty("motion",out var motion)&&SkeletalMotion.Find(motion.GetString()) is {} clip)
                     frames.AddRange(clip.Frames(0,0));
@@ -87,7 +106,7 @@ public sealed class RolePackage
                             var model=Models[res];var data=model.GetProperty("poses").GetProperty(pose);
                             if(CatPose.IsCat(model)){
                                 if(!keys.TryGetValue((res,pose),out var key))keys[(res,pose)]=key=CatPose.Read(data);
-                                frame.Cat=key;
+                                frame.Cat=key.SetTrack(m,f,Appearance,wardrobe);
                             }
                         }
                         frames.Add(frame);
@@ -106,7 +125,10 @@ public sealed class RolePackage
         if(!Modes.TryGetValue(mode,out var clip))return 0;
         if(SkeletalMotion.FromResource(clip.Frames[0].Resource)!=null)return 5;
         if(clip.Frames.All(f=>f.Cat==null))return 1;
-        if(HasCatAttachments || clip.Frames.Any(f=>f.Cat is not {} k || k.Drive=="carry" || k.Hang>0))
+        if(clip.Frames.Count==1&&clip.Frames[0].Cat?.Has("outing")==true)return 1;
+        if(mode is "高兴-探头" or "摸头低落" or "摸头低落-探头" or "吸引落空" or "吸引落空-探头" ||
+           clip.Frames.Any(f=>f.Cat is {} p&&(p.HasEyeCues||p.Eyes!=null||CatTemplates.NeedsClock(p.FrameLook,mode))))return 3;
+        if(CatTemplates.NeedsClock(Appearance,mode) || clip.Frames.Any(f=>f.Cat is not {} k || k.Drive=="carry" || k.Hang>0))
             return 3;
         if(clip.Frames.Any(f=>f.Cat!.Drive=="stride"))return 4;
         if(clip.Frames.Any(f=>!f.Cat!.Driven && f.Cat.Side*(1-f.Cat.Flat)*(1-f.Cat.Reach)*(1-f.Cat.Dizzy)>0))
@@ -158,6 +180,7 @@ public sealed class RolePackage
             }
             var sample=CatTransition.ResolveFacing(this,key,mode,facing)!;
             var pose=transition.Sample(sample,mode,duration,age,now,true)!;
+            if(sample!=key)pose=key.SampleEyes(pose,age,duration);
             pose=transition.Follow(pose,x,now,facing)!;
             if(flight>=0 && pose.Reach>.3f){
                 var landing=Math.Clamp(1-flight/.14f,0,1);

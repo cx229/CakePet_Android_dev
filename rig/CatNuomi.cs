@@ -12,11 +12,18 @@ internal sealed partial class CatSurface
         using var face=new GraphicsPath();
         face.AddPolygon(rim.ToArray());
         g.SetClip(face,CombineMode.Intersect);
-        using var blue=new SolidBrush(Color.FromArgb(189,228,232));
+        using var blue=new SolidBrush(look.DarkEars?Color.FromArgb(37,37,41):Color.FromArgb(189,228,232));
         for(int j=6;j<=7;j++)
         {
             PointF E(float x,float y)=>At(j,j==6?x:-x,y);
             using var ear=new GraphicsPath();
+            if(look.DarkEars)
+            {
+                ear.AddBezier(E(-35,25),E(-32,-17),E(-16,-58),E(-6,-49));
+                ear.AddBezier(E(-6,-49),E(9,-40),E(16,-9),E(23,-3));
+                g.FillPath(blue,ear);
+                continue;
+            }
             ear.AddBezier(E(-22,19),E(-23,-5),E(-13,-46),E(-4,-40));
             ear.AddBezier(E(-4,-40),E(6,-36),E(17,-16),E(20,1));
             ear.CloseFigure();
@@ -27,8 +34,13 @@ internal sealed partial class CatSurface
 
     // Paint behind the lower outer lid in eye space. The inner edge shares
     // its curve with the lid, so even a closed eye has no gap above the mark.
-    private void EyeAccent(PointF start,PointF a,PointF b,PointF end,float width,float depth)
+    private void EyeAccent(int joint,PointF start,PointF a,PointF b,PointF end,float width,float depth)
     {
+        // Only reflect the outer-lid marking. Pupil movement and highlights stay aligned.
+        if(joint==8)
+        {
+            start.X=-start.X;a.X=-a.X;b.X=-b.X;end.X=-end.X;width=-width;
+        }
         using var mark=new GraphicsPath();
         mark.AddBezier(start,a,b,end);
         mark.AddBezier(end,Offset(b,width*.25f,depth),Offset(a,width,depth*.65f),start);

@@ -31,8 +31,12 @@ internal sealed partial class CatSurface
             g.DrawBezier(ink,Q(dx+w-75,y+8),Q(dx+w-16,y+6),Q(dx+w,y+2),Q(dx+w-9,y-23));
             if(k%2==1)g.DrawBezier(ink,Q(-49+dx,y+7),Q(-25+dx,y+12),Q(8+dx,y+12),Q(64+dx,y+8));
         }
-        if(look.Wolf)WolfAccessories();
-        if(look.Coffee)CoffeeAccessories();
+        if(look.Wolf||look.Visor)WolfAccessories();
+        if(look.Coffee||look.Shades)CoffeeAccessories();
+        if(look.CrownHorns)CrownHorns();
+        else if(look.DragonHorns)DragonHorns();
+        if(look.CloudEarring)CloudEarring();
+        if(look.FireflyClip)FireflyClip();
         if(look.EarTag)
             EarTag(Offset(center,146,-88),Matrix3x2.CreateRotation(.18f*sign));
         if(look.Yuan)
@@ -86,10 +90,19 @@ internal sealed partial class CatSurface
         g.DrawLine(cross,-radius,radius,radius,-radius);
     }
 
+    private FoodPicture? foodPicture;
+    private bool DrawPicture(FoodPicture item)
+    {
+        g.RotateTransform(item.Angle-42);
+        g.Picture(item.Path,470*item.Scale,0,0,0,true);
+        return true;
+    }
+
     private void Fish(PointF point,float degrees,float scale)
     {
         var state=g.Save();
         g.TranslateTransform(point.X,point.Y);g.RotateTransform(degrees);g.ScaleTransform(scale,scale);
+        if(foodPicture!=null&&DrawPicture(foodPicture)){g.Restore(state);return;}
         if(look.Food is "糯米团" or "咖啡喵")
         {
             BandedFish(scale,degrees);
@@ -219,8 +232,9 @@ internal sealed partial class CatSurface
         {
             case "still": Original("Still."+look.Still,false);break;
             case "food":
+                if(look.Food=="萤绒绒"){OakRoll(head,-12,1.45f);break;}
                 if(look.Food=="狼咪"){Handheld(head,-12,1.35f);break;}
-                if(look.Milk){MilkJar(new PointF(500,285),1.08f,0);break;}
+                if(look.MilkTea){BubbleTea(new PointF(500,500-TeaHeight/2),1);break;}
                 if(look.FishArt is {} fishArt)Original(fishArt,false,true);
                 else Fish(head,42,1);
                 break;
@@ -241,7 +255,15 @@ internal sealed partial class CatSurface
                 for(int j=0;j<4;j++)
                 {
                     float a=.5f+j*MathF.PI/2+t*.58f;
-                    var c=Offset(head,316*MathF.Cos(a),240*MathF.Sin(a));
+                    // On the ledge the lower arc would pass through the paws
+                    // and below the canvas. Keep the two low accents at the sides.
+                    var c=pose.Peek>.99f ? j switch
+                    {
+                        0=>Offset(head,286-35*t,42+88*t),
+                        1=>Offset(head,-397+10*t,110-95*t),
+                        2=>Offset(head,-303+79*t,-148-92*t),
+                        _=>Offset(head,167+91*t,-247+60*t)
+                    } : Offset(head,316*MathF.Cos(a),240*MathF.Sin(a));
                     float r=32+9*MathF.Sin(7*t+j);
                     if(j%2==0)
                     {
@@ -271,8 +293,9 @@ internal sealed partial class CatSurface
                 ShakeHead(head,t);
                 break;
             case "feed":
+                if(look.Food=="萤绒绒"){FeedOakRoll(head,t);break;}
                 if(look.Food=="狼咪"){FeedHandheld(head,t);break;}
-                if(look.Milk){SipMilk(head,t,false);break;}
+                if(look.MilkTea){SipTea(head,t,false);break;}
                 // The cavity and upper rim are already painted. Bring the
                 // complete prop to the jaw, then draw only the near lip over it.
                 float startX=Math.Min(282,839-head.X);
@@ -298,7 +321,7 @@ internal sealed partial class CatSurface
                     Handheld(new PointF(head.X,Math.Min(head.Y+39,941)),-5+10*t,.56f);
                     break;
                 }
-                if(look.Milk){SipMilk(head,t,true);break;}
+                if(look.MilkTea){SipTea(head,t,true);break;}
                 // Keep the nose of the fish at the jaw. The tail stays low as
                 // the head leans back, then swings free on the last pull.
                 float angle=-99-14*t;

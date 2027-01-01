@@ -79,11 +79,11 @@ internal sealed partial class CatSurface
     {
         PointF H(float x,float y)=>At(5,x,y);
         using var whisker=Stroke(look.Line,5);
-        foreach(int s in new[]{-1,1})
+        if(look.Wolf)foreach(int s in new[]{-1,1})
             g.DrawBezier(whisker,H(176*s,44),H(193*s,43),H(210*s,46),H(229*s,54));
 
         // Leave extra room above both eyelids on upward gaze.
-        float lift=pose.Gaze*49-6;
+        float lift=pose.Gaze*49+38*pose.HeadPitch-6;
         if(look.Visor)
         {
             var state=g.Save();
@@ -114,6 +114,7 @@ internal sealed partial class CatSurface
             g.DrawPath(edge,lens);
             g.Restore(state);
         }
+        if(!look.Wolf)return;
         // Blue lock by the left temple. Follow the ear as it folds.
         var basePoint=Mix(At(6,-40,37),H(-157,-65),.5f);
         PointF T(float x,float y)=>P(V(basePoint)+Vector2.TransformNormal(new Vector2(x,y),bones[6]));
@@ -145,7 +146,9 @@ internal sealed partial class CatSurface
         g.SetClip(socket,CombineMode.Intersect);
         g.FillEllipse(light,-50,h*.09f,100,h*1.6f);
         float offset=8*pose.Gaze-sign*8*pose.Hang;
-        g.FillEllipse(cyan,offset-12,-h,24,h*.58f);
+        var delta=OffsetEye(joint,Expression(joint,pose.Eyes));
+        float shine=pose.Eyes?.ForJoint(joint).Shine??1;
+        g.FillEllipse(cyan,offset+delta.X-12*shine,delta.Y-h,24*shine,h*.58f*shine);
         g.Restore(state);
         g.DrawPath(edge,socket);
         g.DrawLine(brow,-37*sign,-h,54*sign,-h);

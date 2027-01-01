@@ -16,23 +16,26 @@ public static class CatTemplates
     public static string Default(string field,string? preset)=>
         Palettes[preset!=null&&Palettes.ContainsKey(preset)?preset:"白酥"]![field]!.ToString();
 
+    public static bool IsFoodArt(string? art)=>art is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵" or "萤绒绒";
+
     // Presets supply a default. An explicit selection survives a coat change.
     public static string Food(JsonElement form)
     {
         string Field(string key)=>form.ValueKind==JsonValueKind.Object&&
             form.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()!:"";
         string choice=Field("foodChoice");
-        if(choice is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵")return choice;
+        if(IsFoodArt(choice)||choice.StartsWith("custom-",StringComparison.Ordinal))return choice;
         string art=Field("foodArt");
         if(art=="咖啡喵"||art==""&&(Field("preset")=="咖啡喵"||Field("faceStyle")=="coffee"))return "咖啡喵";
         if(art=="狼咪"||art==""&&(Field("preset")=="狼咪"||Field("faceStyle")=="wolf"))return "狼咪";
         // The initial snow preset inherited sesame art. Explicit choices above still win.
         if(art=="雪花酥"||art is ("" or "芝麻酥")&&(Field("preset")=="雪花酥"||Field("faceStyle")=="snow"))
             return "雪花酥";
-        if(art=="糯米团"||art==""&&Field("preset")=="糯米团")return "糯米团";
+        if(art=="萤绒绒"||art==""&&(Field("preset")=="萤绒绒"||Field("faceStyle")=="firefly"))return "萤绒绒";
+        if(art=="糯米团"||art==""&&(Field("preset") is "糯米团" or "月咪" or "腾咪"||Field("faceStyle") is "yue" or "teng"))return "糯米团";
         if(art=="芝麻酥"||art==""&&Field("preset")=="芝麻酥")return "芝麻酥";
         // Early Yuan packages shipped with the white fish placeholder.
-        return art=="milk"||Field("faceStyle")=="yuan"?"milk":"白酥";
+        return art=="milk"||Field("faceStyle")=="yuan"&&Field("still") is ("" or "元咪")?"milk":"白酥";
     }
 
     // Export a complete palette with the package, independent of installed presets.
@@ -42,6 +45,10 @@ public static class CatTemplates
         form["model"]="baisu/2";
         form["preset"]=name;
         form.Remove("faceStyle");
+        foreach(string field in new[]{"eyeStyle","bell","stars","skinName","dragonHorns","jadeScales","jadeEars","jadeTail",
+            "crownHorns","cloudEarring","tasselCollar","goldGuard","darkEars","cloudTail"})form.Remove(field);
+        form.Remove("fireflyClip");
+        form.Remove("goldRibbon");
         form.Remove("bow");
         form.Remove("earTag");
         form.Remove("visor");
@@ -69,7 +76,7 @@ public static class CatTemplates
             var yuan=JsonNode.Parse(form.GetRawText())!.AsObject();
             foreach(string field in new[]{"furColor","markColor"})
                 yuan[field]=Palettes["元咪"]![field]!.DeepClone();
-            using var upgraded=JsonDocument.Parse(yuan.ToJsonString());return upgraded.RootElement.Clone();
+            return AppearanceLayers.Freeze(yuan);
         }
         bool previous=Match("preset","芝麻酥")&&Match("pattern","mask")&&Match("furColor","475972")&&
             Match("markColor","293343")&&Match("irisTop","992331")&&Match("irisColor","FFCE61")&&

@@ -139,6 +139,16 @@ public sealed partial class CatPose
     public float Gaze=>shape[2];
     public float Mouth=>shape[3];
     public float Chew {get;private set;}
+    public string? MealArt {get;private set;}
+    public FoodPicture? MealPicture {get;private set;}
+    public CatPose WithMeal(string art,FoodPicture? picture=null)
+    {
+        // The shared key and motor output stay pristine. This render-only
+        // sample also bypasses the cache of poses shared by all instances.
+        var sample=(CatPose)MemberwiseClone();
+        sample.MealArt=art;sample.MealPicture=picture;
+        return sample;
+    }
     public float Dizzy=>shape[4];
     public float TailFront=>shape[5];
     public float Squash=>shape[6];
@@ -228,6 +238,7 @@ public sealed partial class CatPose
             result.shape[11]=Math.Clamp((1-result.Squash)*4,0,1)*result.Side;
             result.shape[13]=result.Side*.7f;
         }
+        result.TurningJoy=result.Drive=="rest"&&result.Yaw!=0&&result.Has("joy");
         if(result.Drive=="rest"&&result.Has("pat")&&result.Peek==0)
         {
             // Keep the seated support and tail drive. Limit pressure to the
@@ -309,7 +320,12 @@ public sealed class CatTransition
     private long started,modeStart;
     private int span;
     private readonly CatPose.Dynamics motor=new();
-    public bool Moving=>goal?.Driven==true?motor.Active||from!=null:goal!=current;
+    private CatPose? eyeKey;
+    private EyeExpression? lastEyes,priorEyes;
+    private HeadGesture gesture,previousGesture;
+    public bool Moving=>gesture!=default||mode is "摸头低落" or "摸头低落-探头" or "高兴-探头" or "吸引落空" or "吸引落空-探头"
+        ||eyeKey?.HasEyeCues==true||eyeKey?.Eyes!=null||BodyMoving;
+    private bool BodyMoving=>goal?.Driven==true?motor.Active||from!=null:goal!=current;
     private long lastTime=-1;
     private double lastX;
     private float swing,speed,tip,tipSpeed;
@@ -352,11 +368,33 @@ public sealed class CatTransition
         }
         return key;
     }
-    public CatPose? Sample(CatPose? next,string id,int duration,long frameAge,long now,bool timed=false)
+    public CatPose? Sample(CatPose? next,string id,int duration,long frameAge,long now,bool timed=false,long? modeAge=null)
     {
-        if(mode!=id||current==null)modeStart=now-frameAge;
-        bool variant=id is "探头中" or "炸毛" or "扒鱼" or "落地" or "吸引落空" or "吸引落空-探头" or "摸头低落" or "摸头低落-探头";
-        CatPose? Display(CatPose? pose)=>(timed||variant)&&pose!=null?pose.Timed(id,timed?now-modeStart:0):pose;
+        if(mode!=id||current==null)
+        {
+            modeStart=now-frameAge;
+            previousGesture=gesture;
+            gesture=default;
+        }
+        // A portrait is a single cacheable exposure, including any attached accessories.
+        if(next?.Has("outing")==true)
+        {
+            // Do not carry an expression across a static portrait.
+            eyeKey=null;priorEyes=lastEyes=null;
+            mode=id;from=goal=current=next;return next;
+        }
+        bool variant=id is "探头中" or "生气" or "炸毛" or "扒鱼" or "落地" or "吸引落空" or "吸引落空-探头" or "摸头低落" or "摸头低落-探头";
+        if(eyeKey!=next||mode!=id){priorEyes=lastEyes;eyeKey=next;}
+        CatPose? Display(CatPose? pose)
+        {
+            if(pose==null||next==null){gesture=default;return pose;}
+            gesture=HeadGesture.Sample(id,next,pose,modeAge??(now-modeStart),previousGesture);
+            pose=pose.TurnHead(gesture);
+            if(timed||variant)pose=pose.Timed(id,timed?now-modeStart:0);
+            var display=next.SampleEyes(pose,frameAge,duration,priorEyes);
+            lastEyes=display.Eyes;
+            return display;
+        }
         if(next is {Driven:true})
         {
             if(goal?.Driven!=true)motor.Reset();
@@ -378,7 +416,7 @@ public sealed class CatTransition
         // Enter the ledge from below and cut on takeoff and impact. A
         // cross-fade here would drag a seated body through the ledge or
         // interpolate between an inverted limb and a grounded one.
-        if(next==null||current==null||next.HasBody!=current.HasBody||!next.HasBody||
+        if(next==null||current==null||current.Has("outing")||next.HasBody!=current.HasBody||!next.HasBody||
             (id=="探头中"&&mode!=id)||
             (id=="扒鱼"&&(mode!=id||next.Has("recoil")||current.Has("recoil"))))
         {

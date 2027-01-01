@@ -61,7 +61,7 @@ internal sealed partial class CatSurface
     {
         PointF H(float x,float y)=>At(5,x,y);
         using var whisker=Stroke(look.Line,5);
-        for(int s=-1;s<=1;s+=2)
+        if(look.Coffee)for(int s=-1;s<=1;s+=2)
             g.DrawBezier(whisker,H(s*177,54),H(s*191,49),H(s*205,48),H(s*221,51));
         if(!look.Shades)return;
         var state=g.Save();
@@ -69,7 +69,7 @@ internal sealed partial class CatSurface
         using var skull=new Matrix(head.M11,head.M12,head.M21,head.M22,head.M31,head.M32);
         g.MultiplyTransform(skull,MatrixOrder.Prepend);
         // The bridge sits between the ears. Leave space for the raised lids.
-        g.TranslateTransform(0,-92-30*pose.Gaze);
+        g.TranslateTransform(0,-92-30*pose.Gaze-36*pose.HeadPitch);
         using var frame=Stroke(Color.FromArgb(39,20,42),8);
         using var lens=new SolidBrush(Color.FromArgb(64,48,68));
         using var glint=new SolidBrush(Color.FromArgb(160,91,120));
@@ -100,8 +100,10 @@ internal sealed partial class CatSurface
         g.SetClip(eye,CombineMode.Intersect);
         float x=12*pose.Gaze-6*sign*pose.Hang;
         float y=-(.06f+.16f*pose.Gaze+.1f*pose.Hang)*h;
-        g.FillEllipse(pupil,x-34,y-.69f*h,68,1.38f*h);
-        g.FillEllipse(Brushes.White,x+1,y-.44f*h,21,21*open);
+        var delta=OffsetEye(joint,Expression(joint,pose.Eyes));x+=delta.X;y+=delta.Y;
+        float radius=pose.Eyes?.ForJoint(joint).Pupil??1,shine=pose.Eyes?.ForJoint(joint).Shine??1;
+        g.FillEllipse(pupil,x-34*radius,y-.69f*h*radius,68*radius,1.38f*h*radius);
+        g.FillEllipse(Brushes.White,x+1,y-.44f*h,21*shine,21*open*shine);
         g.Restore(state);
         using var rim=Stroke(look.Line,8);
         g.DrawPath(rim,eye);
@@ -126,6 +128,14 @@ internal sealed partial class CatSurface
         using var edge=Stroke(Fade(Color.FromArgb(31,21,30),show),8);
         using var thread=Stroke(Fade(Color.FromArgb(244,220,203),show),4);
         var knot=g.Save();
+        if(pose.Has("outing"))
+        {
+            // Wind lifts the loose end clear of the sign below the paws.
+            g.TranslateTransform(-104,18);
+            g.RotateTransform(23);
+            g.ScaleTransform(.90f,.70f);
+            g.TranslateTransform(104,-18);
+        }
         g.TranslateTransform(-106,20);
         g.ScaleTransform(1-.58f*pose.Hang,1-.69f*pose.Hang);
         g.TranslateTransform(106,-20);
