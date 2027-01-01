@@ -113,6 +113,7 @@ class ImageModeManager(
     // and cache image-bound results so one broken alternative cannot be selected.
     private val playableModeCache = mutableMapOf<String, Boolean>()
     private var rigPack: RigPack? = null
+    internal fun meal(art:String) = rigPack?.takeIf { art.isNotEmpty() }?.let { MealLook(art,it) }
     internal val rigRenderCount: Long get() = rigPack?.renders?.get() ?: 0L
     private val imageReadyCache = mutableMapOf<String, Boolean>()
     @Synchronized private fun isPlayableCandidate(start: String): Boolean {
@@ -401,6 +402,13 @@ class ImageModeManager(
             currentResName + "|" + currentVerticalAlign + "|" + currentTransform
         val currentAnchorX: Int get() = def.frames[frameIndex].anchorX
         val currentAnchorY: Int? get() = def.frames[frameIndex].anchorY
+        private var selectedMeal:MealLook?=null
+        internal fun useMeal(look:MealLook?) { selectedMeal=look }
+        private fun drawingPack():RigPack? {
+            val base=rigPack?:return null
+            val look=selectedMeal?:return base
+            return base.withMeal(look)
+        }
         private val rigPlayer by lazy(LazyThreadSafetyMode.NONE) { RigPack.nextId() }
         private var lastDef: ImageModeDef? = null
         private var lastProfile = 0
@@ -483,18 +491,18 @@ class ImageModeManager(
                 currentBitmap()?.let(show)
                 return
             }
-            val pack = rigPack ?: return
+            val pack = drawingPack() ?: return
             val key = key(pack, flight, overlay)
             val mode = def
             queue.request(key, renderer(pack, key, player, x, facing, flight, overlay)) { bitmap ->
-                if (def === mode && rigPack === pack && skeletal) show(bitmap)
+                if (def === mode && drawingPack() === pack && skeletal) show(bitmap)
             }
         }
 
         fun currentBitmap(player: Long = 0L, x: Double = 0.0, facing: Int = 1, flight: Float = -1f,
                           overlay: Boolean = false): Bitmap? {
             if (!skeletal) return loadBitmap(currentResName, currentVerticalAlign, currentTransform)
-            val pack = rigPack ?: return null
+            val pack = drawingPack() ?: return null
             return renderer(pack, key(pack, flight, overlay), if (player == 0L) rigPlayer else player, x, facing, flight, overlay)()
         }
         fun currentBitmapSize(): Pair<Int, Int> = rawBitmapSize(currentResName, currentTransform)

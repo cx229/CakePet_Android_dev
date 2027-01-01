@@ -196,7 +196,7 @@ class PetView @JvmOverloads constructor(
         for (seconds in unreachableThresholds.sorted()) {
             if (unreachableSeconds >= seconds && reachedUnreachableThresholds.add(seconds)) {
                 dispatchFunctionEvent("food.unreachable", mapOf("seconds" to seconds, "food" to target,
-                    "food.name" to target["name"], "food.ownerName" to target["ownerName"]))
+                    "food.name" to target["name"], "food.ownerName" to target["ownerName"])+FoodArt.facts(target))
                 if (configuredForageTarget !== identity || imageManager.isPlayingForced()) break
             }
         }
@@ -541,7 +541,7 @@ class PetView @JvmOverloads constructor(
         clearConfiguredForage()
         configuredFaceFood?.invoke(x, y)
         if (applyLegacyGrowth && growEnabled) configuredScaleMax?.invoke()?.let { configuredGrowth?.invoke(growFactor, it) }
-        dispatchFunctionEvent("food.consumed", mapOf("food" to eaten.takeIf { it.isNotEmpty() }, "food.name" to eaten["name"], "food.ownerName" to eaten["ownerName"], "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor))
+        dispatchFunctionEvent("food.consumed", mapOf("food" to eaten.takeIf { it.isNotEmpty() }, "food.name" to eaten["name"], "food.ownerName" to eaten["ownerName"], "relativeX" to x, "relativeY" to y, "foodOwner.config.feedGrowEnabled" to growEnabled, "foodOwner.config.feedGrowFactor" to growFactor)+FoodArt.facts(eaten))
         // No effective reaction animation means no completion wait. A physical
         // action executed by that same event already owns the new state.
         if (imageManager.configuredPlaybackSerial != beforePlayback &&
@@ -809,7 +809,12 @@ class PetView @JvmOverloads constructor(
                 imageManager.setIndependentThinking(off)
                 onThinkingModeEntered?.invoke(off,imageManager.currentThinkingConfig().second)
             }
-            registry.bindAnimation { modes, interrupt, avoid -> imageManager.playConfiguredMode(modes, interrupt, avoid) }
+            registry.action("animation.set") { a,c ->
+                val meal=(c.payload["food"] as? Map<*,*>)?.get("_meal") as? MealLook
+                if(c.event==FoodLifecycle.EATEN && meal!=null && imageManager.playingMeal(meal))
+                    imageManager.appendConfiguredMode(EngineRegistry.animationModes(a,c),a.optBoolean("interrupt"),a.optBoolean("avoidCurrent"))
+                else imageManager.playConfiguredMode(EngineRegistry.animationModes(a,c),a.optBoolean("interrupt"),a.optBoolean("avoidCurrent"),meal)
+            }
             registry.appendAnimation = imageManager::appendConfiguredMode
             registry.appendThinking = { a -> onThinkingQueued?.invoke(PackThinking.config(a, "cycle")) }
             registry.action("thinking.set") { a, _ ->

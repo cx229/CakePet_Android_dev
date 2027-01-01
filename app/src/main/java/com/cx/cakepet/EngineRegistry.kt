@@ -110,7 +110,7 @@ internal class EngineRegistry {
                 "input.holdReleased" -> setOf("seconds")
                 "physics.bounce" -> setOf("side","speed")
                 "physics.throwEnded" -> setOf("landingSide")
-                "food.consumed", "food.unreachable" -> setOf("food")
+                "food.consumed", "food.unreachable" -> setOf("food","food.art","food.definitionId","food.mode","food.packName")
                 "movement.targetReached","movement.targetLost" -> setOf("target")
                 "config.changed" -> setOf("oldValue","newValue")
                 "environment.appChanged" -> setOf("oldPackage","package")
@@ -226,7 +226,7 @@ internal class EngineRegistry {
             "role.reset" -> "角色归位时触发。"
             "state.resume" -> "角色恢复常规活动时触发。"
             "config.movementChanged" -> "角色移动相关设置发生变化时触发。"
-            "food.consumed" -> "角色吃到食物时触发，可按食物名称筛选或保存本次食物信息。"
+            "food.consumed" -> "角色吃到食物时触发。连续添加「设置动画」可依次播放进食和后续反应，同一行为里的多个动画则随机选一段。"
             "food.lureLost" -> "正在吸引角色或角色正在前往的食物目标消失、失效或结束吸引时触发。"
             "food.unreachable" -> "角色到达距离当前食物最近的位置后，持续够不着食物达到设定时长时触发一次。"
             "food.forageAbandon" -> "放弃当前觅食目标。在该食物位置改变前，不再主动前往该食物。"
@@ -326,6 +326,10 @@ internal class EngineRegistry {
             "event.role.packName" -> "本次互动角色使用的素材包名称。"
             "event.role.distance" -> "两者显示边界之间的距离，以自身角色宽度为单位。"
             "event.food.name" -> "本次吃到的食物名称。"
+            "event.food.art" -> "本次食物外观"
+            "event.food.definitionId" -> "食物功能 ID"
+            "event.food.mode" -> "食物动画"
+            "event.food.packName" -> "食物素材包"
             "event.food.ownerName" -> "本次吃到的食物所属角色的名称。"
             "property.name" -> "对象的名称，可用于筛选目标。"
             "property.packName" -> "角色使用的素材包名称。"
@@ -511,7 +515,7 @@ internal class EngineRegistry {
             Capability("role.reset", "角色归位时", listOf("role"), "role", "", listOf(), dispatchPolicy = "refresh"),
             Capability("state.resume", "恢复活动时", listOf("role"), "state", "", listOf(), dispatchPolicy = "refresh"),
             Capability("config.movementChanged", "移动设置变化", listOf("role"), "config", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
+            Capability("food.consumed", "吃到食物", listOf("role"), "food", "", listOf(Parameter("food", "object", true, listOf(), null), Parameter("food.name", "string", false), Parameter("food.art","string",false),Parameter("food.definitionId","string",false),Parameter("food.mode","string",false),Parameter("food.packName","string",false),Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", true, listOf(), null), Parameter("relativeY", "number", true, listOf(), null), Parameter("foodOwner.config.feedGrowEnabled", "boolean", true, listOf(), null), Parameter("foodOwner.config.feedGrowFactor", "number", true, listOf(), null))),
             Capability("food.lureLost", "失去食物吸引", listOf("role"), "food", "", listOf()),
             Capability("food.forageRequested", "尝试寻找食物", listOf("role"), "food", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.dragEnd", "结束拖动", listOf("role"), "input", "", listOf(Parameter("canSnap", "boolean", true, listOf(), null), Parameter("snapSide", "edge", false, listOf(), null), Parameter("vx", "number", true, listOf(), null), Parameter("vy", "number", true, listOf(), null))),
@@ -520,11 +524,11 @@ internal class EngineRegistry {
             Capability("physics.snapEntered", "进入吸附", listOf("role"), "physics", "", listOf()),
             Capability("physics.leapStarted", "开始飞跃", listOf("role"), "physics"),
             Capability("food.forageStarted", "开始觅食", listOf("role"), "food"),
-            Capability("food.unreachable", "当前食物长期不可达", listOf("role"), "food", parameters = listOf(Parameter("seconds","number"), Parameter("food","object"), Parameter("food.name","string",false), Parameter("food.ownerName","string",false))),
+            Capability("food.unreachable", "当前食物长期不可达", listOf("role"), "food", parameters = listOf(Parameter("seconds","number"), Parameter("food","object"), Parameter("food.name","string",false), Parameter("food.art","string",false),Parameter("food.definitionId","string",false),Parameter("food.mode","string",false),Parameter("food.packName","string",false),Parameter("food.ownerName","string",false))),
             Capability("food.lureStarted", "开始吸引", listOf("role"), "food"),
             Capability("physics.leapLanded", "飞跃落地", listOf("role"), "physics", "", listOf()),
             Capability("object.created", "食物出现时", listOf("food"), "object", "", listOf()),
-            Capability("food.eaten", "食物被吃时", listOf("food"), "food", parameters = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("food", "object", false), Parameter("food.name", "string", false), Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", false), Parameter("relativeY", "number", false), Parameter("foodOwner.config.feedGrowEnabled", "boolean"), Parameter("foodOwner.config.feedGrowFactor", "number"))),
+            Capability("food.eaten", "食物被吃时", listOf("food"), "food", parameters = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("food", "object", false), Parameter("food.name", "string", false), Parameter("food.art","string",false),Parameter("food.definitionId","string",false),Parameter("food.mode","string",false),Parameter("food.packName","string",false),Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", false), Parameter("relativeY", "number", false), Parameter("foodOwner.config.feedGrowEnabled", "boolean"), Parameter("foodOwner.config.feedGrowFactor", "number"))),
             Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
             Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
         ).associateBy { it.id }

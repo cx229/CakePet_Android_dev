@@ -117,7 +117,7 @@ object RolePackEditing {
     }
 
     internal fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String, id: String,
-                           preset: String? = null, edited: JSONObject? = null): String {
+                           preset: String? = null, edited: JSONObject? = null, pictures:Map<String,File> = emptyMap()): String {
         require(displayName.isNotBlank() && displayName.length <= 60) { "请填写有效的素材包名称" }
         val target = dir(ctx, id)
         try {
@@ -132,8 +132,12 @@ object RolePackEditing {
                 json.put("shortName", CatProfiles.shortName(ctx, preset))
             }
             if (edited != null) {
-                for (field in listOf("appearance", "modes"))
-                    json.put(field, edited.getJSONObject(field))
+                for (field in listOf("appearance", "modes", "wardrobe", "foodImages"))
+                    json.put(field, edited.opt(field))
+                pictures.forEach { (path,file)->
+                    require(path.matches(Regex("look-[a-f0-9-]+[.]png")))
+                    file.copyTo(File(target,path))
+                }
                 PresetAssets.ensurePortrait(ctx, target, json)
                 RolePackNormalizer.syncOrders(json, target)
             }

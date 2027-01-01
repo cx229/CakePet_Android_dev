@@ -352,6 +352,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private var importReport: JSONObject? = null
 
     private fun stopHome() {
+        studio?.close()
+        studio=null
+        scroll.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
         homeScan?.cancel()
         homeScan = null
         homePreview?.clear()
@@ -1094,6 +1097,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        discardPictures()
         // Hidden Dialog windows must not outlive the Activity that owns them.
         linkedHiddenDialogs = emptyList()
         suspendedDetailStacks.clear()
@@ -1126,6 +1130,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if (screen == "appearance" && pendingLook) {
             showConfirmDialog(title = "形象尚未保存", bodyHtml = "放弃本次修改并返回？", positiveText = "放弃修改") {
                 pendingLook = false
+                discardPictures()
                 root = RolePackEditing.prepareEditable(draft, id, root.optString("name"), persist = false)
                 navigateBack()
             }
@@ -1779,6 +1784,31 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun rigFrames(name: String): JSONArray =
         RigModes.frames(name, root.getJSONObject("modes").getJSONObject(name)) ?: JSONArray()
 
+    private var studio:LookStudio?=null
+    private val lookPictures=mutableMapOf<String,File>()
+    private fun discardPictures() {
+        lookPictures.values.forEach { it.delete() }
+        lookPictures.clear()
+    }
+    private val lookPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
+        val editor=studio
+        if(uri!=null && editor!=null) lifecycleScope.launch {
+            val tmp=File.createTempFile("look-",".png",cacheDir)
+            try {
+                val name=pickedFileName(uri)
+                withContext(Dispatchers.IO) { stageImage(uri,name,tmp) }
+                if(studio===editor && !savingLook) {
+                    val path="look-"+UUID.randomUUID().toString()+".png"
+                    lookPictures[path]=tmp
+                    editor.pictureAdded(path)
+                }
+            } catch(e:Exception) {
+                if(e is CancellationException)throw e
+                Toast.makeText(this@RolePackEditorActivity,e.message,Toast.LENGTH_LONG).show()
+            } finally { if(tmp !in lookPictures.values)tmp.delete() }
+        }
+    }
+
     private var pendingLook = false
     private var savingLook = false
     private var copyLook = false
@@ -1792,7 +1822,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             contentDescription = "形象预览"
         }
         panel.addView(preview, LinearLayout.LayoutParams(-1, px(164)))
-        homePreview = PagePreview(this, preview, allowPat = false, showLook = true).also {
+        val cat=appearanceOptions().size>1 && ids().any { root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true }
+        if(!cat)homePreview = PagePreview(this, preview, allowPat = false, showLook = true).also {
             it.bind(RoleRegistry.byId(id), id, manifest = PageManifest(root, draft = pendingLook))
         }
         val choices = listOf("覆盖当前素材包", "另存为新素材包")
@@ -1829,7 +1860,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             usage.text = "当前有 ${count} 个角色使用此素材包"
         }
-        appearanceOptions().forEach { label -> action(label) { editLookOption(label) } }
+        if(cat) {
+            preview.setBackgroundColor(getColor(R.color.cp_bg))
+            preview.elevation=px(2).toFloat()
+            scroll.setOnScrollChangeListener(View.OnScrollChangeListener { _,_,y,_,_->
+                preview.translationY=if(scroll.height>px(390))y.toFloat() else 0f
+            })
+            studio=LookStudio(this,id,draft,lookPictures,{ root },{ candidate->
+                root=candidate
+                pendingLook=true
+                pageManifest=null
+            },{ editLookOption("完整形象参数") },{lookPicker.launch(arrayOf("image/*"))})
+                .also { it.attach(preview,panel) }
+        } else appearanceOptions().forEach { label -> action(label) { editLookOption(label) } }
     }
 
     private fun publishLook(name: String?) {
@@ -1837,16 +1880,28 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val source = RoleRegistry.byId(id) ?: return
         val instance = intent.getStringExtra("source_instance_id")
         val snapshot = root
+        val content=snapshot.toString()
+        val files=lookPictures.filterKeys { it in content }
+        studio?.publishing(true)
         savingLook = true
         lifecycleScope.launch {
             try {
                 check(lookRevision == RolePackEditing.revision(id)) { "素材包已更新，请重新打开形象" }
                 if (name == null) {
-                    RolePackEditing.commit(this@RolePackEditorActivity, id, draft, snapshot, resourcesChanged = true)
+                    val tx=ResourceEdits(draft)
+                    try {
+                        files.forEach { (path,file) ->
+                            val target=File(draft,path)
+                            check(!target.exists())
+                            tx.replace(target) { file.copyTo(it) }
+                        }
+                        RolePackEditing.commit(this@RolePackEditorActivity, id, draft, snapshot, resourcesChanged = true)
+                        tx.finish()
+                    } catch (e:Exception) { tx.rollback();throw e }
                 } else {
                     val app = applicationContext
                     val next = withContext(Dispatchers.IO) {
-                        val created = RolePackEditing.duplicate(app, source, name, RolePackEditing.newId(), edited = snapshot)
+                        val created = RolePackEditing.duplicate(app, source, name, RolePackEditing.newId(), edited = snapshot, pictures = files)
                         if (instance != null) {
                             try { RoleStore.rebindPack(app, instance, source.id, created) }
                             catch (e: Exception) {
@@ -1870,6 +1925,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     PetService.instance?.refreshMaterialPack(next)
                 }
                 pendingLook = false
+                discardPictures()
+                invalidateChainThumbs()
+                modeAvailability.clear()
+                roleExamples.clear()
                 copyLook = false
                 pageManifest = null
                 lookRevision = RolePackEditing.revision(id)
@@ -1879,7 +1938,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 throw e
             } catch (e: Exception) {
                 Toast.makeText(this@RolePackEditorActivity, e.message ?: "保存失败", Toast.LENGTH_LONG).show()
-            } finally { savingLook = false }
+            } finally { savingLook = false;studio?.publishing(false) }
         }
     }
 
@@ -7117,7 +7176,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             "timer.ended" -> "倒计时「" + (signalValue(signal,"timer") ?: "") + "」结束"
             "environment.appEntered","environment.appLeft" -> title + " · " + (signalValue(signal,"package")?.toString()?.let(::appLabel) ?: "任意应用")
             "environment.appChanged" -> title+" · "+(signalValue(signal,"oldPackage")?.toString()?.let(::appLabel) ?: "任意应用")+" → "+(signalValue(signal,"package")?.toString()?.let(::appLabel) ?: "任意应用")
-            "food.consumed" -> title+" · "+(signalValue(signal,"food.name") ?: "任意食物")
+            "food.consumed" -> title+" · "+listOf("name","art","definitionId","mode","packName","ownerName").mapNotNull {signalValue(signal,"food.$it")}.joinToString(" · ").ifBlank { "任意食物" }
             "menu.actionSelected" -> title+" · "+(signalValue(signal,"mode") ?: "任意动作")
             "physics.bounce","physics.throwEnded" -> title + ((signalValue(signal,if(event=="physics.bounce") "side" else "landingSide") as? Number)?.toInt()?.let { " · "+listOf("下边","左边","右边","上边").getOrElse(it) { "未知边缘" } } ?: "")
             "environment.orientationChanged" -> title + when(signalValue(signal,"orientation")) { "portrait" -> " · 竖屏"; "landscape" -> " · 横屏"; else -> "" }
@@ -7235,19 +7294,32 @@ open class RolePackEditorActivity : AppCompatActivity() {
             var signalUnit=signal.optString("unit",if(signal.optJSONArray("filters")==null) "px" else "rw")
             var collect:()->Unit={}
             when(event) {
-                "food.consumed" -> {
-                    val target=v2Select(form,"目标食物",listOf("any","name"),listOf("任意食物","指定名称"),if(signalValue(signal,"food.name")==null) "any" else "name")
-                    val input=entry(form,"食物名称",signalValue(signal,"food.name")?.toString().orEmpty())
-                    val spinner=(form.getChildAt(0) as LinearLayout).getChildAt(1) as Spinner
-                    fun refresh() { formFieldOf(input).visibility=if(target()=="name") View.VISIBLE else View.GONE }
-                    spinner.onItemSelectedListener=object:AdapterView.OnItemSelectedListener {
-                        override fun onNothingSelected(parent:AdapterView<*>?) {}
-                        override fun onItemSelected(parent:AdapterView<*>?,view:View?,position:Int,id:Long) { refresh() }
-                    }
-                    refresh()
-                    collect={ if(target()=="name") filters.put(signalFilter("food.name",input.text.toString().trim().also { require(it.isNotBlank()) { "请输入食物名称" } })) }
+                "food.consumed","food.eaten","food.unreachable" -> {
+                val labels=linkedMapOf("name" to "食物名称","art" to "食物外观","definitionId" to "食物功能 ID",
+                    "mode" to "食物动画","packName" to "素材包名称","ownerName" to "所属角色")
+                form.addView(v2Note("留空表示不限。多个条件同时满足时触发。"))
+                val original=EngineRegistry.objects(signal.optJSONArray("filters")).toList()
+                val keys=labels.keys.map { "[event.food.$it]" }
+                val fields=labels.mapValues { (key,title)->
+                    val before=original.firstOrNull { val c=it.optJSONArray("compare")
+                        c?.optString(0)=="[event.food.$key]"&&c.optString(1)=="==" }
+                    entry(form,title,before?.optJSONArray("compare")?.optString(2).orEmpty())
                 }
-                "menu.actionSelected" -> {
+                form.addView(button("选择预装或自定义食物") {
+                    val arts=FoodArt.stock + EngineRegistry.objects(root.optJSONArray("foodImages")).map {it.optString("id")}
+                    optionsDialog("食物外观",arts.map {FoodArt.label(this,root,it)}) { fields.getValue("art").setText(arts[it]) }
+                })
+                collect={
+                    original.forEach { item->
+                        val c=item.optJSONArray("compare")
+                        if(c==null||c.optString(0) !in keys||c.optString(1)!="==")filters.put(item)
+                    }
+                    fields.forEach { (k,v)->v.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                        filters.put(signalFilter("food.$k",it))
+                    }}
+                }
+            }
+            "menu.actionSelected" -> {
                     val names=listOf("")+root.optJSONObject("modes")?.keys()?.asSequence()?.toList().orEmpty()
                     val pick=v2Select(form,"菜单动作",names,names.map { it.ifBlank { "任意动作" } },signalValue(signal,"mode")?.toString().orEmpty())
                     collect={ if(pick().isNotBlank()) filters.put(signalFilter("mode",pick())) }
@@ -12027,16 +12099,17 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         val bitmap = if (page == "images") thumb(File(draft, key), 96)
                             else {
                                 val first = root.optJSONObject("modes")?.optJSONObject(key)
-                                    ?.optJSONArray("frames")?.optJSONObject(0)
+                                    ?.let { RigModes.frames(key,it) }?.optJSONObject(0)
                                 val source = first?.optString("res").orEmpty()
-                                if (source.isBlank()) null else thumb(File(draft, source), 96)?.let {
+                                if (source.isBlank() || RigModes.token(source)) null else thumb(File(draft, source), 96)?.let {
                                     transformedThumb(it, first?.optString("transform", "none") ?: "none")
                                 }
                             }
                         row.addView(ImageView(this@RolePackEditorActivity).apply {
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             setBackgroundResource(R.drawable.bg_thumb_border)
-                            setImageBitmap(bitmap)
+                            if(page=="modes" && bitmap==null)bindChainThumbnail(this,key,root.getJSONObject("modes"))
+                            else setImageBitmap(bitmap)
                         }, LinearLayout.LayoutParams(px(48), px(48)).apply { rightMargin = px(8) })
                     }
                     val labels = LinearLayout(this@RolePackEditorActivity).apply {
@@ -12051,7 +12124,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     val note = when (page) {
                         "images" -> key.substringBeforeLast('/', "").ifBlank { "未分组" }
                         "thinkings" -> key
-                        else -> "${root.optJSONObject("modes")?.optJSONObject(key)?.optJSONArray("frames")?.length() ?: 0} 帧"
+                        else -> "${root.optJSONObject("modes")?.optJSONObject(key)?.let {RigModes.frames(key,it)}?.length() ?: 0} 帧"
                     }
                     labels.addView(text(note, 11f).apply {
                         setPadding(0, px(2), 0, 0)

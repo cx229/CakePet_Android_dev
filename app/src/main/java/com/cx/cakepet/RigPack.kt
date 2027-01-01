@@ -20,7 +20,9 @@ internal object RigNative {
 
 internal class RigPack(
     private val ctx: Context, private val base: String, private val source: RoleSource,
-    private val root: JSONObject
+    private val root: JSONObject,
+    private val files: Map<String,File> = emptyMap(),
+    private val meal: MealLook? = null
 ) {
     companion object {
         // Simultaneous instances of the same material share read-only inputs
@@ -42,6 +44,22 @@ internal class RigPack(
         private val nested = ThreadLocal.withInitial { buffer(1024 * 1024) }
         private val scratch = ThreadLocal.withInitial { buffer(1024 * 1024) }
     }
+    private val variants = android.util.LruCache<Pair<Long,String>,RigPack>(6)
+    @Synchronized fun withMeal(look:MealLook):RigPack {
+        val key=look.source.id to look.art
+        variants.get(key)?.let { return it }
+        // Reuse the model and mode JSON, copying just the palette delta.
+        val snapshot=JSONObject()
+        root.keys().forEach { snapshot.put(it,root.get(it)) }
+        val form=JSONObject(root.optJSONObject("appearance")?.toString()?:"{}")
+        snapshot.put("appearance",form.put("foodChoice",look.art))
+        if(look.art.startsWith("custom-")) {
+            val picture=FoodArt.image(look.source.root,look.art) ?: return this
+            snapshot.put("foodImages",org.json.JSONArray().put(JSONObject(picture.toString()).put("res","__meal__.png")))
+        }
+        return RigPack(ctx.applicationContext,base,source,snapshot,files,look).also { variants.put(key,it) }
+    }
+
     private var manifest: String? = null
     internal val id = nextId()
     internal val renders = AtomicLong()
@@ -55,6 +73,7 @@ internal class RigPack(
     private fun open(path: String): InputStream {
         require(path.isNotEmpty() && !path.startsWith('/') && !path.contains('\\') &&
             path.split('/').none { it == ".." || it == "." || it.isEmpty() })
+        files[path]?.let { return it.inputStream() }
         if (source == RoleSource.ASSETS) return ctx.assets.open("$base/$path")
         val dir = File(ctx.filesDir, "roles/$base").canonicalFile
         val file = File(dir, path).canonicalFile
@@ -152,6 +171,11 @@ internal class RigPack(
 
     @Suppress("DEPRECATION")
     @Synchronized private fun image(c: Canvas, key: String, width: Float, time: Long, tint: Int, edge: Int, center: Boolean) {
+        if (key=="__meal__.png" && meal!=null) {
+            val item=FoodArt.image(meal.source.root,meal.art) ?: return
+            meal.source.image(c,item.getString("res"),width,time,tint,edge,center)
+            return
+        }
         val path = when {
             key.startsWith("@Wind.") -> "白酥/风滚草/${key.drop(6)}.png"
             key.startsWith("@Still.") -> "baishu-rig/外出/${key.drop(7)}.png"

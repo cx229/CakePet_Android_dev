@@ -153,6 +153,7 @@ class PetService : Service() {
         val packId: Int = 1,
         val roleId: String = "",
         val foodFunctionId: String? = null,
+        val foodArt: String = "",
         val foodLifecycle: Boolean = false
     ) {
         internal val queue by lazy { RigPlayback() }
@@ -783,7 +784,9 @@ class PetService : Service() {
                         val x = fish.lp.x + fish.lp.width / 2f
                         val y = fish.lp.y + fish.lp.height / 2f
                         val dx = x - cx; val dy = y - cy
-                        mapOf("object" to fish.iv, "source" to "food", "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
+                        mapOf("object" to fish.iv, "source" to "food",
+                            "art" to fish.foodArt, "definitionId" to fish.foodFunctionId, "mode" to fish.modeId,
+                            "packName" to descriptorForRole(fish.roleId)?.displayName, "name" to fish.foodName, "ownerName" to (interactionNames[fish.roleId]?.first ?: ""), "x" to x, "y" to y,
                             "anchorX" to (fish.lp.x + fish.frameAnchorX), "anchorY" to (fish.lp.y + fish.frameAnchorY),
                             "gapWidths" to (kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))) / ownWidth),
                             "distancePx" to kotlin.math.hypot(maxOf(0f, fish.lp.x - body.right, body.left - (fish.lp.x + fish.lp.width)), maxOf(0f, fish.lp.y - body.bottom, body.top - (fish.lp.y + fish.lp.height))),
@@ -1519,6 +1522,7 @@ class PetService : Service() {
     private fun applyFoodMode(layer: FishLayer, modeId: String): Boolean {
         val manager = modeAssetsForRole(layer.roleId)
         val clip = manager.createClip(modeId) ?: return false
+        clip.useMeal(manager.meal(layer.foodArt))
         if (clip.currentBitmap() == null) return false
         layer.modeId = modeId
         layer.animation = clip
@@ -1702,9 +1706,12 @@ class PetService : Service() {
                 "food" to foodFacts, "food.name" to foodFacts?.get("name"), "food.ownerName" to foodFacts?.get("ownerName"),
                 "relativeX" to relX, "relativeY" to relY,
                 "foodOwner.config.feedGrowEnabled" to growEnabled,
-                "foodOwner.config.feedGrowFactor" to growFactor), effect, sameMaterial)
+                "foodOwner.config.feedGrowFactor" to growFactor)+FoodArt.facts(foodFacts), effect, sameMaterial)
         }
         val foodFacts = liveFood?.let { layer -> mapOf("object" to layer.iv, "source" to "food",
+            "art" to layer.foodArt, "definitionId" to layer.foodFunctionId, "mode" to layer.modeId,
+            "packName" to descriptorForRole(layer.roleId)?.displayName,
+            "_meal" to modeAssetsForRole(layer.roleId).meal(layer.foodArt),
             "name" to layer.foodName, "ownerName" to (interactionNames[layer.roleId]?.first
                 ?: RoleStore.resolveDisplayName(this, layer.roleId))) }
         // The food is removed at contact, but its authored effects and the eater's
@@ -1878,11 +1885,14 @@ class PetService : Service() {
         val root = manager.currentPack.functionConfig
         val lifecycleMode = root != null && FoodLifecycle.entries(root).any { FoodLifecycle.isLifecycle(it.second) }
         val selectedFood = if (lifecycleMode && root != null) {
-            val candidates = FoodLifecycle.spawnCandidates(root)
+            val candidates = FoodArt.options(root,FoodLifecycle.spawnCandidates(root))
             if (foodFunctionId != null) candidates.firstOrNull { it.first == foodFunctionId } ?: return
             else FoodLifecycle.choose(candidates, c, descriptorForRole(roleId)?.id.orEmpty()) ?: return
         } else null
-        val selectedId = selectedFood?.first
+        val selectedId = selectedFood?.first?.let(FoodArt::definition)
+        val art=selectedFood?.first?.let(FoodArt::art).orEmpty().ifEmpty {
+            if(selectedId=="f022" && root!=null)FoodArt.defaultArt(root) else ""
+        }
         var initialMode: String? = null
         var initialName: String? = selectedFood?.second?.optString("name")?.takeIf { it.isNotBlank() }
         val engine = configuredFoodEngine(roleId, iv, onName = { name ->
@@ -1897,6 +1907,8 @@ class PetService : Service() {
         engine?.dispatch(FoodLifecycle.CREATED, onlyFunction = selectedId)
         val modeId = (if (engine != null) initialMode else manager.modeOf("feed", "food")) ?: return
         val clip = manager.createClip(modeId) ?: return
+        clip.useMeal(manager.meal(art))
+        if(art.isNotEmpty() && root!=null)initialName=FoodArt.label(this,root,art)
         val bitmap = clip.currentBitmap() ?: return
         val (wpx, hpx) = fishDisplaySize(clip, c)
         val (anchorX, anchorY) = fishAnchor(clip, wpx, hpx)
@@ -1951,7 +1963,7 @@ class PetService : Service() {
         try { windowManager.addView(iv, lp) } catch (_: Exception) { return }
         val layer = FishLayer(iv, lp, frameAnchorX = anchorX, frameAnchorY = anchorY, animation = clip, modeId = modeId,
             foodName = initialName ?: modeId, packId = descriptorForRole(roleId)?.packId ?: ConfigDefaults.DEFAULT_SPRITE_PACK, roleId = roleId,
-            foodFunctionId = selectedId, foodLifecycle = selectedFood?.second?.let(FoodLifecycle::isLifecycle) == true)
+            foodFunctionId = selectedId, foodArt=art, foodLifecycle = selectedFood?.second?.let(FoodLifecycle::isLifecycle) == true)
         fishLayers.add(layer)
         if (engine != null) fishFunctionEngines[iv] = engine
         if (c.feedingBorderShow) setFishBorder(layer, true)
@@ -2111,7 +2123,10 @@ class PetService : Service() {
     internal fun foodChoices(roleId: String): List<Pair<String, String>> {
         val root = modeAssetsForRole(roleId).currentPack.functionConfig ?: return emptyList()
         if (FoodLifecycle.entries(root).none { FoodLifecycle.isLifecycle(it.second) }) return emptyList()
-        return FoodLifecycle.spawnCandidates(root).map { (id, fn) -> id to fn.optString("name", id) }
+        return FoodArt.options(root,FoodLifecycle.spawnCandidates(root)).map { (id,fn)->
+            val art=FoodArt.art(id)
+            id to if(art.isEmpty()) fn.optString("name",id) else FoodArt.label(this,root,art)
+        }
     }
 
     fun feedNow(roleId: String? = null, foodFunctionId: String? = null) {

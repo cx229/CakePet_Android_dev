@@ -32,7 +32,7 @@ internal object FoodFunctionCards {
         })
         list.addView(header)
         if (root == null || pack == null) return
-        val foods = FoodLifecycle.entries(root)
+        val foods = FoodArt.options(root,FoodLifecycle.entries(root))
         val lifecycleMode = foods.any { FoodLifecycle.isLifecycle(it.second) }
         val card = LinearLayout(host).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundResource(R.drawable.card_bg)
@@ -41,9 +41,11 @@ internal object FoodFunctionCards {
         list.addView(card, LinearLayout.LayoutParams(-1,-2))
         if (foods.isEmpty()) card.addView(label("暂无食物",12f,true).apply { setPadding(dp(16),dp(12),dp(16),dp(12)) })
         for ((id, fn) in foods) {
+            val definition=FoodArt.definition(id)
+            val art=FoodArt.art(id)
             val row = SettingsRippleRow(host).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12),dp(8),dp(8),dp(8)); setOnClickListener { edit(id) }
+                setPadding(dp(12),dp(8),dp(8),dp(8)); setOnClickListener { edit(definition) }
             }
             val actions = if (FoodLifecycle.isLifecycle(fn)) FoodLifecycle.stageOrNull(fn,FoodLifecycle.CREATED)?.optJSONArray("actions") else fn.optJSONArray("actions")
             val mode = ActionTree.leaves(actions).filter { it.optString("type") == "animation.set" }
@@ -53,7 +55,7 @@ internal object FoodFunctionCards {
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 val bitmap = res?.takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." } }?.let { path ->
                     runCatching {
-                        if (RigModes.token(path)) return@runCatching RigPack(host, pack.rootPath, pack.source, root).render(path)
+                        if (RigModes.token(path)) return@runCatching RigPack(host, pack.rootPath, pack.source, root).let { if(art.isEmpty())it else it.withMeal(MealLook(art,it)) }.render(path)
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         openPackResource(host,pack.rootPath,pack.source,path)?.use { BitmapFactory.decodeStream(it,null,bounds) }
                         var sample = 1
@@ -67,7 +69,7 @@ internal object FoodFunctionCards {
             }
             row.addView(image,LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin = dp(8) })
             val body = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
-            body.addView(label(fn.optString("name",id),14f).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END })
+            body.addView(label(if(art.isBlank())fn.optString("name",id) else FoodArt.label(host,root,art),14f).apply { maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END })
             val enabled = FunctionSwitches.effective(root, fn)
             val effectCount = ActionTree.leaves(FoodLifecycle.stageOrNull(fn,FoodLifecycle.EATEN)?.optJSONArray("actions")).size
             body.addView(label(if (!enabled) "已禁用" else if (FoodLifecycle.isLifecycle(fn)) "被吃时 · $effectCount 项行为" else "食物功能",11f,true))
@@ -98,7 +100,7 @@ internal object FoodFunctionCards {
                     android.widget.PopupMenu(host,anchor).apply {
                         val commands = listOf("edit" to "编辑", "copy" to "复制", "delete" to "删除", "toggle" to if (FunctionSwitches.ownEnabled(fn)) "禁用" else "启用")
                         commands.forEachIndexed { index, command -> this.menu.add(0,index+1,index,command.second) }
-                        setOnMenuItemClickListener { item -> commands.getOrNull(item.itemId-1)?.let { onMenu(id,it.first) }; true }
+                        setOnMenuItemClickListener { item -> commands.getOrNull(item.itemId-1)?.let { onMenu(definition,it.first) }; true }
                         show()
                     }
                 }
