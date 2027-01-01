@@ -39,6 +39,7 @@ internal class StudioStyle(val ctx:Context) {
     }
     private val pathData=mapOf(
             "adjust" to "M3 6 H8 M13 6 H21 M3 12 H14 M19 12 H21 M3 18 H6 M11 18 H21 M8 4 V8 H12 V4 Z M14 10 V14 H18 V10 Z M6 16 V20 H10 V16 Z",
+            "link" to "M9 15 L15 9 M10 7 L13 4 Q17 0 21 4 Q24 8 20 12 L17 15 M14 17 L11 20 Q7 24 3 20 Q0 16 4 12 L7 9",
             "filter" to "M3 5 H21 L14 13 V19 L10 21 V13 Z",
             "back" to "M14 6 L8 12 L14 18","next" to "M10 6 L16 12 L10 18",
             "play" to "M8 5 L19 12 L8 19 Z","pause" to "M8 6 V18 M16 6 V18",

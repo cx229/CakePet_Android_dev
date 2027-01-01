@@ -180,6 +180,30 @@ class RigPlaybackTest {
         }
     }
 
+    @Test fun sharedFrameEditsPreserveEyeCuesAndWardrobe(){
+        val original=rigDoc().frames("静坐")
+        val frame=original.getJSONObject(1)
+        val local=JSONObject().put("wear",JSONObject().put("bow",JSONObject().put("hidden",true)))
+        val cues=org.json.JSONArray().put(JSONObject().put("at",45).put("eyes",JSONObject().put("left","smile")))
+        frame.put("eyeCues",cues).put("look",local).put("anchorX",42)
+        val before=original.toString()
+        val moved=remapFrames(original,listOf(1,2,0))
+        val delay=org.json.JSONArray().put(100).put(400)
+        for(i in listOf(0,2))applyFrameProperties(moved.getJSONObject(i),delay,mapOf("dx" to 4),null)
+        val edited=moved.getJSONObject(0)
+        assertEquals(local.toString(),edited.getJSONObject("look").toString())
+        assertEquals(cues.toString(),edited.getJSONArray("eyeCues").toString())
+        assertEquals(42,edited.getInt("anchorX"))
+        assertEquals(4,edited.getInt("dx"))
+        assertEquals("top",edited.getString("verticalAlign"))
+        assertEquals(original.getJSONObject(2).toString(),moved.getJSONObject(1).toString())
+        assertEquals(before,original.toString())
+        val bitmapFrame=JSONObject().put("res","a.png").put("transform","flipX")
+        applyFrameProperties(bitmapFrame,150,mapOf("dy" to -12),null)
+        assertEquals("flipX",bitmapFrame.getString("transform"))
+        assertEquals(-12,bitmapFrame.getInt("dy"))
+    }
+
     @Test fun reorderMovesTheConditionWithItsAction() {
         val doc=rigDoc()
         val actions=doc.getJSONObject("functions").getJSONObject("f023").getJSONArray("actions")

@@ -207,6 +207,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         canvas.drawRect(0f, artHeight, width.toFloat(), height.toFloat(), paint)
         paint.textSize = 10f * scaled
         if(compact && state.chain.size<=1){
+            paint.color=resources.getColor(R.color.cp_preview_hud_text,context.theme)
             paint.textSize=12f*scaled
             canvas.drawText("第 "+(state.frame+1)+" / "+state.frameCount+" 帧",dp(12f),artHeight+dp(18f),paint)
         }else chainNodes(width).forEach { node ->

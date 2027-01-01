@@ -112,7 +112,8 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
 
     // Use a single queue and cancel cards that leave the window. Hidden panels cost no draws.
     private class Thumbnail(val host:ComponentActivity,val key:String,val cache:LruCache<String,Bitmap>,
-                            val read:()->Bitmap?):ImageView(host),ViewTreeObserver.OnPreDrawListener {
+                            read:()->Bitmap?):ImageView(host),ViewTreeObserver.OnPreDrawListener {
+        private var loader:(()->Bitmap?)?=read
         private val rect=Rect()
         private var job:Job?=null
         private var completed=false
@@ -121,19 +122,21 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
             super.onAttachedToWindow()
             if(!completed) {
                 val cached=cache.get(key)
-                if(cached!=null){setImageBitmap(cached);completed=true}
+                if(cached!=null){setImageBitmap(cached);completed=true;loader=null}
                 else viewTreeObserver.addOnPreDrawListener(this)
             }
         }
         override fun onPreDraw():Boolean {
             if(!isShown||!isAttachedToWindow||!getLocalVisibleRect(rect))return true
             viewTreeObserver.removeOnPreDrawListener(this)
+            val read=loader?:return true
             job=host.lifecycleScope.launch {
                 val result=withContext(worker) {
                     cache.get(key)?:runCatching(read).getOrNull()?.also { cache.put(key,it) }
                 }
                 if(isAttachedToWindow) {
                     completed=true
+                    loader=null
                     if(result!=null)setImageBitmap(result) else setImageResource(android.R.drawable.ic_menu_gallery)
                 }
             }

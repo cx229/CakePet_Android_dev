@@ -482,9 +482,8 @@ internal class LookStudio(
             last=0;renderer.cancel();transport();render()
         },px(sz),px(38))
         line.addView(ui.icon("next","下一帧"){step(1)},px(sz),px(38))
-        val track=FrameLayout(host)
-        track.addView(timeline,-1,px(40))
-        line.addView(track,LinearLayout.LayoutParams(0,px(40),1.65f))
+        timeline.setPadding(px(9),0,px(9),0)
+        line.addView(timeline,LinearLayout.LayoutParams(0,px(40),1.65f))
         val status=box(true)
         status.addView(label,-1,px(18))
         status.addView(ui.label(if(rate==1f)"1×" else rate.toString().removeSuffix(".0")+"×",12,true,ui.accent).apply {
@@ -514,9 +513,17 @@ internal class LookStudio(
         },Gravity.TOP or Gravity.START)
         val refs=if(selection.scope==2)selection.selected.flatMap(references).distinct() else references(selection.mode)
         val subject=if(selection.scope==2)"所选动作" else selection.mode
-        put(ui.chip("功能 · "+refs.size){if(refs.isEmpty())note("当前动作没有绑定功能") else
-            AlertDialog.Builder(host).setTitle(subject+" · 关联功能").setItems(refs.toTypedArray(),null).setPositiveButton("关闭",null).show()}.apply{contentDescription="关联功能 "+refs.size},
-            Gravity.TOP or Gravity.END)
+        val links=box().apply{
+            background=studioShape(ui.card,px(16),ui.edge,px(1))
+            contentDescription="关联功能 "+refs.size
+            addView(ui.icon("link","关联功能"){}.apply{isClickable=false;isFocusable=false;background=null;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},px(30),px(32))
+            addView(ui.label(refs.size.toString(),13,true).apply{setPadding(0,0,px(10),0)},-2,px(32))
+            setOnClickListener{
+                if(refs.isEmpty())note("没有关联功能") else AlertDialog.Builder(host).setTitle(subject+" · 关联功能")
+                    .setItems(refs.toTypedArray(),null).setPositiveButton("关闭",null).show()
+            }
+        }
+        put(links,Gravity.TOP or Gravity.END)
         if(!enabled||keys.length()==0){
             val info=ui.chip(if(!enabled)"启用骨骼动画" else "当前模型没有关键帧"){if(!enabled)edit {it.child("appearance").put("skeletonEnabled",true)}}
             put(info,Gravity.CENTER);return
@@ -708,9 +715,6 @@ internal class LookStudio(
             tabs.addView(item,LinearLayout.LayoutParams(0,-1,1f))
         }
     }
-    private fun stateDescriptionCompat(view:View,label:String){
-        androidx.core.view.ViewCompat.setStateDescription(view,label)
-    }
     private fun drawRange(){
         range.removeAllViews();frameMark=null
         if(tab==4||!enabled)return
@@ -720,7 +724,7 @@ internal class LookStudio(
         val picker=ui.label("编辑范围   "+label+"  ▾",12,true,ui.accent).apply{
             gravity=Gravity.START or Gravity.CENTER_VERTICAL;setPadding(px(9),0,0,0)
             contentDescription="编辑范围"
-            stateDescriptionCompat(this,label)
+            androidx.core.view.ViewCompat.setStateDescription(this,label)
             setOnClickListener {pick("这次修改应用到哪里？",names){n->
                 fun use(){
                     selection.scope=n;selection.index=playIndex;selection.cue=0;selection.extra.clear()
