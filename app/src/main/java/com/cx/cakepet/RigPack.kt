@@ -185,7 +185,7 @@ internal class RigPack(
             return
         }
         val path = when {
-            key.startsWith("@Wind.") -> "白酥/风滚草/${key.drop(6)}.png"
+            key.startsWith("@Wind.") -> "rig-effects/wind/${key.drop(6)}.png"
             key.startsWith("@Still.") -> "baishu-rig/外出/${key.drop(7)}.png"
             key == "@Food.Sesame" -> "baishu-rig/支鱼/芝麻酥.png"
             key == "@Food.Snow" -> "baishu-rig/支鱼/雪花酥.png"

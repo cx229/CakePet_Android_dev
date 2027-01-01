@@ -93,6 +93,11 @@ val runtimeAssets = layout.buildDirectory.dir("cakepetAssets/runtime")
 val frameTestAssets = layout.buildDirectory.dir("cakepetAssets/frameTests")
 val prepareCakePetAssets by tasks.registering(Sync::class) {
     from("src/main/assets") { exclude("白酥/**") }
+    // Wind is shared by all skeletal roles. Do not copy the classic pack or its manifest.
+    from("src/main/assets/白酥/风滚草") {
+        include((1..6).map { "roll-$it.png" })
+        into("rig-effects/wind")
+    }
     into(runtimeAssets)
 }
 val prepareFrameTestAssets by tasks.registering(Sync::class) {

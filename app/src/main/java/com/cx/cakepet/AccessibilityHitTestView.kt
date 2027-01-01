@@ -2,7 +2,6 @@ package com.cx.cakepet
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,8 +9,6 @@ import android.graphics.RectF
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** 全屏共享显示画布实验：只绘制矩形边界，不逐帧扫描像素。 */
 class AccessibilityHitTestView(context: Context) : View(context) {
@@ -40,13 +37,12 @@ class AccessibilityHitTestView(context: Context) : View(context) {
     private var startY = 0f
 
     init {
-        val root = JSONObject(context.assets.open("白酥/modes.json").bufferedReader().use { it.readText() })
-        val arr = root.getJSONObject("modes").getJSONObject("sit_clam").getJSONArray("frames")
-        for (i in 0 until arr.length()) {
-            val item = arr.getJSONObject(i)
-            val bitmap = context.assets.open("白酥/" + item.getString("res")).use { BitmapFactory.decodeStream(it) }
-            val delay = item.get("delay")
-            val ms = if (delay is JSONArray) delay.getLong(0) else (delay as Number).toLong()
+        val rig = buildSpritePack(context,ConfigDefaults.DEFAULT_SPRITE_PACK)
+        val clip = requireNotNull(ImageModeManager(context,rig).createClip("静坐"))
+        repeat(clip.debugFrameCount) {
+            val bitmap = requireNotNull(clip.currentBitmap())
+            val ms = clip.debugFrameDurationMs
+            clip.advance(ms,false)
             // 每张素材仅计算一次非透明像素最小外接矩形。
             var minX = bitmap.width
             var minY = bitmap.height

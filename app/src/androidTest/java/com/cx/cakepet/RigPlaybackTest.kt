@@ -447,6 +447,18 @@ class RigPlaybackTest {
         assertFalse(EngineRegistry.Catalog.eventDefinitions.keys.any { it.startsWith("mouse.") })
     }
 
+    @Test fun sharedWindAndHitTestWorkWithoutClassicAssets() {
+        val clip=requireNotNull(manager().createClip("风滚草"))
+        assertEquals(6,clip.debugFrameCount)
+        repeat(clip.debugFrameCount) {
+            assertTrue(visible(clip.currentBitmap()))
+            clip.advance(clip.debugFrameDurationMs,false)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            AccessibilityHitTestView(ctx).initialize(640,480)
+        }
+    }
+
     @Test fun retireAndroidTrialWithoutTouchingCustomBindings() {
         val doc=rigDoc().put("interactionEdition",1)
         val functions=doc.getJSONObject("functions")
