@@ -114,6 +114,70 @@ class RigPlaybackTest {
         }
     }
 
+    private fun rigDoc()=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { JSONObject(it.readText()) }
+
+    @Test fun lookLayersStayOnSelectedOccurrences() {
+        val doc=rigDoc()
+        val modes=doc.getJSONObject("modes")
+        val sel=LookSelection()
+        sel.scope=2
+        sel.selected.addAll(listOf("静坐","走路"))
+        sel.patches(doc).forEach { it.put("eyeSpacing",1.15) }
+        assertFalse(doc.getJSONObject("appearance").has("eyeSpacing"))
+        assertFalse(modes.getJSONObject("提起").has("look"))
+        val idle=modes.getJSONObject("静坐")
+        assertEquals(1.15,idle.getJSONObject("look").getDouble("eyeSpacing"),.001)
+        sel.scope=3
+        sel.right=false
+        sel.setEye(doc,"type","heart")
+        sel.setEye(doc,"width",108)
+        sel.cue=55
+        sel.setEye(doc,"type","star")
+        val frames=idle.getJSONArray("keyframes")
+        val first=frames.getJSONObject(0)
+        val eyes=first.getJSONObject("eyes")
+        assertTrue(eyes.getBoolean("independent"))
+        assertFalse(eyes.has("right"))
+        assertEquals(108,eyes.getJSONObject("leftValues").getInt("width"))
+        assertEquals(55,first.getJSONArray("eyeCues").getJSONObject(0).getInt("at"))
+        assertFalse(frames.getJSONObject(1).has("eyes"))
+        val pack=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc)
+        val res="@cakepet-rig/0/静坐"
+        val before=requireNotNull(pack.render(res,age=200,delay=1000))
+        val after=requireNotNull(pack.render(res,age=900,delay=1000))
+        assertFalse(before.sameAs(after))
+    }
+
+    @Test fun foodArtUsesIndependentSessionsAndFunctionChain() {
+        val doc=rigDoc()
+        doc.getJSONObject("appearance").put("foodChoices",org.json.JSONArray(listOf("白酥","milk","milk")))
+        val options=FoodArt.options(doc,FoodLifecycle.spawnCandidates(doc)).map { it.first }
+        assertTrue(options.containsAll(listOf("f022@白酥","f022@milk")))
+        assertEquals(1,options.count {it=="f022@milk"})
+        val pack=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc)
+        val other=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,rigDoc())
+        val meal=MealLook("milk",other)
+        val res="@cakepet-rig/0/食物"
+        val first=requireNotNull(pack.render(res))
+        val drink=requireNotNull(pack.withMeal(meal).render(res))
+        assertFalse(first.sameAs(drink))
+        assertTrue(first.sameAs(pack.render(res)))
+        assertSame(pack.withMeal(meal),pack.withMeal(meal))
+        val modes=doc.getJSONObject("modes")
+        for(key in listOf("投食","投食-探头"))assertTrue(modes.getJSONObject(key).isNull("nextMode"))
+        val actions=doc.getJSONObject("functions").getJSONObject("f023").getJSONArray("actions")
+        assertEquals(listOf("投食","高兴","投食-探头","高兴-探头"),
+            EngineRegistry.objects(actions).mapNotNull {it.optJSONArray("modes")?.optString(0)})
+    }
+
+    @Test fun disabledRigStopsPreviewAndRetainsAuthoredKeys() {
+        val doc=rigDoc()
+        doc.getJSONObject("appearance").put("skeletonEnabled",false)
+        val pack=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc)
+        assertFalse(pack.ready("@cakepet-rig/0/静坐"))
+        assertTrue(doc.getJSONObject("modes").has("静坐"))
+    }
+
     @Test fun animationManagerLoadsBundledSkeleton() {
         for (base in listOf("baishu-rig")) {
             val meta = loadPackMeta(ctx, base, RoleSource.ASSETS)

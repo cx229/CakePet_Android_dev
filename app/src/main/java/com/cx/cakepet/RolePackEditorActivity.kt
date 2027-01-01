@@ -354,7 +354,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun stopHome() {
         studio?.close()
         studio=null
-        scroll.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
+        if(::scroll.isInitialized)scroll.setOnScrollChangeListener(null as View.OnScrollChangeListener?)
         homeScan?.cancel()
         homeScan = null
         homePreview?.clear()
@@ -542,7 +542,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     /** 从候选动画链随机选帧，只解码卡片所需的缩略图。 */
     private fun randomFunctionFrame(candidates: List<String>, modes: JSONObject,
                                     assetRoot: String?, sampleSize: Int = 112,
-                                     fileRoot: File? = null): android.graphics.Bitmap? {
+                                     fileRoot: File? = null, localRig:RigPack?=null): android.graphics.Bitmap? {
         for (candidate in candidates.shuffled()) {
             val chain = modeChain(candidate, modes).distinct().filter { modes.optJSONObject(it) != null }
             for (mode in chain.shuffled()) {
@@ -554,7 +554,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         res.split('/').any { it == ".." }) continue
                     val bitmap = runCatching {
                         if (RigModes.token(res)) {
-                            val rig = if (modes === root.optJSONObject("modes")) editorRig() else {
+                            val rig = localRig ?: if (modes === root.optJSONObject("modes")) editorRig() else {
                                 val manifest = if (assetRoot != null) assets.open("$assetRoot/modes.jsonc").bufferedReader().use { it.readText() }
                                     else File(fileRoot ?: draft, "modes.jsonc").readText()
                                 RigPack(this, assetRoot ?: (fileRoot ?: draft).name,
@@ -595,12 +595,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
     private val missingChainThumbs = mutableSetOf<String>()
 
+    private var thumbnailRevision=0L
+    private val thumbnailWorker=Dispatchers.IO.limitedParallelism(1)
     private fun invalidateChainThumbs() {
+        thumbnailRevision++
         chainThumbs.evictAll()
         missingChainThumbs.clear()
     }
 
-    private fun chainThumbnailBitmap(start: String, modes: JSONObject,
+    private suspend fun chainThumbnailBitmap(start: String, modes: JSONObject,
                                      pack: RoleDescriptor? = null, sampleSize: Int = px(36)): android.graphics.Bitmap? {
         val assetRoot = when {
             pack != null -> if (pack.source == RoleSource.ASSETS) pack.rootPath else null
@@ -612,7 +615,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val key = "${pack?.id ?: id}:${assetRoot ?: fileRoot?.absolutePath.orEmpty()}:$start:$sampleSize"
         chainThumbs.get(key)?.let { return it }
         if (key in missingChainThumbs) return null
-        val bitmap = randomFunctionFrame(listOf(start), modes, assetRoot, sampleSize, fileRoot)
+        val revision=thumbnailRevision
+        val local=if(modes===root.optJSONObject("modes"))editorRig() else null
+        val sourceRoot=fileRoot?:if(::draft.isInitialized)draft else null
+        val bitmap=withContext(thumbnailWorker) {
+            chainThumbs.get(key) ?: randomFunctionFrame(listOf(start),modes,assetRoot,sampleSize,sourceRoot,local)
+        }
+        if(revision!=thumbnailRevision)return null
         if (bitmap == null) missingChainThumbs.add(key) else chainThumbs.put(key, bitmap)
         return bitmap
     }
@@ -629,7 +638,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 view.post {
                     if (view.drawable !== this || isDestroyed) return@post
                     if (!view.isAttachedToWindow) { requested = false; return@post }
-                    showChainThumbnail(view, start, modes, pack)
+                    val placeholder=view.drawable
+                    lifecycleScope.launch {
+                        showChainThumbnail(view,start,modes,pack,placeholder)
+                    }
                 }
             }
             override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
@@ -638,10 +650,11 @@ open class RolePackEditorActivity : AppCompatActivity() {
         })
     }
 
-    private fun showChainThumbnail(view: ImageView, start: String, modes: JSONObject,
-                                   pack: RoleDescriptor?) {
+    private suspend fun showChainThumbnail(view: ImageView, start: String, modes: JSONObject,
+                                   pack: RoleDescriptor?,placeholder:android.graphics.drawable.Drawable?) {
         val target = view.layoutParams?.width?.takeIf { it > 0 } ?: px(36)
         val bitmap = chainThumbnailBitmap(start, modes, pack, target)
+        if(view.drawable!==placeholder||isDestroyed)return
         view.imageTintList = null
         if (bitmap != null) {
             view.setPadding(0, 0, 0, 0)
@@ -723,6 +736,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private var resourceReplacePath: String? = null
     private val handler = Handler(Looper.getMainLooper())
     private var animation: Runnable? = null
+    private var pausePreview: (() -> Unit)?=null
+    private var seekPreview: ((Int) -> Unit)?=null
+    private var playbackButton: Button?=null
+    private var frameSlider: SeekBar?=null
 
     private fun showWatermarkNotice(corner: ImportWatermark.Corner?) {
         if (corner == null || isFinishing) return
@@ -1151,6 +1168,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         try {
             modeId = previous.mode
             when (previous.name) {
+                "appearance" -> appearancePage()
                 "mode" -> showMode(previous.mode)
                 "modes" -> modes()
                 "functions" -> functions()
@@ -1745,7 +1763,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private val modeAvailability = mutableMapOf<String, Boolean>()
-    private fun ids(): List<String> = root.getJSONObject("modes").keys().asSequence().toList()
+    private fun rawIds() = root.getJSONObject("modes").keys().asSequence()
+    private fun ids(): List<String> = rawIds().toList()
         .sortedWith(compareBy<String> { !playableMode(it) }.thenBy { it })
 
     private fun playableMode(modeId: String): Boolean = modeAvailability.getOrPut(modeId) {
@@ -1822,7 +1841,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             contentDescription = "形象预览"
         }
         panel.addView(preview, LinearLayout.LayoutParams(-1, px(164)))
-        val cat=appearanceOptions().size>1 && ids().any { root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true }
+        val cat=appearanceOptions().size>1 && rawIds().any { root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true }
         if(!cat)homePreview = PagePreview(this, preview, allowPat = false, showLook = true).also {
             it.bind(RoleRegistry.byId(id), id, manifest = PageManifest(root, draft = pendingLook))
         }
@@ -1873,6 +1892,23 @@ open class RolePackEditorActivity : AppCompatActivity() {
             },{ editLookOption("完整形象参数") },{lookPicker.launch(arrayOf("image/*"))})
                 .also { it.attach(preview,panel) }
         } else appearanceOptions().forEach { label -> action(label) { editLookOption(label) } }
+        val role=intent.getStringExtra("source_instance_id")
+        if(role!=null) {
+            val destinations=linkedMapOf<String,()->Unit>("设置" to {
+                startActivity(Intent(this,SettingsActivity::class.java).putExtra("role_id",role))
+            },"功能" to {functions()},"动画" to {modes()},"图片" to {images()},"碎碎念" to {thinkingResources()},"基本信息" to {info()})
+            val nav=LinearLayout(this)
+            destinations.forEach { (name,open)->
+                nav.addView(button(name) {
+                    if(savingLook)return@button
+                    if(pendingLook) {
+                        Toast.makeText(this,"请先覆盖或另存当前形象，再打开$name",Toast.LENGTH_SHORT).show()
+                    } else if(name=="设置")open()
+                    else showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){open()}
+                })
+            }
+            panel.addView(HorizontalScrollView(this).apply {isHorizontalScrollBarEnabled=false;addView(nav)},3)
+        }
     }
 
     private fun publishLook(name: String?) {
@@ -1944,7 +1980,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
 
     private fun appearanceOptions(): List<String> {
         val cat = root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true ||
-            ids().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
+            rawIds().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
         return if (cat) listOf("切换形象模板", "互动道具", "身体比例", "颜色", "挂件与图层", "完整形象参数")
                       else listOf("完整形象参数")
     }
@@ -2028,6 +2064,144 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
+    private var modelTarget:String?=null
+    private var modelGroup:String?=null
+    private var modelRevision=0L
+    private val modelPicker=registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri->
+        if(uri!=null) {
+            val target=modelTarget
+            val group=modelGroup
+            val expected=modelRevision
+            lifecycleScope.launch {
+                try {
+                    val model=withContext(Dispatchers.IO) {
+                        val bytes=contentResolver.openInputStream(uri)?.use { input->
+                            val out=java.io.ByteArrayOutputStream()
+                            val buf=ByteArray(16384)
+                            while(true) {
+                                val n=input.read(buf)
+                                if(n<0)break
+                                require(out.size()+n<=8*1024*1024){"模型不能超过 8 MB"}
+                                out.write(buf,0,n)
+                            }
+                            out.toByteArray()
+                        }?:error("无法读取模型")
+                        JSONObject(bytes.toString(Charsets.UTF_8)).also {
+                            require(it.optString("format")=="cakepet.skeletal/1" &&
+                                it.getJSONObject("poses").length()>0){"请选择有效的 .cp3d.json 模型"}
+                        }
+                    }
+                    val poses=model.getJSONObject("poses")
+                    val names=poses.keys().asSequence().toList()
+                    val missing=target?.let { key->
+                        EngineRegistry.objects(root.getJSONObject("modes").getJSONObject(key).getJSONArray("keyframes"))
+                            .count { !poses.has(it.optString("pose")) }
+                    }?:0
+                    val caption=if(target==null)"初始姿势" else "未匹配的 $missing 帧将使用所选姿势"
+                    optionsDialog(caption,names) { pos->
+                        editor(if(target==null)"导入骨骼动画" else "更换骨骼模型") { box->
+                            val input=if(target==null)entry(box,"动画名称","") else null
+                            box.addView(text("共 ${names.size} 个姿势。已匹配的关键帧保留原姿势，其他动作继续使用原模型。"))
+                            val save:()->Unit={
+                                check(modelRevision==expected&&RolePackEditing.revision(id)==expected){"素材包已更新，请重新导入"}
+                                val name=target?:input!!.text.toString().trim()
+                                validId(name)
+                                if(target==null)require(!root.getJSONObject("modes").has(name)){"动画名称已存在"}
+                                val path="skeletal/${UUID.randomUUID()}.cp3d.json"
+                                resourceChange { dir,json,tx->
+                                    tx.mkdir(File(dir,"skeletal"))
+                                    tx.replace(File(dir,path)){it.writeText(model.toString())}
+                                    val catalog=json.getJSONObject("modes")
+                                    val mode=if(target!=null)catalog.getJSONObject(target) else
+                                        JSONObject().put("type","skeletal").put("loopMode","off")
+                                            .put("groups",JSONArray().apply {if(group!=null)put(group)})
+                                            .put("keyframes",JSONArray().put(JSONObject().put("delay",120)))
+                                    mode.put("rig",path)
+                                    EngineRegistry.objects(mode.getJSONArray("keyframes")).forEach {
+                                        if(!poses.has(it.optString("pose")))it.put("pose",names[pos])
+                                    }
+                                    catalog.put(name,mode)
+                                    val form=json.optJSONObject("appearance")?:JSONObject().also {json.put("appearance",it)}
+                                    if(model.optString("renderer")=="baisu/2")form.put("model","baisu/2")
+                                    validateRig(json,name)
+                                }
+                                showMode(name)
+                            }
+                            save
+                        }
+                    }
+                } catch(e:CancellationException){throw e}
+                catch(e:Exception){Toast.makeText(this@RolePackEditorActivity,e.message?:"模型导入失败",Toast.LENGTH_LONG).show()}
+            }
+        }
+    }
+    private fun pickModel(target:String?=null,group:String?=null) {
+        modelRevision=RolePackEditing.revision(id)
+        modelTarget=target
+        modelGroup=group
+        modelPicker.launch(arrayOf("*/*"))
+    }
+    private fun validateRig(json:JSONObject,name:String) {
+        val validation=JSONObject(json.toString())
+        validation.optJSONObject("appearance")?.remove("skeletonEnabled")
+        require(RigPack(this,id,RoleSource.FILES,validation).ready("@cakepet-rig/0/$name")){"模型格式、关节或姿势数据无效"}
+    }
+
+    private fun jointEditor(key:String,model:JSONObject,pose:String,index:Int) {
+        val data=model.getJSONObject("poses").getJSONObject(pose)
+        val base=model.getJSONObject("joints")
+        val offsets=data.optJSONObject("joints")
+        val flat=model.optString("skeleton")=="cat/1"
+        val joints=base.keys().asSequence().toList()
+        if(data.optBoolean("scene")||joints.isEmpty()) {
+            Toast.makeText(this,"独立特效没有可调整的角色关节",Toast.LENGTH_SHORT).show()
+            return
+        }
+        optionsDialog("选择关节 · 第 ${index+1} 帧",joints){ n->
+            val joint=joints[n]
+            val coords=offsets?.optJSONArray(joint)?:base.getJSONArray(joint)
+            val revision=RolePackEditing.revision(id)
+            editor("$pose · $joint"){box->
+                box.addView(text(if(flat)"相对父关节的位置，旋转角度以度为单位。" else "设置关节三维坐标。"))
+                val values=listOf("横向 X","纵向 Y",if(flat)"旋转角度 °" else "深度 Z").mapIndexed { i,label->
+                    entry(box,label,coords.get(i).toString()).apply {
+                        inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    }
+                }
+                val shared=CheckBox(this).apply {text="同时修改使用该姿势的其他帧"}
+                box.addView(shared)
+                val save:()->Unit={
+                    check(revision==RolePackEditing.revision(id)){"素材包已变化，请重新进入"}
+                    val xyz=JSONArray()
+                    values.forEach { field->
+                        val num=field.text.toString().toDoubleOrNull()
+                        require(num!=null && num.isFinite() && kotlin.math.abs(num)<=10000){"请输入有效的关节坐标"}
+                        xyz.put(num)
+                    }
+                    val next=JSONObject(model.toString())
+                    val poses=next.getJSONObject("poses")
+                    val changed=JSONObject(data.toString())
+                    val jointsData=changed.optJSONObject("joints")?:JSONObject().also {changed.put("joints",it)}
+                    jointsData.put(joint,xyz)
+                    var name=pose
+                    if(!shared.isChecked) {
+                        var seq=poses.length()+1
+                        do {name=pose.take(42)+"-"+seq++}while(poses.has(name))
+                    }
+                    poses.put(name,changed)
+                    resourceChange { _,json,tx->
+                        val m=json.getJSONObject("modes").getJSONObject(key)
+                        tx.replace(rigFile(m.getString("rig"))){it.writeText(next.toString())}
+                        m.getJSONArray("keyframes").getJSONObject(index).put("pose",name)
+                        validateRig(json,key)
+                    }
+                    showMode(key)
+                }
+                save
+            }
+        }
+    }
+
     private fun rigFile(relative: String): File {
         val file = File(draft, relative).canonicalFile
         require(file.toPath().startsWith(draft.canonicalFile.toPath()) &&
@@ -2039,7 +2213,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             rigOverlay = !rigOverlay
             showMode(key)
         }
-        preview.post { if (preview.isAttachedToWindow && screen == "mode" && modeId == key) animate(preview, key) }
+        preview.post { if (animation==null && preview.isAttachedToWindow && screen == "mode" && modeId == key) animate(preview, key) }
         if (m.has("motion")) {
             action("程序动作 · ${m.optString("motion")}") {
                 val names = RigModes.durations.keys.toList()
@@ -2062,6 +2236,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             return
         }
+        action("更换骨骼模型") { pickModel(target=key) }
         val model = runCatching { JSONObject(rigFile(m.getString("rig")).readText()) }.getOrNull()
         val poses = model?.optJSONObject("poses")
         val frames = m.optJSONArray("keyframes")
@@ -2083,7 +2258,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val frame = frames.optJSONObject(index) ?: continue
             val pose = frame.optString("pose")
             action("${index+1}   $pose   ·   ${frame.opt("delay")} ms") {
-                val choices = mutableListOf("时长、位移与锚点","更换姿势","复制关键帧","编辑姿势副本")
+                val choices = mutableListOf("调整关节","时长、位移与锚点","更换姿势","复制关键帧","高级姿势参数")
                 if (index > 0) choices.add("上移")
                 if (index+1 < frames.length()) choices.add("下移")
                 if (frames.length() > 1) choices.add("删除")
@@ -2101,7 +2276,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             val old = a.get(j)
                             a.put(j, a.get(index)).put(index, old)
                         }
-                        "编辑姿势副本" -> editor("编辑姿势副本 · 仅替换当前帧") { box ->
+                        "调整关节" -> jointEditor(key,model,pose,index)
+                        "高级姿势参数" -> editor("编辑姿势副本 · 仅替换当前帧") { box ->
                             val target = entry(box,"姿势名称", "$pose-${poses.length()+1}")
                             val data = entry(box,"关节 [X, Y, Z] 与表情参数", poses.getJSONObject(pose).toString(2), multiline = true)
                             val save: () -> Unit = {
@@ -2201,7 +2377,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     android.R.drawable.ic_dialog_alert) { showPackRepairReport() }
             }
         }
-        if (ids().any { RigModes.skeletal(root.getJSONObject("modes").getJSONObject(it)) }) {
+        if (rawIds().any { RigModes.skeletal(root.getJSONObject("modes").getJSONObject(it)) }) {
             menuCard("骨骼形象", "切换模板、食物，编辑形象参数与挂件", android.R.drawable.ic_menu_edit) { appearancePage() }
         }
         menuCard("基本信息", "定义了「$roleName」的身份与信息", android.R.drawable.ic_menu_info_details) { info() }
@@ -2916,10 +3092,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val catalog = root.getJSONObject("modes")
         val rigs = ids().mapNotNull { catalog.getJSONObject(it).optString("rig").takeIf(String::isNotBlank) }.distinct()
         val procedural = ids().any { catalog.getJSONObject(it).has("motion") }
-        if (rigs.isEmpty() && !procedural) return newImageMode(group)
-        val choices = listOf("图片帧") + rigs + if (procedural) listOf("程序动作") else emptyList()
+        val choices = listOf("图片帧") + rigs + (if (procedural) listOf("程序动作") else emptyList()) + "导入骨骼模型 (.cp3d.json)"
         optionsDialog("动画类型", choices) { i ->
             if (i == 0) return@optionsDialog newImageMode(group)
+            if (i == choices.lastIndex) return@optionsDialog pickModel(group=group)
             val rig = rigs.getOrNull(i-1)
             val poses = if (rig == null) RigModes.durations.keys.toList() else
                 JSONObject(rigFile(rig).readText()).getJSONObject("poses").keys().asSequence().toList()
@@ -3232,6 +3408,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
             contentDescription = "动画实时预览，点击动画链名称查看详情，右上角重新播放"
         }
         panel.addView(preview, LinearLayout.LayoutParams(-1, -2))
+        if(RigModes.skeletal(m)) {
+            val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
+            val toggle=button("暂停"){pausePreview?.invoke()}
+            playbackButton=toggle
+            line.addView(toggle)
+            val slider=SeekBar(this).apply {
+                contentDescription="定位动画帧"
+                max=(rigFrames(key).length()-1).coerceAtLeast(0)
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onStartTrackingTouch(v:SeekBar){}
+                    override fun onStopTrackingTouch(v:SeekBar){}
+                    override fun onProgressChanged(v:SeekBar,n:Int,user:Boolean){if(user)seekPreview?.invoke(n)}
+                })
+            }
+            frameSlider=slider
+            line.addView(slider,LinearLayout.LayoutParams(0,px(44),1f))
+            line.addView(button("镜像"){preview.mirrored=!preview.mirrored;preview.invalidate()})
+            panel.addView(line,-1,-2)
+        } else { playbackButton=null;frameSlider=null }
         // The preview is moved into the RecyclerView header later in this method.
         // Start only after its final attachment; a tick during reparenting would
         // otherwise return early and leave an empty preview until manual replay.
@@ -3712,8 +3907,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         previewRefreshers[view] = { animate(view, key) }
         view.resetReference()
         val manager = ImageModeManager(this, loadPackMeta(this, id, RoleSource.FILES))
-        val clip = manager.createClip(key)
-        if (clip == null) {
+        var clip = manager.createClip(key) ?: run {
             view.update(null, android.graphics.RectF(), 0 to 0, 0, 0, 128,
                 RoleAnimationPreview.State(chain = modeChain(key, root.getJSONObject("modes")),
                     current = key, status = "无法播放"))
@@ -3722,7 +3916,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         // Show frame one immediately, rather than leaving a blank area while
         // the playback runnable waits for the next UI message.
         renderModePreview(view, manager, clip, key, "播放中")
-        if (clip.fixedPreview()) return
+        var paused=false
+        playbackButton?.text="暂停"
         val tick = object : Runnable {
             override fun run() {
                 if (screen != "mode" || modeId != key || !view.isAttachedToWindow) return
@@ -3730,7 +3925,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     handler.postDelayed(this, 250)
                     return
                 }
+                if(paused)return
                 val step = clip.advance(50, allowModeSwitch = true)
+                if(clip.currentModeId==key)frameSlider?.progress=clip.currentFrameIndex
+                if(step.ended||step.timerRequested)playbackButton?.text="重播"
                 renderModePreview(view, manager, clip, key, when {
                     step.ended -> "已结束"
                     step.timerRequested -> "等待调度"
@@ -3740,7 +3938,28 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
         }
         animation = tick
-        handler.postDelayed(tick, 50)
+        frameSlider?.progress=0
+        pausePreview={
+            if(clip.isEnded||playbackButton?.text=="重播")animate(view,key)
+            else {
+                paused=!paused
+                handler.removeCallbacks(tick)
+                playbackButton?.text=if(paused)"播放" else "暂停"
+                if(!paused)handler.postDelayed(tick,50)
+                else renderModePreview(view,manager,clip,key,"已暂停")
+            }
+        }
+        seekPreview={ n->
+            handler.removeCallbacks(tick)
+            paused=true
+            playbackButton?.text="播放"
+            manager.createClip(key)?.let {
+                clip=it
+                it.seekPreview(n)
+                renderModePreview(view,manager,it,key,"已暂停")
+            }
+        }
+        if(!clip.fixedPreview())handler.postDelayed(tick, 50)
     }
 
     /** Each dialog owns its playback clock, replay control, and cancellation. */
@@ -3828,6 +4047,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         return preview
     }
     private fun stopAnimation() {
+        pausePreview=null;seekPreview=null
         animation?.let { handler.removeCallbacks(it) }
         animation = null
     }

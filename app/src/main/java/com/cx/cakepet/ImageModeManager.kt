@@ -370,6 +370,23 @@ class ImageModeManager(
         var isEnded: Boolean = false
             private set
 
+        /** Used only by the editor's private cursor. No events or chained modes run while seeking. */
+        internal fun seekPreview(index:Int) {
+            frameIndex=index.coerceIn(0,def.frames.lastIndex)
+            frameDelay=def.frames[frameIndex].delay().coerceAtLeast(1L)
+            elapsed=0L
+            completedCycles=0
+            pendingFinish=false
+            timeElapsed=0L
+            previewMotionX=0
+            previewMotionY=0
+            for(i in 0..frameIndex) {
+                previewMotionX+=def.frames[i].dx
+                previewMotionY+=def.frames[i].dy
+            }
+            isEnded=false
+        }
+
         val currentResName: String get() = def.frames[frameIndex].resName
         val currentModeId: String get() = def.name
         val currentFrameIndex: Int get() = frameIndex

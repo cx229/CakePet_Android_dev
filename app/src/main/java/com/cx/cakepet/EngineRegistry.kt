@@ -460,6 +460,10 @@ internal class EngineRegistry {
             else -> id
         }
         fun parameterLabel(id: String): String = when(id) {
+            "food.art" -> "食物外观"
+            "food.definitionId" -> "食物功能 ID"
+            "food.packName" -> "食物素材包"
+            "food.mode" -> "食物动画"
             "role" -> "本次互动角色"; "role.name" -> "对方角色名称"; "role.packName" -> "对方素材包名称"; "role.scale" -> "对方大小"; "role.distance" -> "对方距离（角色宽度）"; "role.viewWidth" -> "对方显示宽度"; "role.snapped" -> "对方吸附状态"; "role.dragging" -> "对方拖动状态"; "role.throwing" -> "对方抛掷状态"; "role.flying" -> "对方飞跃状态"; "role.climbing" -> "对方攀岩状态"; "role.relativeX" -> "对方相对横向位置"; "role.relativeY" -> "对方相对纵向位置"; "range" -> "互动范围（角色宽度）"; "food.name" -> "食物名称"; "food.ownerName" -> "食物所属角色名称"; "name" -> "名称"; "ownerName" -> "所属角色名称"; "packName" -> "素材包名称"; "scale" -> "大小"; "viewWidth" -> "显示宽度"; "distance" -> "间距（角色宽度）"; "snapped" -> "吸附状态"; "dragging" -> "拖动状态"; "throwing" -> "抛掷状态"; "flying" -> "飞跃状态"; "climbing" -> "攀岩状态";
             "mode" -> "所选动画"; "modes" -> "动画"; "interrupt" -> "打断当前动画"; "avoidCurrent" -> "避免重复当前动画"
             "policy" -> "播放策略"; "pool" -> "碎碎念"; "target" -> "目标"; "side" -> "边缘"

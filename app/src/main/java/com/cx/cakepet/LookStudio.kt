@@ -273,7 +273,7 @@ internal class LookStudio(
             val names=palettes.keys().asSequence().toList()
             pick("更换形象",names.map { CatProfiles.display(host,it) }) { i-> edit { RigPresets.apply(host,it,names[i]) } }
         },button(if(enabled)"骨骼已启用" else "启用骨骼",enabled) {
-            if(enabled && modes.keys().asSequence().none { modes.optJSONObject(it)?.has("frames")==true }) {
+            if(enabled && modes.keys().asSequence().none { name->modes.optJSONObject(name)?.optJSONArray("frames")?.objects()?.any { it.optString("res").isNotBlank() && !it.optString("res").endsWith(".cp3d.json",true) }==true }) {
                 note("请先添加图片动画作为备用");return@button
             }
             edit { it.child("appearance").put("skeletonEnabled",!enabled) }
@@ -615,6 +615,7 @@ internal class LookStudio(
             root.list("foodImages").put(JSONObject().put("id",id).put("res",path)
                 .put("name",path.substringAfterLast('/').substringBeforeLast('.')))
             val data=root.child("appearance")
+            if(!data.has("foodChoices"))data.list("foodChoices").put(FoodArt.defaultArt(root))
             data.list("foodChoices").put(id)
             data.put("foodChoice",id)
         }

@@ -12,6 +12,7 @@ import kotlin.math.min
 
 /** Unified live debugger: editor page and detail dialog share exactly this view. */
 class RoleAnimationPreview(context: Context) : View(context) {
+    internal var mirrored = false
     private companion object {
         val PLAYBACK_STATUSES = listOf("播放中", "已结束", "等待调度", "无法播放")
     }
@@ -173,7 +174,12 @@ class RoleAnimationPreview(context: Context) : View(context) {
         }
         paint.style = Paint.Style.FILL
         paint.color = Color.WHITE
-        image?.let { canvas.drawBitmap(it, null, bitmapRect, paint) }
+        image?.let {
+            canvas.save()
+            if(mirrored)canvas.scale(-1f,1f,bitmapRect.centerX(),bitmapRect.centerY())
+            canvas.drawBitmap(it, null, bitmapRect, paint)
+            canvas.restore()
+        }
         if (showGuides) {
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = dp(1.5f)
