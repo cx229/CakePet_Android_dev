@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /** The food definition stays shared. Only selection and weight use the qualified ID. */
 internal object FoodArt {
-    val stock=listOf("白酥","芝麻酥","milk","糯米团","雪花酥","狼咪","咖啡喵","萤绒绒","焦糖糕","冰糕")
+    val stock=listOf("白酥","芝麻酥","milk","糯米团","雪花酥","狼咪","咖啡喵","萤绒绒","焦糖糕","冰糕","薄荷猫","谐乐小喵","不死途")
     fun image(root:JSONObject, id:String):JSONObject? {
         val list=root.optJSONArray("foodImages")?:return null
         for(i in 0 until list.length())list.optJSONObject(i)?.let { if(it.optString("id")==id)return it }
@@ -25,6 +25,7 @@ internal object FoodArt {
         return form.optString("foodChoice").ifEmpty {form.optString("foodArt").ifEmpty {
             when(val preset=form.optString("preset","白酥")){
                 "元咪"->"milk"
+                "黑酥"->"白酥"
                 "月咪","腾咪"->"糯米团"
                 else->preset
             }

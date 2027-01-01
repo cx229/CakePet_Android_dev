@@ -991,8 +991,8 @@ internal class LookStudio(
     private fun face(){
         val current=effective()
         val style=current.optString("eyeStyle",current.optString("faceStyle"))
-        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","crimson","marchStar")
-        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","绯夜眼","冰晶星瞳")
+        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","crimson","marchStar","bicolor","song","ranger")
+        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","绯夜眼","冰晶星瞳","双色半睁眼","歌羽眼","暮红眼")
         heading("基础眼型")
         ui.grid(details,names.mapIndexed {i,name->
             sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i])}){field("eyeStyle",keys[i])}
@@ -1282,11 +1282,11 @@ internal class LookStudio(
         }
         details.addView(scroller,-1,-2)
         val switches=listOf(
-            mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜","nightFlower" to "夜花"),
-            mapOf("earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","iceFlower" to "冰花耳饰"),
-            mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领"),
+            mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜","nightFlower" to "夜花","starPatch" to "星形眼罩","songHalo" to "光环","rangerHat" to "牛仔帽"),
+            mapOf("earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","rubyDrop" to "红宝石耳坠","iceFlower" to "冰花耳饰"),
+            mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领","starCollar" to "星形项圈","starCape" to "星形披肩","crescentCollar" to "红月领饰"),
             emptyMap(),mapOf("pads" to "肉垫","goldGuard" to "护手","wrapPaw" to "绷带"),
-            mapOf("jadeScales" to "龙鳞"),mapOf("cloudTail" to "云纹","whiteTip" to "白色尾尖","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
+            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("cloudTail" to "云纹","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
         )[category]
         val custom=customOutfit||switches.isEmpty()
         val sources=box()

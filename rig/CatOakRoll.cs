@@ -5,13 +5,15 @@ namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface
 {
-    private void FeedOakRoll(PointF jaw,float t)
+    private void FeedCake(PointF jaw,float t,bool berry)
     {
         float bite=Math.Clamp((t-.42f)/.58f,0,1);
         float scale=.82f-.47f*bite;
         float x=Math.Min(209,833-jaw.X)*(1-t*t);
         float y=(-310-175*pose.Peek)*(1-t)+(99*scale-11)*t;
-        OakRoll(Offset(jaw,x,y),-24*(1-t),scale);
+        var center=Offset(jaw,x,y);
+        if(berry)BerryCake(center,-18*(1-t),scale);
+        else OakRoll(center,-24*(1-t),scale);
         if(bite>0&&pose.Mouth>=.2f)
         {
             using var lip=new GraphicsPath();

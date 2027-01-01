@@ -7,6 +7,7 @@
     "pads": false, "padColor": "F59791", "still": "白酥",
     "mouthColor": "FFFFFF", "foodArt": "白酥"
   },
+  "黑酥": {"furColor": "000000", "outlineColor": "040507", "irisColor": "FFFFFF", "pupilColor": "050506", "markColor": "C6CCD6", "pattern": "plain", "gradientEyes": false, "irisTop": "A62F27", "wrapPaw": false, "wrapTail": false, "wrapColor": "FFFFFF", "pads": false, "padColor": "F59791", "still": "黑酥", "mouthColor": "FFFFFF", "foodArt": "白酥"},
   "芝麻酥": {
     "furColor": "455770", "outlineColor": "090C14", "irisColor": "DC9C27",
     "pupilColor": "000000", "markColor": "344052", "pattern": "mask",
@@ -79,6 +80,30 @@
     "mouthColor": "F29B91", "foodArt": "糯米团", "faceStyle": "teng", "eyeStyle": "nuomi",
     "darkEars": true, "cloudTail": true, "crownHorns": true, "cloudEarring": true,
     "tasselCollar": true, "goldGuard": true
+  },
+  "薄荷猫": {
+    "furColor": "DFEDDC", "outlineColor": "294E50", "irisColor": "ACE5F5",
+    "pupilColor": "122D39", "markColor": "A6CECA", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "C41359", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "BE2053", "still": "薄荷猫",
+    "mouthColor": "EB8C99", "foodArt": "薄荷猫", "faceStyle": "mint", "eyeStyle": "bicolor",
+    "starPatch": true, "rubyDrop": true, "starCollar": true, "brassRing": true, "seafoamTail": true
+  },
+  "谐乐小喵": {
+    "furColor": "D5E4FA", "outlineColor": "292647", "irisColor": "39C99E",
+    "pupilColor": "3857A1", "markColor": "B8B6EF", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "252253", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "A2E3D5", "still": "谐乐小喵",
+    "mouthColor": "FA9BB0", "foodArt": "谐乐小喵", "faceStyle": "robin", "eyeStyle": "song",
+    "songHalo": true, "featherWings": true, "starCape": true, "lilacTail": true
+  },
+  "不死途": {
+    "furColor": "616178", "outlineColor": "211D31", "irisColor": "9A99AE",
+    "pupilColor": "C6528A", "markColor": "EFEDF6", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "4D4B64", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "F2A799", "still": "不死途",
+    "mouthColor": "EB929E", "foodArt": "不死途", "faceStyle": "ranger", "eyeStyle": "ranger",
+    "rangerHat": true, "crescentCollar": true, "whiteTip": true
   },
   "焦糖糕": {
     "furColor": "FFC6DE", "outlineColor": "3C1C36", "irisColor": "FF234C",

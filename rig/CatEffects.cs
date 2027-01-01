@@ -36,6 +36,8 @@ internal sealed partial class CatSurface
         if(look.CrownHorns)CrownHorns();
         else if(look.DragonHorns)DragonHorns();
         if(look.CloudEarring)CloudEarring();
+        if(look.RubyDrop)RubyDrop();
+        if(look.RangerHat)RangerHat();
         if(look.NightFlower)NightFlower();
         if(look.MoonHook)MoonHook();
         if(look.IceFlower)IceFlower();
@@ -101,11 +103,36 @@ internal sealed partial class CatSurface
         return true;
     }
 
+    private void Banana()
+    {
+        using var skin=new GraphicsPath();
+        skin.AddBezier(-224,-98,-153,28,81,62,214,-7);
+        skin.AddBezier(214,-7,239,-20,249,0,232,21);
+        skin.AddBezier(232,21,103,189,-170,129,-231,-66);
+        skin.AddLine(-231,-66,-252,-94);
+        skin.AddLine(-252,-94,-224,-108);
+        skin.CloseFigure();
+        using var yellow=new SolidBrush(Color.FromArgb(255,219,65));
+        using var shade=new SolidBrush(Color.FromArgb(247,172,39));
+        using var edge=Stroke(Color.FromArgb(84,49,32),11);
+        using var light=Stroke(Color.FromArgb(255,244,152),10);
+        g.FillPath(yellow,skin);
+        using var ridge=new GraphicsPath();
+        ridge.AddBezier(-231,-66,-170,129,103,189,232,21);
+        ridge.AddBezier(232,21,93,125,-137,96,-231,-66);
+        g.FillPath(shade,ridge);
+        g.DrawBezier(light,-155,-1,-98,43,14,63,96,46);
+        g.DrawPath(edge,skin);
+        g.DrawLine(edge,-252,-94,-224,-108);
+        g.DrawLine(edge,231,-6,238,9);
+    }
+
     private void Fish(PointF point,float degrees,float scale)
     {
         var state=g.Save();
         g.TranslateTransform(point.X,point.Y);g.RotateTransform(degrees);g.ScaleTransform(scale,scale);
         if(foodPicture!=null&&DrawPicture(foodPicture)){g.Restore(state);return;}
+        if(look.Food=="不死途"){Banana();g.Restore(state);return;}
         if(look.Food=="焦糖糕"){NightFish(degrees);g.Restore(state);return;}
         if(look.Food is "糯米团" or "咖啡喵")
         {
@@ -236,11 +263,13 @@ internal sealed partial class CatSurface
         {
             case "still": Original("Still."+look.Still,false);break;
             case "food":
+                if(look.Food=="谐乐小喵"){BerryCake(head,-8,1.48f);break;}
+                if(look.Food=="薄荷猫"){Potion(Offset(head,-47,-212),-12,2,1);break;}
                 if(look.Food=="萤绒绒"){OakRoll(head,-12,1.45f);break;}
                 if(look.Food is "狼咪" or "冰糕"){Handheld(head,-12,1.35f);break;}
                 if(look.MilkTea){BubbleTea(new PointF(500,500-TeaHeight/2),1);break;}
                 if(look.FishArt is {} fishArt)Original(fishArt,false,true);
-                else Fish(head,42,1);
+                else Fish(head,look.Food=="不死途"?8:42,1);
                 break;
             case "wind": Original("Wind.roll-"+(1+(int)MathF.Round(t*6)%6),true);break;
             case "wait":
@@ -297,7 +326,9 @@ internal sealed partial class CatSurface
                 ShakeHead(head,t);
                 break;
             case "feed":
-                if(look.Food=="萤绒绒"){FeedOakRoll(head,t);break;}
+                if(look.Food=="谐乐小喵"){FeedCake(head,t,true);break;}
+                if(look.Food=="薄荷猫"){DrinkPotion(head,t);break;}
+                if(look.Food=="萤绒绒"){FeedCake(head,t,false);break;}
                 if(look.Food is "狼咪" or "冰糕"){FeedHandheld(head,t);break;}
                 if(look.MilkTea){SipTea(head,t,false);break;}
                 // The cavity and upper rim are already painted. Bring the

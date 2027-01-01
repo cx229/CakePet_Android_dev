@@ -9,13 +9,12 @@ internal sealed partial class CatSurface
     private static readonly Color WolfCream=Color.FromArgb(242,234,249);
 
     // Sculpt the actual cheek edge, keeping the ink and fill on the same rim.
-    private void WolfCheeks(List<PointF> rim)
+    private void ShapedCheeks(List<PointF> rim,ReadOnlySpan<float> profile)
     {
-        ReadOnlySpan<float> fringe=[0,4,20,15,1,4,16,11,0,6,4,0];
-        for(int i=0;i<fringe.Length;i++)
+        for(int i=0;i<profile.Length;i++)
         {
             int r=48+i,l=112-i;
-            var delta=Vector2.TransformNormal(new Vector2(fringe[i],0),bones[5]);
+            var delta=Vector2.TransformNormal(new Vector2(profile[i],0),bones[5]);
             rim[r]=P(V(rim[r])+delta);
             rim[l]=P(V(rim[l])-delta);
         }

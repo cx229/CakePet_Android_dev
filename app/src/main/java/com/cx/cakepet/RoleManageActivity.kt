@@ -1,6 +1,14 @@
 package com.cx.cakepet
 
-import android.app.AlertDialog
+import android.app.Dialog
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.view.Gravity
+import android.widget.ScrollView
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -112,17 +120,116 @@ class RoleManageActivity : AppCompatActivity() {
         dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
+    private val templateIcons = mutableMapOf<String, Bitmap>()
+
     private fun newRole() {
         val choices = RigPresets.palettes(this).keys().asSequence().toList()
-        AlertDialog.Builder(this).setTitle("选择素材包模板")
-            .setItems(choices.map { CatProfiles.display(this, it) }.toTypedArray()) { _, i ->
-                val name = choices[i]
-                askMaterialName("创建素材包", CatProfiles.display(this, name)) { display ->
-                    val id = RolePackEditing.createRig(this, display, name)
-                    startActivity(android.content.Intent(this, RolePackEditorActivity::class.java)
-                        .putExtra("role_id", id))
+        val profiles = assets.open("CatProfiles.json").bufferedReader().use { JSONObject(it.readText()) }
+        val metrics = resources.displayMetrics
+        fun dp(value: Int) = (value * metrics.density + .5f).toInt()
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val ink = if (dark) Color.WHITE else 0xff322e3c.toInt()
+        val muted = if (dark) 0xffdbd7e1.toInt() else 0xff675f71.toInt()
+        val tones = if (dark) listOf("#493933", "#39364f", "#294347", "#493344")
+                    else listOf("#fff1df", "#efecff", "#e1f6f2", "#ffeaf1")
+        fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
+        fun label(value: String, size: Float, color: Int) = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+        }
+        val dialog = Dialog(this, R.style.Theme_CakePet_ConfirmDialog)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(12))
+            background = rounded(if (dark) 0xff24222c.toInt() else Color.WHITE, 24)
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, 0, dp(4))
+            addView(label("选择素材包模板", 18f, ink).apply {
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("共 " + choices.size + " 个", 12f, muted))
+            addView(label("×", 24f, muted).apply {
+                contentDescription = "关闭"
+                setOnClickListener { dialog.dismiss() }
+            }, dp(48), dp(48))
+        }
+        panel.addView(header)
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val previews = mutableMapOf<String, ImageView>()
+        val width = minOf(metrics.widthPixels - dp(24), dp(480))
+        val columns = if (width < dp(306) || resources.configuration.fontScale > 1.25f) 2 else 3
+        choices.chunked(columns).forEachIndexed { index, names ->
+            val row = LinearLayout(this)
+            grid.addView(row, -1, -2)
+            repeat(columns) { column ->
+                val params = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+                if (column >= names.size) {
+                    row.addView(View(this), params)
+                    return@repeat
                 }
-            }.setNegativeButton("取消", null).show()
+                val key = names[column]
+                val profile = profiles.getJSONObject(key)
+                val title = profile.optString("displayName", key)
+                val origin = profile.optString("note").substringAfter("中的", "").substringBefore("。")
+                    .ifEmpty { if (key == "黑酥") "纯黑毛色" else "基础模板" }
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(2), dp(4), dp(2), dp(9))
+                    val tone = Color.parseColor(tones[(index * columns + column) % tones.size])
+                    background = RippleDrawable(ColorStateList.valueOf(0x246c5088), rounded(tone, 16), null)
+                    isFocusable = true
+                    setOnClickListener {
+                        dialog.dismiss()
+                        askMaterialName("创建素材包", title) { display ->
+                            val id = RolePackEditing.createRig(this@RoleManageActivity, display, key)
+                            startActivity(android.content.Intent(this@RoleManageActivity, RolePackEditorActivity::class.java)
+                                .putExtra("role_id", id))
+                        }
+                    }
+                }
+                val icon = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+                templateIcons[key]?.let { icon.setImageBitmap(it) } ?: run { previews[key] = icon }
+                card.addView(icon, -1, dp(68))
+                card.addView(label(title, 14f, ink).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
+                card.addView(label(origin, 11f, muted))
+                row.addView(card, params)
+            }
+        }
+        panel.addView(ScrollView(this).apply { addView(grid) }, LinearLayout.LayoutParams(-1, -2, 1f))
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout(width, minOf((metrics.heightPixels * .80f).toInt(), dp(76 + grid.childCount * 128)))
+        if (previews.isEmpty()) return
+        val app = applicationContext
+        val job = lifecycleScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                app.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { it.readText() }
+            }
+            for ((key, icon) in previews) {
+                val bitmap = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val doc = JSONObject(raw).put("decodeTarget", 144)
+                        RigPresets.apply(app, doc, key)
+                        val mode = doc.getJSONObject("modes").getJSONObject("静坐")
+                        val res = requireNotNull(RigModes.frames("静坐", mode)).getJSONObject(0).getString("res")
+                        RigPack(app, "baishu-rig", RoleSource.ASSETS, doc).render(res, now = 1000L)
+                    }.onFailure { Log.w("RoleManage", "无法预览模板 " + key, it) }.getOrNull()
+                } ?: continue
+                templateIcons[key] = bitmap
+                icon.setImageBitmap(bitmap)
+            }
+        }
+        dialog.setOnDismissListener { job.cancel() }
     }
 
     private fun copyRole(role: RoleDescriptor) {

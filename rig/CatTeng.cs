@@ -149,6 +149,33 @@ internal sealed partial class CatSurface
             g.FillPolygon(pearl,stripe.ToArray());
         }
 
+        FadeTailRoot(begin,S);
+        // Gold is applied above the gradient and stays at full contrast.
+        using var gold=new SolidBrush(SunGold);
+        using var trim=Stroke(CloudInk,5);
+        if(begin<31)
+        {
+            var diamond=new[]{S(30,.31f),S(34,.15f),S(38,.33f),S(34,.49f)};
+            g.FillPolygon(gold,diamond);g.DrawPolygon(trim,diamond);
+        }
+        if(begin<=43)
+        {
+            // Two internal tongues of flame, tapered into the round end cap.
+            using var flame=new GraphicsPath();
+            flame.AddBezier(S(40,.54f),S(44,.43f),S(45,.25f),S(44,.14f));
+            flame.AddBezier(S(44,.14f),S(48,.16f),S(49,.34f),S(52,.29f));
+            flame.AddLine(S(52,.29f),S(51,.12f));
+            flame.AddBezier(S(51,.12f),S(57,.19f),S(58,.48f),Mix(S(60,.46f),cap[10],.71f));
+            flame.AddBezier(Mix(S(60,.46f),cap[10],.71f),S(60,.75f),S(55,.77f),S(53,.65f));
+            flame.AddLine(S(53,.65f),S(55,.85f));
+            flame.AddBezier(S(55,.85f),S(48,.84f),S(47,.55f),S(40,.54f));
+            g.FillPath(gold,flame);g.DrawPath(trim,flame);
+        }
+        g.Restore(saved);
+    }
+
+    private void FadeTailRoot(int begin,Func<int,float,PointF> S)
+    {
         // Fade the two coat colours together under a single veil of body fur.
         // Each span is one tail link. Butt the spans without antialiasing the
         // shared edges to avoid two translucent seams across a moving tail.
@@ -181,27 +208,5 @@ internal sealed partial class CatSurface
             }
 
         }
-        // Gold is applied above the gradient and stays at full contrast.
-        using var gold=new SolidBrush(SunGold);
-        using var trim=Stroke(CloudInk,5);
-        if(begin<31)
-        {
-            var diamond=new[]{S(30,.31f),S(34,.15f),S(38,.33f),S(34,.49f)};
-            g.FillPolygon(gold,diamond);g.DrawPolygon(trim,diamond);
-        }
-        if(begin<=43)
-        {
-            // Two internal tongues of flame, tapered into the round end cap.
-            using var flame=new GraphicsPath();
-            flame.AddBezier(S(40,.54f),S(44,.43f),S(45,.25f),S(44,.14f));
-            flame.AddBezier(S(44,.14f),S(48,.16f),S(49,.34f),S(52,.29f));
-            flame.AddLine(S(52,.29f),S(51,.12f));
-            flame.AddBezier(S(51,.12f),S(57,.19f),S(58,.48f),Mix(S(60,.46f),cap[10],.71f));
-            flame.AddBezier(Mix(S(60,.46f),cap[10],.71f),S(60,.75f),S(55,.77f),S(53,.65f));
-            flame.AddLine(S(53,.65f),S(55,.85f));
-            flame.AddBezier(S(55,.85f),S(48,.84f),S(47,.55f),S(40,.54f));
-            g.FillPath(gold,flame);g.DrawPath(trim,flame);
-        }
-        g.Restore(saved);
     }
 }
