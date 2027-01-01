@@ -22,6 +22,7 @@ internal sealed partial class CatSurface
         g.TranslateTransform(center.X,center.Y);
         g.RotateTransform(angle);
         g.ScaleTransform(scale,scale);
+        if(look.Food=="冰糕"){MarchCamera();g.Restore(state);return;}
         using var body=new GraphicsPath();
         body.AddArc(-180,-80,76,76,180,90);
         body.AddArc(104,-80,76,76,270,90);

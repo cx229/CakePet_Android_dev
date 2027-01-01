@@ -383,7 +383,7 @@ class RigPlaybackTest {
     @Test fun presetsRenderDistinctBodiesAndFood() {
         val bodies = mutableListOf<Bitmap>()
         val presets = RigPresets.palettes(ctx)
-        assertEquals(10, presets.length())
+        assertEquals(12, presets.length())
         presets.keys().forEach { name ->
             val base = "baishu-rig"
             val root = ctx.assets.open("$base/modes.jsonc").bufferedReader().use { JSONObject(it.readText()) }

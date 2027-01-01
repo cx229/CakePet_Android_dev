@@ -79,5 +79,21 @@
     "mouthColor": "F29B91", "foodArt": "糯米团", "faceStyle": "teng", "eyeStyle": "nuomi",
     "darkEars": true, "cloudTail": true, "crownHorns": true, "cloudEarring": true,
     "tasselCollar": true, "goldGuard": true
+  },
+  "焦糖糕": {
+    "furColor": "FFC6DE", "outlineColor": "3C1C36", "irisColor": "FF234C",
+    "pupilColor": "5A1033", "markColor": "FFFCFB", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "9A103A", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "F684A7", "still": "焦糖糕",
+    "mouthColor": "F27894", "foodArt": "焦糖糕", "faceStyle": "caramel", "eyeStyle": "crimson",
+    "nightFlower": true, "moonHook": true, "petalCollar": true
+  },
+  "冰糕": {
+    "furColor": "FFC2DE", "outlineColor": "57314F", "irisColor": "99F1FA",
+    "pupilColor": "792C51", "markColor": "FFFEFD", "pattern": "plain",
+    "gradientEyes": true, "irisTop": "FF88CE", "wrapPaw": false, "wrapTail": false,
+    "wrapColor": "FFFFFF", "pads": true, "padColor": "F98EB7", "still": "冰糕",
+    "mouthColor": "FF91AA", "foodArt": "冰糕", "faceStyle": "march", "eyeStyle": "marchStar",
+    "iceFlower": true, "whiteTip": true
   }
 }

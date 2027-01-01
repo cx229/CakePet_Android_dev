@@ -15,7 +15,7 @@ internal object RigPresets {
         form.put("model", "baisu/2").put("preset", name)
         for (field in listOf("faceStyle", "bow", "earTag", "visor", "shades", "scarf", "eyeStyle", "stripeStyle", "stripeTipColor", "eyeFill", "eyeRimColor", "highlightColor", "bell", "stars", "skinName",
             "dragonHorns", "jadeScales", "jadeEars", "jadeTail", "crownHorns", "cloudEarring",
-            "tasselCollar", "goldGuard", "darkEars", "cloudTail", "fireflyClip", "goldRibbon")) form.remove(field)
+            "tasselCollar", "goldGuard", "darkEars", "cloudTail", "fireflyClip", "goldRibbon", "nightFlower", "moonHook", "petalCollar", "iceFlower", "whiteTip")) form.remove(field)
         palette.keys().forEach { form.put(it, palette.get(it)) }
         val still = root.optJSONObject("modes")?.optJSONObject("外出")?.optJSONArray("frames")?.optJSONObject(0)
         if (still != null && palettes.keys().asSequence().any { still.optString("res") == "外出/$it.png" })

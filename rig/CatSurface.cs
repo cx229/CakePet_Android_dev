@@ -234,7 +234,7 @@ internal sealed partial class CatSurface
                 if(overlay&&pose.HasBody)cat.Overlay(true);
                 return [];
             }
-            using var pawMask=(look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
+            using var pawMask=(look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.PetalCollar||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
             cat.collarPawMask=pawMask;
             cat.Layers(form,pack,-1);
             if(pose.HasBody)
@@ -355,7 +355,7 @@ internal sealed partial class CatSurface
             using var border=Stroke(look.Line,look.Stroke*1.85f);
             g.DrawPath(border,limbs);
             g.FillPath(fur,limbs);
-            if(look.Firefly)MintTip(limbs,B(22,0,14*paw));
+            if(look.TintedPaws)MintTip(limbs,B(22,0,14*paw));
         }
         Coat(c.Points,2);
         var contourState=g.Save();
@@ -549,7 +549,8 @@ internal sealed partial class CatSurface
         }
         var shell=edgeA.Concat(cap.Points).Concat(edgeB.AsEnumerable().Reverse()).ToArray();
         g.FillPolygon(fur,shell);
-        if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
+        if(look.WhiteTip)PaleTailMark(edgeA,edgeB,cap.Points,begin);
+        else if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
         else if(look.JadeTail||look.Firefly)MintTail(edgeA,edgeB,shell);
         if(look.WrapTail)TailWrap(edgeA,edgeB,begin,shell);
         else if(look.FineStripes&&!look.Stars)FineTail(edgeA,edgeB,begin,shell);
@@ -778,7 +779,7 @@ internal sealed partial class CatSurface
         }
         Dot(c.Points[118],4.5f);Dot(c.Points[119],4.1f);
         Trace(c.Points,line,120,140);
-        if(!look.Wolf&&!look.Coffee&&!look.Firefly&&(pose.Fur<.9f||pose.Mode=="生气"))
+        if(!look.Wolf&&!look.Coffee&&!look.TintedPaws&&(pose.Fur<.9f||pose.Mode=="生气"))
         {
             g.DrawBezier(fine,E(6,8,-25,1),E(6,13,-20,1),E(6,18,-9,1),E(6,20,1,1));
             g.DrawBezier(fine,E(7,-20,0,1),E(7,-18,-7,1),E(7,-17,-14,1),E(7,-11,-21,1));
@@ -797,7 +798,12 @@ internal sealed partial class CatSurface
         else if(look.DragonHorns)DragonHorns();
         if(look.CloudEarring)CloudEarring();
         if(look.FireflyClip)FireflyClip();
-        if(look.TasselCollar)TasselCollar(c.Points);
+        if(look.MoonHook)MoonHook();
+        if(look.NightFlower)NightFlower();
+        if(look.IceFlower)IceFlower();
+        if(look.Caramel)CaramelWhiskers(c.Points);
+        if(look.PetalCollar)PetalCollar(c.Points);
+        else if(look.TasselCollar)TasselCollar(c.Points);
         else if(look.Bow||look.GoldRibbon)
         {
             var state=ProtectPaws();
@@ -810,7 +816,7 @@ internal sealed partial class CatSurface
             var protection=ProtectPaws();YuanBell(c.Points);g.Restore(protection);
         }
         for(int j=8;j<=9;j++)Eye(j);
-        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan)
+        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan&&!look.Caramel&&!look.March)
         {
             if(look.Nuomi)
                 g.DrawLines(fine,new[]{At(10,-12,0),At(10,0,-15),At(10,12,0)});
@@ -839,7 +845,7 @@ internal sealed partial class CatSurface
             if(pose.Has("feed"))return;
         }
         // Only show a mouth during bites and chewing for these two faces.
-        if((look.Nuomi||look.Coffee)&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
+        if((look.Nuomi||look.Coffee||look.Caramel||look.March)&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
         if(pose.Mouth>.01f&&!pose.Has("catch"))
         {
             var m=pose.Mouth;
@@ -915,7 +921,9 @@ internal sealed partial class CatSurface
         g.ScaleTransform(1-(look.EyeStyle is "wolf" or "snow" ? .03f : .04f)*far,1);
         using var glint=new SolidBrush(look.Glint);
         {
-            if(look.EyeStyle=="firefly")FireflyEye(j,open,style);
+            if(look.EyeStyle=="marchStar")MarchEye(j,open,style);
+            else if(look.EyeStyle=="crimson")CrimsonEye(j,open,style);
+            else if(look.EyeStyle=="firefly")FireflyEye(j,open,style);
             else if(look.EyeStyle=="coffee")CoffeeEye(j,open,iris,pupilInk);
             else if(look.EyeStyle=="wolf")WolfEye(j,open);
             else

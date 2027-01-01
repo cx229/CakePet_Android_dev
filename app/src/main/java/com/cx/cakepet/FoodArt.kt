@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /** The food definition stays shared. Only selection and weight use the qualified ID. */
 internal object FoodArt {
-    val stock=listOf("白酥","芝麻酥","milk","糯米团","雪花酥","狼咪","咖啡喵","萤绒绒")
+    val stock=listOf("白酥","芝麻酥","milk","糯米团","雪花酥","狼咪","咖啡喵","萤绒绒","焦糖糕","冰糕")
     fun image(root:JSONObject, id:String):JSONObject? {
         val list=root.optJSONArray("foodImages")?:return null
         for(i in 0 until list.length())list.optJSONObject(i)?.let { if(it.optString("id")==id)return it }

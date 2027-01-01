@@ -17,7 +17,7 @@ public static class CatTemplates
         Palettes[preset!=null&&Palettes.ContainsKey(preset)?preset:"白酥"]![field]?.ToString()??
         (field=="stripeTipColor"?"F2EAF9":"FFFFFF");
 
-    public static bool IsFoodArt(string? art)=>art is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵" or "萤绒绒";
+    public static bool IsFoodArt(string? art)=>art is "白酥" or "芝麻酥" or "milk" or "糯米团" or "雪花酥" or "狼咪" or "咖啡喵" or "萤绒绒" or "焦糖糕" or "冰糕";
 
     // Presets supply a default. An explicit selection survives a coat change.
     public static string Food(JsonElement form)
@@ -27,6 +27,8 @@ public static class CatTemplates
         string choice=Field("foodChoice");
         if(IsFoodArt(choice)||choice.StartsWith("custom-",StringComparison.Ordinal))return choice;
         string art=Field("foodArt");
+        if(art=="冰糕"||art==""&&(Field("preset")=="冰糕"||Field("faceStyle")=="march"))return "冰糕";
+        if(art=="焦糖糕"||art==""&&(Field("preset")=="焦糖糕"||Field("faceStyle")=="caramel"))return "焦糖糕";
         if(art=="咖啡喵"||art==""&&(Field("preset")=="咖啡喵"||Field("faceStyle")=="coffee"))return "咖啡喵";
         if(art=="狼咪"||art==""&&(Field("preset")=="狼咪"||Field("faceStyle")=="wolf"))return "狼咪";
         // The initial snow preset inherited sesame art. Explicit choices above still win.
@@ -48,7 +50,7 @@ public static class CatTemplates
         form.Remove("faceStyle");
         foreach(var key in new[]{"stripeStyle","stripeTipColor","highlightColor","eyeFill","eyeRimColor"})form.Remove(key);
         foreach(string field in new[]{"eyeStyle","bell","stars","skinName","dragonHorns","jadeScales","jadeEars","jadeTail",
-            "crownHorns","cloudEarring","tasselCollar","goldGuard","darkEars","cloudTail"})form.Remove(field);
+            "crownHorns","cloudEarring","tasselCollar","goldGuard","darkEars","cloudTail","whiteTip","nightFlower","moonHook","petalCollar","iceFlower"})form.Remove(field);
         form.Remove("fireflyClip");
         form.Remove("goldRibbon");
         form.Remove("bow");

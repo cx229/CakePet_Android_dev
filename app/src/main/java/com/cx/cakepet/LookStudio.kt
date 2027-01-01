@@ -991,8 +991,8 @@ internal class LookStudio(
     private fun face(){
         val current=effective()
         val style=current.optString("eyeStyle",current.optString("faceStyle"))
-        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly")
-        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼")
+        val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","crimson","marchStar")
+        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","绯夜眼","冰晶星瞳")
         heading("基础眼型")
         ui.grid(details,names.mapIndexed {i,name->
             sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i])}){field("eyeStyle",keys[i])}
@@ -1282,11 +1282,11 @@ internal class LookStudio(
         }
         details.addView(scroller,-1,-2)
         val switches=listOf(
-            mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜"),
-            mapOf("earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰"),
-            mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾"),
+            mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜","nightFlower" to "夜花"),
+            mapOf("earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","iceFlower" to "冰花耳饰"),
+            mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领"),
             emptyMap(),mapOf("pads" to "肉垫","goldGuard" to "护手","wrapPaw" to "绷带"),
-            mapOf("jadeScales" to "龙鳞"),mapOf("cloudTail" to "云纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
+            mapOf("jadeScales" to "龙鳞"),mapOf("cloudTail" to "云纹","whiteTip" to "白色尾尖","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
         )[category]
         val custom=customOutfit||switches.isEmpty()
         val sources=box()
