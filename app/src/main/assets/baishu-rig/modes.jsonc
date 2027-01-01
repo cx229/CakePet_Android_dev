@@ -2468,15 +2468,15 @@
     "投喂",
     "探头",
     "角色展示",
-    "骨骼动画"
+    "基础姿势"
   ],
   "modes": {
-    "骨骼待机": {
+    "待机": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2485,12 +2485,12 @@
         }
       ]
     },
-    "骨骼趴卧": {
+    "趴卧": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2499,12 +2499,12 @@
         }
       ]
     },
-    "骨骼吸附探头": {
+    "吸附探头": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2519,12 +2519,12 @@
         }
       ]
     },
-    "骨骼提起": {
+    "提起": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2537,12 +2537,12 @@
         }
       ]
     },
-    "骨骼行走": {
+    "行走": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2555,12 +2555,12 @@
         }
       ]
     },
-    "骨骼坐下": {
+    "坐下": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "infinite",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
@@ -2569,12 +2569,12 @@
         }
       ]
     },
-    "骨骼小跳": {
+    "小跳": {
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json",
       "loopMode": "off",
       "groups": [
-        "骨骼动画"
+        "基础姿势"
       ],
       "keyframes": [
         {
