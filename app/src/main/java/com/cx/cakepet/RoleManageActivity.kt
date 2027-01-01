@@ -113,11 +113,11 @@ class RoleManageActivity : AppCompatActivity() {
     }
 
     private fun newRole() {
-        val choices = listOf("白酥（图片帧）") + RigPresets.palettes(this).keys().asSequence().toList() + "黑猫"
+        val choices = listOf("白酥（图片帧）") + RigPresets.palettes(this).keys().asSequence().toList()
         AlertDialog.Builder(this).setTitle("选择素材包模板")
-            .setItems(choices.mapIndexed { i, name -> if (i == 0) name else "$name（骨骼）" }.toTypedArray()) { _, i ->
+            .setItems(choices.mapIndexed { i, name -> if (i == 0) name else "${CatProfiles.display(this, name)}（骨骼）" }.toTypedArray()) { _, i ->
                 val name = choices[i]
-                askMaterialName("创建素材包", if (i == 0) "" else name) { display ->
+                askMaterialName("创建素材包", if (i == 0) "" else CatProfiles.display(this, name)) { display ->
                     val id = if (i == 0) RolePackEditing.duplicate(this, RoleRegistry.DEFAULT, display)
                         else RolePackEditing.createRig(this, display, name)
                     startActivity(android.content.Intent(this, RolePackEditorActivity::class.java)

@@ -1733,19 +1733,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
     private fun appearanceMenu() {
         val cat = root.optJSONObject("appearance")?.optString("model")?.startsWith("baisu/") == true ||
             ids().any { root.getJSONObject("modes").getJSONObject(it).optString("rig").endsWith("baisu.cp3d.json") }
-        val options = if (cat) listOf("切换形象模板", "专属食物", "身体比例", "颜色", "挂件与图层", "完整形象参数")
+        val options = if (cat) listOf("切换形象模板", "互动道具", "身体比例", "颜色", "挂件与图层", "完整形象参数")
                       else listOf("完整形象参数")
         optionsDialog("骨骼形象", options) { index ->
             when (options[index]) {
                 "切换形象模板" -> {
                     val names = RigPresets.palettes(this).keys().asSequence().toList()
-                    optionsDialog("切换形象模板", names) { i ->
+                    optionsDialog("切换形象模板", names.map { CatProfiles.display(this, it) }) { i ->
                         change { RigPresets.apply(this, it, names[i]) }
                     }
                 }
-                "专属食物" -> {
+                "互动道具" -> {
                     val foods = listOf("", "白酥", "芝麻酥", "milk", "糯米团", "雪花酥", "狼咪", "咖啡喵")
-                    optionsDialog("专属食物", foods.map { when (it) { "" -> "跟随模板"; "milk" -> "奶茶"; else -> it } }) { i ->
+                    optionsDialog("互动道具", CatProfiles.propLabels(this, foods)) { i ->
                         editAppearance { if (i == 0) it.remove("foodChoice") else it.put("foodChoice", foods[i]) }
                     }
                 }

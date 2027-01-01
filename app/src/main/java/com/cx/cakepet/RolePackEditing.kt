@@ -112,7 +112,7 @@ object RolePackEditing {
         duplicate(ctx, source, displayName, newId())
 
     fun createRig(ctx: Context, display: String, name: String): String {
-        val folder = if (name == "黑猫") "black-cat" else "baishu-rig"
+        val folder = "baishu-rig"
         return duplicate(ctx, RoleDescriptor(folder, name, folder, -1), display, newId(), name)
     }
 
@@ -124,9 +124,10 @@ object RolePackEditing {
             if (source.source == RoleSource.ASSETS) copyAssets(ctx, source.rootPath, target)
             else check(dir(ctx, source.rootPath).copyRecursively(target))
             val json = prepareEditable(target, id, displayName.trim())
-            if (preset != null && preset != "黑猫") {
+            if (preset != null) {
                 RigPresets.apply(ctx, json, preset)
                 CatProfiles.apply(ctx, json, preset)
+                json.put("shortName", CatProfiles.shortName(ctx, preset))
             }
             // A copied template already has a name: the dialog input must win.
             json.put("name", displayName.trim())

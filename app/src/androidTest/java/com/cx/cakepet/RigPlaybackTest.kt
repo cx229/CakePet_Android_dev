@@ -23,6 +23,13 @@ class RigPlaybackTest {
         return pixels.count { (it ushr 24) > 32 } > 32
     }
 
+    @Test fun stockNamesAndPropsAreIndependentOfAssetKeys() {
+        val keys = listOf("白酥","芝麻酥","雪花酥","糯米团","元咪","狼咪","咖啡喵")
+        assertEquals("白酥 芝麻酥 雪花酥 糯米团 元咪 游戏糕手 墨镜猫咪", keys.joinToString(" ") { CatProfiles.display(ctx,it) })
+        assertEquals("酥酥酥团咪咪咪", keys.joinToString("") { CatProfiles.shortName(ctx,it) })
+        assertEquals("小鱼干 支鱼 治鱼 云鱼 快乐茶 猫爪掌机 游鱼", CatProfiles.propLabels(ctx,keys.map { if(it=="元咪") "milk" else it }).joinToString(" "))
+    }
+
     @Test fun presetsRenderDistinctBodiesAndFood() {
         val bodies = mutableListOf<Bitmap>()
         val presets = RigPresets.palettes(ctx)
@@ -46,8 +53,8 @@ class RigPlaybackTest {
         }
     }
 
-    @Test fun animationManagerLoadsBothKindsOfSkeleton() {
-        for (base in listOf("baishu-rig","black-cat")) {
+    @Test fun animationManagerLoadsBundledSkeleton() {
+        for (base in listOf("baishu-rig")) {
             val meta = loadPackMeta(ctx, base, RoleSource.ASSETS)
             val manager = ImageModeManager(ctx, meta)
             val modes = requireNotNull(meta.functionConfig).getJSONObject("modes")

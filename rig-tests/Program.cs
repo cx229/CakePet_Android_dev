@@ -24,7 +24,7 @@ int Call(int op, string name, Action<BinaryWriter> fields)
     return Bridge.Process(request,result);
 }
 foreach (var preset in CatTemplates.Names.Append("black-cat")) {
-    var dir = "app/src/main/assets/" + (preset == "black-cat" ? "black-cat" : "baishu-rig");
+    var dir = preset == "black-cat" ? "rig-tests/black-cat" : "app/src/main/assets/baishu-rig";
     var root = JsonNode.Parse(File.ReadAllText(dir + "/modes.jsonc"))!.AsObject();
     var rigs = new JsonObject();
     root["rigs"] = rigs;

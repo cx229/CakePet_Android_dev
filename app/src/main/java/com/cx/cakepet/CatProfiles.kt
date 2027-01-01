@@ -8,6 +8,13 @@ internal object CatProfiles {
     private fun profiles(ctx: Context) =
         ctx.assets.open("CatProfiles.json").bufferedReader().use { JSONObject(it.readText()) }
 
+    fun display(ctx: Context, key: String) = profiles(ctx).optJSONObject(key)?.optString("displayName", key) ?: key
+    fun shortName(ctx: Context, key: String) = profiles(ctx).getJSONObject(key).getString("shortName")
+    fun propLabels(ctx: Context, keys: List<String>): List<String> {
+        val table = profiles(ctx)
+        return keys.map { if (it.isEmpty()) "默认" else table.getJSONObject(if (it == "milk") "元咪" else it).getString("propName") }
+    }
+
     fun apply(ctx: Context, root: JSONObject, preset: String) {
         val data = profiles(ctx).getJSONObject(preset)
         for (key in listOf("authors", "note", "usage")) root.put(key, data.get(key))
