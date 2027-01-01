@@ -183,6 +183,9 @@ class RigPlaybackTest {
         val options=FoodArt.options(doc,FoodLifecycle.spawnCandidates(doc)).map { it.first }
         assertTrue(options.containsAll(listOf("f022@白酥","f022@milk")))
         assertEquals(1,options.count {it=="f022@milk"})
+        val weights=PetConfigData(feedingFoodWeights=mapOf("demo/f022" to 0,"demo/f022@milk" to 7))
+        assertEquals(0,FoodLifecycle.weight(weights,"demo","f022@白酥"))
+        assertEquals(7,FoodLifecycle.weight(weights,"demo","f022@milk"))
         val pack=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,doc)
         val other=RigPack(ctx,"baishu-rig",RoleSource.ASSETS,rigDoc())
         val meal=MealLook("milk",other)
@@ -197,6 +200,39 @@ class RigPlaybackTest {
         val actions=doc.getJSONObject("functions").getJSONObject("f023").getJSONArray("actions")
         assertEquals(listOf("投食","高兴","投食-探头","高兴-探头"),
             EngineRegistry.objects(actions).mapNotNull {it.optJSONArray("modes")?.optString(0)})
+    }
+
+    @Test fun foodCardsLoadDistinctThumbnailsWhenExpanded() {
+        val doc=rigDoc()
+        doc.getJSONObject("appearance").put("foodChoices",org.json.JSONArray(listOf("白酥","milk")))
+        val pack=RoleDescriptor("baishu-rig","白酥","baishu-rig",0)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var list:LinearLayout
+            val images=mutableListOf<ImageView>()
+            val original=mutableListOf<android.graphics.drawable.Drawable>()
+            scenario.onActivity { host->
+                list=LinearLayout(host).apply { orientation=LinearLayout.VERTICAL; visibility=android.view.View.GONE }
+                host.addContentView(list,android.view.ViewGroup.LayoutParams(-1,-2))
+                FoodFunctionCards.render(host,list,doc,pack,PetConfigData(),{},{_,_->},{},{_,_->})
+                val rows=list.getChildAt(1) as LinearLayout
+                repeat(2) { n->
+                    val item=(rows.getChildAt(n) as LinearLayout).getChildAt(0) as ImageView
+                    images.add(item)
+                    original.add(item.drawable)
+                }
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                images.forEachIndexed { n,image->assertSame(original[n],image.drawable) }
+                list.visibility=android.view.View.VISIBLE
+            }
+            awaitUi(scenario){ images.indices.all { images[it].drawable!==original[it] } }
+            scenario.onActivity {
+                val art=images.map { (it.drawable as android.graphics.drawable.BitmapDrawable).bitmap }
+                assertTrue(art.all { visible(it) })
+                assertFalse(art[0].sameAs(art[1]))
+            }
+        }
     }
 
     @Test fun disabledRigStopsPreviewAndRetainsAuthoredKeys() {

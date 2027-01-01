@@ -1,6 +1,14 @@
 package com.cx.cakepet
 
-import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.view.ViewTreeObserver
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.app.AlertDialog
 import android.graphics.BitmapFactory
 import android.view.Gravity
@@ -12,7 +20,47 @@ import org.json.JSONObject
 
 /** A compact projection of material food functions. Edits use the existing function editor. */
 internal object FoodFunctionCards {
-    fun render(host: Activity, list: LinearLayout, root: JSONObject?, pack: RoleDescriptor?, config: PetConfigData,
+    private val worker = Dispatchers.IO.limitedParallelism(1)
+    private data class Key(val source:RoleSource,val base:String,val rev:Long,val res:String,val art:String)
+    private val cache = object : android.util.LruCache<Key,Bitmap>(2 shl 20) {
+        override fun sizeOf(key:Key,value:Bitmap) = value.allocationByteCount
+    }
+
+    // Settings can start collapsed. Only draw a thumbnail after the row enters the viewport.
+    private class Thumbnail(private val host:ComponentActivity, private val key:Key?,
+                            private var load:(() -> Bitmap?)?) : ImageView(host), ViewTreeObserver.OnPreDrawListener {
+        private val area=Rect()
+        private var job:Job?=null
+        init {
+            scaleType=ScaleType.FIT_CENTER
+            setImageResource(android.R.drawable.ic_menu_gallery)
+        }
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if(key!=null && load!=null)viewTreeObserver.addOnPreDrawListener(this)
+        }
+        override fun onPreDraw():Boolean {
+            val read=load ?: return true
+            if(key==null || !isShown || !getLocalVisibleRect(area))return true
+            viewTreeObserver.removeOnPreDrawListener(this)
+            job=host.lifecycleScope.launch {
+                val result=withContext(worker) {
+                    cache.get(key) ?: runCatching { read() }.getOrNull()?.also { cache.put(key,it) }
+                }
+                load=null
+                if(result!=null && isAttachedToWindow)setImageBitmap(result)
+            }
+            return true
+        }
+        override fun onDetachedFromWindow() {
+            if(viewTreeObserver.isAlive)viewTreeObserver.removeOnPreDrawListener(this)
+            job?.cancel()
+            job=null
+            super.onDetachedFromWindow()
+        }
+    }
+
+    fun render(host: ComponentActivity, list: LinearLayout, root: JSONObject?, pack: RoleDescriptor?, config: PetConfigData,
                edit: (String) -> Unit, onMenu: (String, String) -> Unit, add: () -> Unit,
                setWeight: (String, Int) -> Unit) {
         list.removeAllViews()
@@ -40,6 +88,9 @@ internal object FoodFunctionCards {
         }
         list.addView(card, LinearLayout.LayoutParams(-1,-2))
         if (foods.isEmpty()) card.addView(label("暂无食物",12f,true).apply { setPadding(dp(16),dp(12),dp(16),dp(12)) })
+        val app=host.applicationContext
+        val rig by lazy { RigPack(app,pack.rootPath,pack.source,root) }
+        val rev=RolePackEditing.revision(pack.id)
         for ((id, fn) in foods) {
             val definition=FoodArt.definition(id)
             val art=FoodArt.art(id)
@@ -51,21 +102,22 @@ internal object FoodFunctionCards {
             val mode = ActionTree.leaves(actions).filter { it.optString("type") == "animation.set" }
                 .flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }.firstOrNull()
             val res = mode?.let { key -> root.optJSONObject("modes")?.optJSONObject(key)?.let { RigModes.frames(key, it) }?.optJSONObject(0)?.optString("res") }
-            val image = ImageView(host).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                val bitmap = res?.takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." } }?.let { path ->
-                    runCatching {
-                        if (RigModes.token(path)) return@runCatching RigPack(host, pack.rootPath, pack.source, root).let { if(art.isEmpty())it else it.withMeal(MealLook(art,it)) }.render(path)
+            val path=res?.takeIf { it.isNotBlank() && !it.startsWith("/") && it.split('/').none { p -> p == ".." } }
+            val key=path?.let { Key(pack.source,pack.rootPath,rev,it,art) }
+            val image=Thumbnail(host,key) {
+                when {
+                    path==null -> null
+                    RigModes.token(path) -> (if(art.isEmpty())rig else rig.withMeal(MealLook(art,rig))).render(path)
+                    else -> {
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        openPackResource(host,pack.rootPath,pack.source,path)?.use { BitmapFactory.decodeStream(it,null,bounds) }
+                        openPackResource(app,pack.rootPath,pack.source,path)?.use { BitmapFactory.decodeStream(it,null,bounds) }
                         var sample = 1
                         while (maxOf(bounds.outWidth,bounds.outHeight) / sample > 256) sample *= 2
-                        openPackResource(host,pack.rootPath,pack.source,path)?.use {
+                        openPackResource(app,pack.rootPath,pack.source,path)?.use {
                             BitmapFactory.decodeStream(it,null,BitmapFactory.Options().apply { inSampleSize = sample })
                         }
-                    }.getOrNull()
+                    }
                 }
-                if (bitmap != null) setImageBitmap(bitmap) else setImageResource(android.R.drawable.ic_menu_gallery)
             }
             row.addView(image,LinearLayout.LayoutParams(dp(48),dp(48)).apply { rightMargin = dp(8) })
             val body = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }

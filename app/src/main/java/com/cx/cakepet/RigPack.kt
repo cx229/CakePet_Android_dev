@@ -64,7 +64,9 @@ internal class RigPack(
     internal val id = nextId()
     internal val renders = AtomicLong()
     private val profiles = ConcurrentHashMap<String, Int>()
-    private val pictures = android.util.LruCache<String, Bitmap>(12)
+    private val pictures = object : android.util.LruCache<String, Bitmap>(8 shl 20) {
+        override fun sizeOf(key:String,value:Bitmap) = value.allocationByteCount
+    }
     @Suppress("DEPRECATION")
     private val movies = android.util.LruCache<String, Movie>(4)
     private val side = root.optInt("decodeTarget", 256).coerceIn(128, 512)
@@ -194,8 +196,16 @@ internal class RigPack(
                 return
             }
         }
-        val bmp = pictures.get(key) ?: (if (path == null) open(key) else ctx.assets.open(path)).use {
-            BitmapFactory.decodeStream(it)
+        val bmp = pictures.get(key) ?: run {
+            if (path != null) return@run ctx.assets.open(path).use { BitmapFactory.decodeStream(it) }
+            // A photo used as an accessory can dwarf the pet's entire render target.
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            open(key).use { BitmapFactory.decodeStream(it,null,opts) }
+            opts.inJustDecodeBounds=false
+            opts.inSampleSize=1
+            val limit=(side*2).coerceAtLeast(512)
+            while (maxOf(opts.outWidth,opts.outHeight)/opts.inSampleSize > limit) opts.inSampleSize *= 2
+            open(key).use { BitmapFactory.decodeStream(it,null,opts) }
         }?.also { pictures.put(key, it) } ?: return
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         if (tint != 0) {

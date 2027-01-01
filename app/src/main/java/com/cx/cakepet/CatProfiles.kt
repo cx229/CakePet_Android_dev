@@ -10,9 +10,12 @@ internal object CatProfiles {
 
     fun display(ctx: Context, key: String) = profiles(ctx).optJSONObject(key)?.optString("displayName", key) ?: key
     fun shortName(ctx: Context, key: String) = profiles(ctx).getJSONObject(key).getString("shortName")
+    @Volatile private var propNames:Map<String,String>? = null
     fun propLabels(ctx: Context, keys: List<String>): List<String> {
-        val table = profiles(ctx)
-        return keys.map { if (it.isEmpty()) "默认" else table.getJSONObject(if (it == "milk") "元咪" else it).getString("propName") }
+        val table = propNames ?: profiles(ctx).let { data ->
+            data.keys().asSequence().associateWith { data.getJSONObject(it).getString("propName") }
+        }.also { propNames=it }
+        return keys.map { if (it.isEmpty()) "默认" else table[if (it == "milk") "元咪" else it] ?: it }
     }
 
     fun apply(ctx: Context, root: JSONObject, preset: String) {

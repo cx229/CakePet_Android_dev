@@ -58,7 +58,9 @@ internal object FoodLifecycle {
     }
     fun weightKey(packId: String, functionId: String) = "$packId/$functionId"
     fun weight(config: PetConfigData, packId: String, functionId: String): Int =
-        (config.feedingFoodWeights[weightKey(packId, functionId)] ?: 1).coerceIn(0, 100)
+        (config.feedingFoodWeights[weightKey(packId, functionId)]
+            ?: config.feedingFoodWeights[weightKey(packId,FoodArt.definition(functionId))]
+            ?: 1).coerceIn(0, 100)
     fun choose(candidates: List<Pair<String, JSONObject>>, config: PetConfigData, packId: String): Pair<String, JSONObject>? {
         val eligible = candidates.filter { weight(config, packId, it.first) > 0 }
         val total = eligible.sumOf { weight(config, packId, it.first).toLong() }
