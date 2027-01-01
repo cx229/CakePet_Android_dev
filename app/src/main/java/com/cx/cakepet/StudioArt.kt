@@ -33,7 +33,7 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
     private val cache=object:LruCache<String,Bitmap>(4 shl 20) {
         override fun sizeOf(key:String,value:Bitmap)=value.allocationByteCount
     }
-    @Synchronized private fun model(path:String):JSONObject {
+    @Synchronized fun model(path:String):JSONObject {
         models.get(path)?.let {return it}
         val f=File(dir,path).canonicalFile
         require(f.toPath().startsWith(dir.canonicalFile.toPath())&&f.isFile&&f.length()<=8L*1024*1024)

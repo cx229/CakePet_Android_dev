@@ -1333,6 +1333,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         activeFrameRecycler = null
         activeFrameUpdater = null
+        frameArt=null
         scroll.visibility = View.VISIBLE
         scroll.setPadding(scroll.paddingLeft, scroll.paddingTop, scroll.paddingRight, 0)
         stopAnimation()
@@ -1352,6 +1353,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 else -> "更多资源操作"
             }
         }
+        subtitleText.visibility=View.VISIBLE
         subtitleText.text = root.optString("name")
         if (pageChanged && !restoringPage) {
             scroll.clearFocus()
@@ -1842,12 +1844,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
             rawIds().any {root.getJSONObject("modes").optJSONObject(it)?.optString("rig")?.endsWith("baisu.cp3d.json")==true}) &&
             rawIds().any {root.getJSONObject("modes").optJSONObject(it)?.has("keyframes")==true}
         val ui=StudioStyle(this)
-        val subtitle=subtitleText
+        subtitleText.visibility=View.GONE
         var usage="正在读取素材包用量"
         lifecycleScope.launch {
             val count=withContext(Dispatchers.IO){RoleStore.getHomeRoles(applicationContext).count{it.templateId==id}}
             usage="当前有 "+count+" 个角色使用此素材包"
-            if(screen=="appearance")subtitle.text=usage
+
         }
         fun saveOptions(){
             if(savingLook)return
@@ -1860,7 +1862,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 dialog.dismiss()
                 editor("另存为新素材包",compact=true){box->
                     val name=entry(box,"素材包名称",root.optString("name")+" 副本")
-                    if(role!=null)box.addView(text("保存后只为当前角色更换素材包。"))
+
                     val save:()->Unit={
                         val value=name.text.toString().trim()
                         require(value.length in 1..60){"请填写有效的素材包名称"}
@@ -2114,7 +2116,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         m.getJSONArray("keyframes").getJSONObject(index).put("pose",name)
                         validateRig(json,key)
                     }
-                    showMode(key)
+                    frameArt=StudioArt(this,id,draft)
+                    refreshFrames(key,FrameMutation(replaceAll=true))
                 }
                 save
             }
@@ -2136,7 +2139,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor("调整姿势 · 第 "+(index+1)+" 帧"){box->
             val board=StudioPose(art,root,key,index,model,pose)
             box.addView(board,-1,px(278))
-            val selected=style.chip("点选圆点或选择部位 ▾",true){
+            val selected=style.chip("选择部位 ▾",true){
                 optionsDialog("选择部位",StudioArt.joints){board.select(it)}
             }
             val line=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
@@ -2152,7 +2155,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 })
             }
             board.onSelection={name,angle->selected.text=name+"  ▾";tilt.isEnabled=true;tilt.progress=360+angle.toInt()}
-            box.addView(text("拖动圆点移动部位，拖动下方滑块旋转。",12f))
+            box.addView(style.label("旋转",12,true,style.subtle))
             box.addView(tilt,-1,px(42))
             val shared=CheckBox(this).apply {text="同时修改复用此姿势的其他帧"}
             box.addView(shared)
@@ -2172,7 +2175,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     m.getJSONArray("keyframes").getJSONObject(index).put("pose",name)
                     validateRig(json,key)
                 }
-                showMode(key)
+                frameArt=StudioArt(this,id,draft)
+                    refreshFrames(key,FrameMutation(replaceAll=true))
             }
             save
         }
@@ -2205,7 +2209,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         editor("第 "+(index+1)+" 帧 · 时间与位置"){box->
             val delay=frame.optJSONArray("delay")
             val a=entry(box,"停留时间（毫秒）",delay?.optString(0)?:frame.optString("delay","120"))
-            val b=entry(box,"最长停留（固定时长可留空）",delay?.optString(1).orEmpty())
+            val b=entry(box,"最长停留（毫秒，可选）",delay?.optString(1).orEmpty())
             a.inputType=InputType.TYPE_CLASS_NUMBER;b.inputType=InputType.TYPE_CLASS_NUMBER
             val labels=mapOf("dx" to "左右移动","dy" to "上下移动","anchorX" to "水平锚点","anchorY" to "垂直锚点")
             val ui=StudioStyle(this)
@@ -2241,7 +2245,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun editRigMode(key: String, m: JSONObject, preview: RoleAnimationPreview) {
+    private fun editProgramMode(key: String, m: JSONObject, preview: RoleAnimationPreview) {
         preview.post { if (animation==null && preview.isAttachedToWindow && screen == "mode" && modeId == key) animate(preview, key) }
         if (m.has("motion")) {
             action("程序动作 · ${m.optString("motion")}") {
@@ -2265,87 +2269,82 @@ open class RolePackEditorActivity : AppCompatActivity() {
             }
             return
         }
-        val model = runCatching { JSONObject(rigFile(m.getString("rig")).readText()) }.getOrNull()
-        val poses = model?.optJSONObject("poses")
-        val frames = m.optJSONArray("keyframes")
-        if (poses == null || frames == null) {
-            panel.addView(text("无法读取骨骼或关键帧，请检查模型文件。", 14f))
-            action("更换骨骼模型"){pickModel(target=key)}
-            return
-        }
-        val art=StudioArt(this,id,draft)
-        val ui=StudioStyle(this)
-        val source=root
-        fun update(edit:(JSONArray)->Unit){
-            change {edit(it.frames(key))}
-            showMode(key)
-        }
-        fun commands(index:Int) {
-            val frame=frames.getJSONObject(index)
-            val pose=frame.optString("pose","idle")
-            val choices=mutableListOf("调整姿势","时间与位置","更换姿势","复制这一帧")
-            if(index>0)choices.add("上移")
-            if(index+1<frames.length())choices.add("下移")
-            if(frames.length()>1)choices.add("删除")
-            optionsDialog("第 "+(index+1)+" 帧",choices){selected->
-                when(choices[selected]){
-                    "更换姿势"->poseGallery(key,model,art){name->update{it.getJSONObject(index).put("pose",name)}}
-                    "调整姿势"->touchPose(key,model,pose,index,art)
-                    "时间与位置"->frameTiming(art,key,index,frame){time,fields->
-                        update{array->
-                            val f=array.getJSONObject(index).put("delay",time)
-                            fields.forEach{(name,field)->putOptionalInt(f,name,field)}
-                        }
-                    }
-                    "删除"->showConfirmDialog(title="删除这一帧？",bodyHtml="其他帧不受影响。",positiveText="删除"){update{it.remove(index)}}
-                    "复制这一帧"->update{array->
-                        for(j in array.length() downTo index+1)array.put(j,array.get(j-1))
-                        array.put(index+1,array.getJSONObject(index).deep())
-                    }
-                    "上移","下移"->update{StudioOrder.move(it,index,index+if(choices[selected]=="上移")-1 else 1)}
-                }
-            }
-        }
-        val heading=LinearLayout(this).apply {gravity=Gravity.CENTER_VERTICAL}
-        val title=ui.label("关键帧 · "+frames.length(),16,true).apply{gravity=Gravity.START or Gravity.CENTER_VERTICAL}
-        heading.addView(title,LinearLayout.LayoutParams(0,px(45),1f))
-        heading.addView(ui.chip("＋ 添加",true){
-            poseGallery(key,model,art){name->update{it.put(JSONObject().put("pose",name).put("delay",120))}}
-        })
-        heading.addView(ui.icon("more","模型设置"){
-            optionsDialog("模型设置",listOf("更换骨骼模型")){pickModel(target=key)}
-        },px(40),px(40))
-        val section=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL}
-        section.addView(heading)
-        section.addView(ui.label("轻点选帧，再点编辑 · 长按拖动排序",12,false,ui.subtle),-1,px(30))
-        var picked=-1
-        val tiles=mutableListOf<View>()
-        for(i in 0 until frames.length()){
-            val f=frames.getJSONObject(i)
-            val delay=f.optJSONArray("delay")
-            val time=if(delay==null)f.optString("delay","120") else delay.optString(0)+"–"+delay.optString(1)
-            val image=art.image("frame/"+i){art.picture(source,key,i,model=model)}
-            val tile=ui.tile(time+" ms",image,h=72,badge=(i+1).toString()){
-                if(picked==i)commands(i) else {
-                    picked=i
-                    seekPreview?.invoke(i)
-                    tiles.forEachIndexed {n,v->
-                        v.isSelected=n==i
-                        v.background=studioShape(if(n==i)ui.soft else ui.card,px(15),if(n==i)ui.accent else ui.edge,px(if(n==i)2 else 1))
-                    }
-                    title.text="第 "+(i+1)+" 帧 · 编辑 ›"
-                }
-            }
-            tile.contentDescription="第 "+(i+1)+" 帧"
-            StudioOrder.bind(tile,frames,i){from,to->if(root===source)update{StudioOrder.move(it,from,to)}}
-            tiles.add(tile)
-        }
-        title.setOnClickListener {if(picked>=0)commands(picked)}
-        ui.grid(section,tiles,if(resources.configuration.screenWidthDp<375)3 else 4)
-        // Keep the frame editor in thumb reach just underneath playback.
-        panel.addView(section,2,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=px(10)})
     }
 
+    private var frameArt:StudioArt?=null
+    private fun frameField(mode:JSONObject)=if(mode.has("keyframes"))"keyframes" else "frames"
+    private fun frameField(key:String)=frameField(root.getJSONObject("modes").getJSONObject(key))
+    private fun editableFrames(key:String)=root.getJSONObject("modes").getJSONObject(key).getJSONArray(frameField(key))
+
+    private fun withFrameModel(key:String,block:(JSONObject,StudioArt)->Unit){
+        val art=frameArt?:return
+        val snapshot=root
+        val path=snapshot.getJSONObject("modes").getJSONObject(key).optString("rig")
+        lifecycleScope.launch {
+            val model=withContext(StudioArt.worker){runCatching {art.model(path)}.getOrNull()}
+            if(frameArt!==art || root!==snapshot || screen!="mode" || modeId!=key)return@launch
+            if(model?.optJSONObject("poses")==null){
+                Toast.makeText(this@RolePackEditorActivity,"无法读取姿势，请更换骨骼模型",Toast.LENGTH_SHORT).show()
+            } else block(model,art)
+        }
+    }
+
+    private fun chooseFramePose(key:String,indices:List<Int>,at:Int=-1){
+        withFrameModel(key){model,art->
+            poseGallery(key,model,art){name->
+                if(at>=0)insertRigFrame(key,at,JSONObject().put("pose",name).put("delay",120))
+                else {
+                    change { doc->indices.forEach {doc.frames(key).getJSONObject(it).put("pose",name)} }
+                    bulkSelected.clear()
+                    refreshFrames(key,FrameMutation(changed=indices))
+                }
+            }
+        }
+    }
+
+    private fun insertRigFrame(key:String,at:Int,frame:JSONObject){
+        change { doc->
+            val list=doc.frames(key)
+            for(i in list.length() downTo at+1)list.put(i,list.get(i-1))
+            list.put(at,frame)
+        }
+        refreshFrames(key,FrameMutation(insertedAt=at,insertedCount=1))
+        activeFrameRecycler?.smoothScrollToPosition(at+1)
+    }
+
+    private fun rigFrameOptions(anchor:View,key:String,index:Int){
+        val frame=editableFrames(key).getJSONObject(index)
+        val choices=listOf("调整姿势","时间与位置","更换姿势","复制这一帧","在上方插入","在下方插入","删除")
+        UnifiedOptionMenu.show(anchor,choices,setOf("删除")){choice->
+            when(choice){
+                "调整姿势"->withFrameModel(key){model,art->touchPose(key,model,frame.optString("pose","idle"),index,art)}
+                "时间与位置"->frameTiming(requireNotNull(frameArt),key,index,frame){time,fields->
+                    change {doc->
+                        val target=doc.frames(key).getJSONObject(index).put("delay",time)
+                        fields.forEach{(name,input)->putOptionalInt(target,name,input)}
+                    }
+                    refreshFrames(key,FrameMutation(changed=listOf(index)))
+                }
+                "更换姿势"->chooseFramePose(key,listOf(index))
+                "复制这一帧"->insertRigFrame(key,index+1,frame.deep())
+                "在上方插入","在下方插入"->chooseFramePose(key,emptyList(),index+if(choice=="在下方插入")1 else 0)
+                "删除"->showConfirmDialog(title="删除第 "+(index+1)+" 帧？",bodyHtml="",positiveText="删除"){
+                    attempt {
+                        change{doc->val list=doc.frames(key);require(list.length()>1){"至少保留一帧"};list.remove(index)}
+                        refreshFrames(key,FrameMutation(deleted=listOf(index)))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun frameDuration(value:Any?):String {
+        val first=(value as? JSONArray)?.optLong(0) ?: (value as? Number)?.toLong() ?: return value.toString()
+        val end=(value as? JSONArray)?.optLong(1,first)?:first
+        val seconds=first>=1000
+        fun format(ms:Long)=if(seconds)java.math.BigDecimal.valueOf(ms,3).stripTrailingZeros().toPlainString() else ms.toString()
+        return format(first)+(if(first==end)"" else "–"+format(end))+(if(seconds)" 秒" else " ms")
+    }
 
     private fun home() {
         section("素材包编辑", "home")
@@ -3442,6 +3441,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val style=StudioStyle(this)
             val toggle=style.chip("暂停",true){pausePreview?.invoke()}
             preview.showGuides=false
+            preview.compact=true
             preview.clipToOutline=true
             preview.background=style.stage()
             playbackButton=toggle
@@ -3553,11 +3553,20 @@ open class RolePackEditorActivity : AppCompatActivity() {
             topMargin = px(9)
             bottomMargin = px(8)
         })
-        if (RigModes.skeletal(m)) {
-            editRigMode(key, m, preview)
+        if(m.has("motion")){
+            editProgramMode(key,m,preview)
             return
         }
-        var frames = m.getJSONArray("frames")
+        val field=frameField(m)
+        val rig=field=="keyframes"
+        if(!m.has(field)){
+            panel.addView(text("没有可编辑的帧"))
+            return
+        }
+        val style=StudioStyle(this)
+        var art=StudioArt(this,id,draft)
+        frameArt=art
+        var frames=m.getJSONArray(field)
         val frameHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -3565,37 +3574,25 @@ open class RolePackEditorActivity : AppCompatActivity() {
             // changing the RecyclerView surface or frame-card geometry.
             setPadding(px(4), px(4), px(4), px(4))
         }
-        val frameCountLabel = text("逐帧编辑 · ${frames.length()} 帧", 18f)
+        val frameCountLabel = text("逐帧编辑 · ${frames.length()} 帧", 14f).apply{setPadding(0,0,0,0)}
         frameHeader.addView(frameCountLabel, LinearLayout.LayoutParams(0, -2, 1f))
-        frameHeader.addView(text("支持长按拖动排序", 11f).apply {
-            setTextColor(getColor(R.color.cp_note))
-        })
-        // Frame title/actions and frame rows share one surface, drawn by the RecyclerView decoration.
         val frameSection = detailSection().apply { background = null }
-        frameSection.addView(frameHeader, LinearLayout.LayoutParams(-1, -2))
-        val frameActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        frameActions.addView(button("＋ 添加帧") {
-            val last = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames").length() - 1
-            showImageChooser(ImagePickRequest(key, "after", last))
-        }, LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(5) })
-        frameActions.addView(button("GIF 覆盖") {
-            showConfirmDialog(
-                title = "GIF 覆盖动画",
-                bodyHtml = "使用 GIF 全部帧替换此动画现有帧？",
-                subText = "原有帧属性会被替换；GIF 时间延迟会被保留",
-                positiveText = "继续"
-            ) { startUpload(true, action = "overwrite", mode = key) }
-        }, LinearLayout.LayoutParams(0, px(44), 1f).apply { leftMargin = px(5) })
-        frameSection.addView(frameActions, LinearLayout.LayoutParams(-1, px(44)).apply {
-            topMargin = px(8)
-            bottomMargin = px(5)
+        frameSection.addView(frameHeader,LinearLayout.LayoutParams(-1,-2))
+        frameHeader.addView(style.chip("＋ 添加帧",true){
+            if(rig)chooseFramePose(key,emptyList(),frames.length())
+            else showImageChooser(ImagePickRequest(key,"after",frames.length()-1))
         })
+        frameHeader.addView(style.chip(if(rig)"换模型" else "GIF 覆盖"){
+            if(rig)pickModel(target=key) else showConfirmDialog(title="GIF 覆盖动画",
+                bodyHtml="用 GIF 替换此动画的所有帧？",positiveText="继续"){
+                startUpload(true,action="overwrite",mode=key)
+            }
+        },LinearLayout.LayoutParams(-2,-2).apply{leftMargin=px(4)})
         panel.addView(frameSection, LinearLayout.LayoutParams(-1, -2).apply {
             topMargin = px(9)
             bottomMargin = 0
         })
         val order = (0 until frames.length()).toMutableList()
-        val thumbs = mutableMapOf<String, android.graphics.Bitmap?>()
         // The page's ONE RecyclerView scrolls both header controls and all
         // frames. No nested scrolling or wrap-content RecyclerView measurement.
         val pageHeader = LinearLayout(this).apply {
@@ -3688,33 +3685,33 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 headline.addView(text("", 15f).apply {
                     setPadding(px(4), px(2), px(4), px(2))
                 })
-                headline.addView(text("", 8f).apply {
+                headline.addView(text("", 11f).apply {
                     setPadding(px(4), 0, px(4), 0)
-                    setTextColor(getColor(R.color.cp_note))
+                    setTextColor(style.subtle)
                     setSingleLine(false)
-                    maxLines = Int.MAX_VALUE
-                    ellipsize = null
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply {
                     leftMargin = px(8)
                 })
                 (headline.getChildAt(0) as TextView).includeFontPadding = false
                 (headline.getChildAt(1) as TextView).includeFontPadding = false
                 labels.addView(headline)
-                labels.addView(text("", 8f).apply {
+                labels.addView(text("", 11f).apply {
                     setPadding(px(4), 0, px(4), 0)
                     includeFontPadding = false
-                    setTextColor(getColor(R.color.cp_note))
+                    setTextColor(style.subtle)
                     setSingleLine(false)
-                    maxLines = Int.MAX_VALUE
-                    ellipsize = null
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
                 })
-                labels.addView(text("", 8f).apply {
+                labels.addView(text("", 11f).apply {
                     setPadding(px(4), 0, px(4), 0)
                     includeFontPadding = false
-                    setTextColor(getColor(R.color.cp_note))
+                    setTextColor(style.subtle)
                     setSingleLine(false)
-                    maxLines = Int.MAX_VALUE
-                    ellipsize = null
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
                 })
                 card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
                 card.addView(text("⋮", 24f).apply {
@@ -3744,16 +3741,39 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val rootRow = holder.itemView as LinearLayout
                 val select = rootRow.getChildAt(0) as CheckBox
                 val card = rootRow.getChildAt(1) as LinearLayout
-                val image = card.getChildAt(0) as ImageView
+                val doc=root
+                val ordinal=order[frameIndex]
+                val old=card.getChildAt(0)
+                val transform=frame.optString("transform","none")
+                val tag=if(rig)"frame/"+System.identityHashCode(art)+"/"+frame.toString() else "res/"+source+"/"+transform
+                val reader=art
+                val image=if(old.tag==tag) old as ImageView else {
+                    card.removeViewAt(0)
+                    art.image(tag){
+                        val bitmap=if(rig)reader.picture(doc,key,ordinal) else reader.readThumbnail(File(draft,source))
+                        bitmap?.let{transformedThumb(it,transform)}
+                    }.apply{
+                        this.tag=tag
+                        background=studioShape(style.quiet,px(12))
+                        setPadding(px(3),px(3),px(3),px(3))
+                        card.addView(this,0,LinearLayout.LayoutParams(px(54),px(54)))
+                    }
+                }
+                select.contentDescription="选择第 "+(frameIndex+1)+" 帧"
+                image.contentDescription="第 "+(frameIndex+1)+" 帧"
+                image.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                image.setOnClickListener {
+                    val i=holder.bindingAdapterPosition-1
+                    if(i in order.indices) {
+                        if(bulkSelected.isNotEmpty())select.toggle()
+                        else if(rig)seekPreview?.invoke(i) else card.performClick()
+                    }
+                }
                 val labels = card.getChildAt(1) as LinearLayout
                 val headline = labels.getChildAt(0) as LinearLayout
                 (headline.getChildAt(0) as TextView).text = "帧 ${frameIndex + 1}"
                 val rawDelay = frame.opt("delay")
-                val delayText = when (rawDelay) {
-                    is JSONArray -> "${rawDelay.optLong(0)}-${rawDelay.optLong(1)}ms"
-                    is Number -> "${rawDelay.toLong()}ms"
-                    else -> "${rawDelay}ms"
-                }
+                val delayText=frameDuration(rawDelay)
                 val frameInfo = headline.getChildAt(1) as TextView
 
                 // Display only configured coordinates; an explicit zero is not a default.
@@ -3780,9 +3800,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     text = coords.joinToString("  ")
                     visibility = if (coords.isEmpty()) View.GONE else View.VISIBLE
                 }
-                (labels.getChildAt(2) as TextView).text = source
-                val transform = frame.optString("transform", "none")
-                bindThumbnail(image, source, transform, thumbs)
+                (labels.getChildAt(2) as TextView).text = if(rig)buildList<String>{
+                    val pose=frame.optString("pose","idle")
+                    add(if(pose=="idle")"静坐" else pose)
+                    if(frame.has("eyes")||frame.has("eyeCues"))add("表情")
+                    if(frame.has("look"))add("形象")
+                }.joinToString(" · ") else source
                 image.scaleX = 1f
                 val at = holder.bindingAdapterPosition - 1
                 select.setOnCheckedChangeListener(null)
@@ -3797,6 +3820,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     }
                 }
                 val more = card.getChildAt(2) as TextView
+                more.contentDescription="第 "+(frameIndex+1)+" 帧操作"
                 more.visibility = if (bulkSelected.isEmpty()) View.VISIBLE else View.INVISIBLE
                 more.setOnClickListener {
                     val index = holder.bindingAdapterPosition - 1
@@ -3819,12 +3843,15 @@ open class RolePackEditorActivity : AppCompatActivity() {
         activeFrameUpdater = { mutation ->
             // Commit has already replaced root. Keep the existing RecyclerView,
             // preview, header, scroll anchor and drag helper attached.
-            frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
+            frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray(field)
             order.clear()
             order.addAll(0 until frames.length())
             frameCountLabel.text = "逐帧编辑 · ${frames.length()} 帧"
+            if(bulkSelected.isEmpty())removeBulkBar()
+            if(rig)frameSlider?.max=(frames.length()-1).coerceAtLeast(0)
             if (mutation.replaceAll) {
-                thumbs.clear()
+                art=frameArt?:art
+                art.clear()
                 bulkSelected.clear()
                 removeBulkBar()
                 adapter.notifyDataSetChanged()
@@ -3878,9 +3905,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     attempt {
                         change {
                             it.getJSONObject("modes").getJSONObject(key)
-                                .put("frames", remapFrames(frames, order))
+                                .put(field, remapFrames(frames, order))
                         }
-                        frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
+                        frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray(field)
                         order.clear()
                         order.addAll(0 until frames.length())
                         adapter.notifyItemRangeChanged(1, order.size)
@@ -4925,8 +4952,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         header.addView(text("全选", 13f).apply {
             isClickable = true
             setOnClickListener {
-                val n = root.getJSONObject("modes").getJSONObject(key)
-                    .getJSONArray("frames").length()
+                val n = editableFrames(key).length()
                 bulkSelected.clear()
                 bulkSelected.addAll(0 until n)
                 activeFrameRecycler?.let { refreshVisibleFrameSelection(it) }
@@ -4948,7 +4974,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         buttons.addView(button("删除") { deleteBulkFrames(key) },
             LinearLayout.LayoutParams(0, px(44), 1f).apply { rightMargin = px(4) })
         buttons.addView(button("替换") {
-            showImageChooser(ImagePickRequest(key, "batch", batch = bulkSelected.sorted()))
+            if(frameField(key)=="keyframes")chooseFramePose(key,bulkSelected.sorted())
+            else showImageChooser(ImagePickRequest(key, "batch", batch = bulkSelected.sorted()))
         }, LinearLayout.LayoutParams(0, px(44), 1f))
         body.addView(buttons)
         bulkBar = body
@@ -4960,7 +4987,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun deleteBulkFrames(key: String) {
-        val frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
+        val frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray(frameField(key))
         val indices = bulkSelected.toSet()
         if (indices.isEmpty()) return
         if (indices.size >= frames.length()) {
@@ -4975,8 +5002,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
         ) {
             attempt {
                 change { json ->
-                    val current = json.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
-                    json.getJSONObject("modes").getJSONObject(key).put("frames",
+                    val current = json.getJSONObject("modes").getJSONObject(key).getJSONArray(frameField(key))
+                    json.getJSONObject("modes").getJSONObject(key).put(frameField(key),
                         remapFrames(current, (0 until current.length()).filter { it !in indices }))
                 }
                 bulkSelected.clear()
@@ -5111,7 +5138,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
     }
 
     private fun editBulkFrameProperties(key: String) {
-        val frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
+        val frames = root.getJSONObject("modes").getJSONObject(key).getJSONArray(frameField(key))
         val indices = bulkSelected.sorted()
         if (indices.isEmpty()) return
         editor("批量编辑帧属性", compact = true,
@@ -5125,14 +5152,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     override fun afterTextChanged(s: android.text.Editable?) { touched.add(name) }
                 })
             }
-            val time = frameGroup(box, "播放时间", "每帧播放的时间，单位毫秒；最短到最长为随机范围。")
+            val time = frameGroup(box, "播放时间（毫秒）")
             val range = delayRange(first)
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
             watch(min, "delay"); watch(max, "delay")
-            val move = frameGroup(box, "帧位移", "逻辑单位：水平正数向右，垂直正数向下。")
+            val move = frameGroup(box, "帧位移")
             val (dx, dy) = frameFields(move, "水平 X", optional(first, "dx"), "垂直 Y", optional(first, "dy"), "0", "0")
             watch(dx, "dx"); watch(dy, "dy")
-            val anchor = frameGroup(box, "锚点位置", "原图像素：水平距变换后图片左侧，垂直距底部。")
+            val anchor = frameGroup(box, "定位点")
             val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(first, "anchorX"),
                 "垂直 Y（原图像素）", optional(first, "anchorY"), "自动居中", "图片底边")
             watch(ax, "anchorX"); watch(ay, "anchorY")
@@ -5154,7 +5181,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                             }
                         }
                     change { json ->
-                        val target = json.getJSONObject("modes").getJSONObject(key).getJSONArray("frames")
+                        val target = json.getJSONObject("modes").getJSONObject(key).getJSONArray(frameField(key))
                         indices.forEach { index ->
                             val frame = target.getJSONObject(index)
                             if (delay != null) frame.put("delay", delay)
@@ -5165,7 +5192,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                                 if (transformValue == "none") frame.remove("transform")
                                 else frame.put("transform", transformValue)
                             }
-                            frame.remove("verticalAlign")
+                            if(!frame.has("pose"))frame.remove("verticalAlign")
                         }
                     }
                 }
@@ -5175,6 +5202,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
     }
     private fun showFrameOptions(anchor: View, key: String, index: Int) {
+        if(frameField(key)=="keyframes"){rigFrameOptions(anchor,key,index);return}
         UnifiedOptionMenu.show(anchor,
             listOf("编辑", "替换", "在上方插入", "在下方插入", "删除"), setOf("删除")) { choice ->
             when (choice) {
@@ -5206,13 +5234,13 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val frame = root.getJSONObject("modes").getJSONObject(key).getJSONArray("frames").getJSONObject(index)
         editor("编辑第 ${index + 1} 帧", compact = true,
             subtitle = "动画 · $key") { box ->
-            val time = frameGroup(box, "播放时间", "每帧播放的时间，单位毫秒；最短到最长为随机范围。")
+            val time = frameGroup(box, "播放时间（毫秒）")
             val range = delayRange(frame)
             val (min, max) = frameFields(time, "最短时间", range.first, "最长时间", range.second)
-            val move = frameGroup(box, "帧位移", "逻辑单位：水平正数向右，垂直正数向下。")
+            val move = frameGroup(box, "帧位移")
             val (dx, dy) = frameFields(move, "水平 X", optional(frame, "dx"),
                 "垂直 Y", optional(frame, "dy"), "0", "0")
-            val anchor = frameGroup(box, "锚点位置", "原图像素：水平距变换后图片左侧，垂直距底部。")
+            val anchor = frameGroup(box, "定位点")
             val (ax, ay) = frameFields(anchor, "水平 X（原图像素）", optional(frame, "anchorX"),
                 "垂直 Y（原图像素）", optional(frame, "anchorY"), "自动居中", "图片底边")
             val image = frameGroup(box, "图片处理")

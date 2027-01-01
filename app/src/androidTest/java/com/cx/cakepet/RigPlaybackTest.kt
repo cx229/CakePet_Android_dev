@@ -168,6 +168,20 @@ class RigPlaybackTest {
                     assertTrue(progress.isAttachedToWindow)
                 }
             }
+            scenario.onActivity {host->
+                val list=host.findViewById<RecyclerView>(android.R.id.list)
+                val manager=list.layoutManager as androidx.recyclerview.widget.LinearLayoutManager
+                assertEquals(RecyclerView.VERTICAL,manager.orientation)
+                assertEquals(6,list.adapter!!.itemCount)
+                val box=byName(host,"选择第 1 帧") as android.widget.CheckBox
+                box.performClick()
+                assertTrue(box.isChecked)
+                checkNotNull(byName(host,"第 2 帧")).performClick()
+                assertTrue((byName(host,"选择第 2 帧") as android.widget.CheckBox).isChecked)
+                assertEquals(1,(byName(host,"定位动画帧") as android.widget.SeekBar).progress)
+            }
+            android.os.SystemClock.sleep(250)
+            capture("batch")
             val model=JSONObject(source)
             val doc=rigDoc()
             val points=mutableMapOf<Int,FloatArray>()

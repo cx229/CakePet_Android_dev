@@ -29,6 +29,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         val duration: String = "",
         val status: String = "播放中"
     )
+    var compact=false
     var showGuides = true
     var onReplay: (() -> Unit)? = null
     /** Page/dialog decides which existing detail popup to open. */
@@ -144,7 +145,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
     }
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = MeasureSpec.getSize(wSpec).coerceAtLeast(1)
-        setMeasuredDimension(w, w / 2 + dp(40f + chainLines(w) * 18f).toInt())
+        setMeasuredDimension(w, w / 2 + dp((if(compact)10f else 40f) + chainLines(w) * 18f).toInt())
     }
     override fun onDraw(canvas: Canvas) {
         if(background==null)canvas.drawColor(resources.getColor(R.color.cp_preview_canvas, context.theme))
@@ -205,7 +206,10 @@ class RoleAnimationPreview(context: Context) : View(context) {
         paint.color = resources.getColor(R.color.cp_preview_hud_bg, context.theme)
         canvas.drawRect(0f, artHeight, width.toFloat(), height.toFloat(), paint)
         paint.textSize = 10f * scaled
-        chainNodes(width).forEach { node ->
+        if(compact && state.chain.size<=1){
+            paint.textSize=12f*scaled
+            canvas.drawText("第 "+(state.frame+1)+" / "+state.frameCount+" 帧",dp(12f),artHeight+dp(18f),paint)
+        }else chainNodes(width).forEach { node ->
             if (node.interactive && node.id == state.current) {
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = dp(1.5f)
@@ -237,6 +241,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
         canvas.drawText(statusText, statusRight(width) - paint.measureText(statusText),
             artHeight + dp(16f), paint)
 
+        if(compact)return
         // One compact information line above the two progress strips.
         paint.textSize = 8f * scaled
         val infoY = artHeight + dp(16f + (chainLines(width) - 1) * 18f + 16f)
@@ -286,6 +291,7 @@ class RoleAnimationPreview(context: Context) : View(context) {
     }
 
     private fun modeAt(x: Float, y: Float): String? {
+        if(compact&&state.chain.size<=1)return null
         return chainNodes(width).firstOrNull { node ->
             node.interactive && x >= node.nameX - dp(3f) &&
                 x <= node.nameX + node.nameWidth + dp(3f) &&
