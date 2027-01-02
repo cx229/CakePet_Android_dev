@@ -64,7 +64,7 @@ class PersonalizationSettingsActivity : AppCompatActivity() {
                 })
                 if (note != null) addView(TextView(this@PersonalizationSettingsActivity).apply {
                     text = note
-                    textSize = 11f
+                    textSize = 12f
                     setTextColor(getColor(R.color.cp_note))
                 })
             }
@@ -83,6 +83,35 @@ class PersonalizationSettingsActivity : AppCompatActivity() {
             SettingsSpinnerBinder.bind(spinner, choices, selected, choose)
             card.addView(row, LinearLayout.LayoutParams(-1, -2))
             return row
+        }
+
+        val theme = module("主题")
+        val choices = LinearLayout(this).apply { setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        theme.addView(choices, LinearLayout.LayoutParams(-1, -2))
+        val selected = PersonalizationPrefs.theme(this) ?: PersonalizationPrefs.modes.first()
+        listOf("跟随系统", "浅色", "深色").forEachIndexed { index, name ->
+            val mode = PersonalizationPrefs.modes[index]
+            val option = TextView(this).apply {
+                text = name
+                textSize = 13f
+                gravity = Gravity.CENTER
+                minimumHeight = dp(48)
+                isSelected = mode == selected
+                setBackgroundResource(if (isSelected) R.drawable.cp_soft else R.drawable.cell_bg)
+                setTextColor(getColor(if (isSelected) R.color.cp_accent else R.color.cp_text))
+                setOnClickListener {
+                    if (PersonalizationPrefs.theme(context) != mode) {
+                        for (i in 0 until choices.childCount) {
+                            val item = choices.getChildAt(i) as TextView
+                            item.isSelected = i == index
+                            item.setBackgroundResource(if (item.isSelected) R.drawable.cp_soft else R.drawable.cell_bg)
+                            item.setTextColor(getColor(if (item.isSelected) R.color.cp_accent else R.color.cp_text))
+                        }
+                        PersonalizationPrefs.setTheme(context, mode)
+                    }
+                }
+            }
+            choices.addView(option, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3),0,dp(3),0) })
         }
 
         val home = module("首页")

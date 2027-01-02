@@ -1,114 +1,52 @@
-<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="@color/cp_bg">
-
-    <!-- 状态栏占位条：与设置页一致，高度由 Activity 按真实状态栏高度设置，与顶栏连成整体覆盖状态栏 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
-
-    <!-- 顶栏：与设置页 title_bar 同高同底色，仅保留右侧三点按钮（首页无返回/标题，CakePet 不算标题） -->
-    <LinearLayout android:id="@+id/top_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
-
-        <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1"/>
-        <ImageView android:id="@+id/btn_menu"
-            android:layout_width="48dp" android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_more"
-            app:tint="@color/cp_title"
-            android:padding="12dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="更多"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:clickable="true" android:focusable="true"/>
-    </LinearLayout>
-
-    <!-- 内容区：与设置页一致 16dp 内边距 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:padding="16dp"
-        android:background="@color/cp_bg">
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center"
-            android:text="@string/app_name"
-            android:textSize="36dp"
-            android:textStyle="bold"
-            android:textColor="@color/cp_title" />
-
-        <TextView
-            android:id="@+id/tv_author"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="初心丶CX"
-            android:textSize="12dp"
-            android:textColor="@color/cp_hint_dark"
-            android:gravity="center" />
-
-        <!-- 首页独立加号入口：保留原有 44dp 按钮高度与外边距；只收紧内部两行文字的视觉间距。 -->
-        <LinearLayout
-            android:id="@+id/btn_add_role"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:layout_marginBottom="12dp"
-            android:orientation="vertical"
-            android:gravity="center"
-            android:minHeight="0dp"
-            android:paddingTop="0dp"
-            android:paddingBottom="0dp"
-            android:background="@drawable/bg_btn_outline"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="素材包管理">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:paddingTop="0dp"
-                android:paddingBottom="0dp"
-                android:layout_marginTop="0dp"
-                android:layout_marginBottom="0dp"
-                android:text="+/-"
-                android:translationY="2dp"
-                android:textSize="22sp"
-                android:textStyle="normal"
-                android:textColor="@color/cp_btn_outline_text"/>
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:includeFontPadding="false"
-                android:paddingTop="0dp"
-                android:paddingBottom="0dp"
-                android:layout_marginTop="0dp"
-                android:layout_marginBottom="0dp"
-                android:text="创建/导入/编辑 素材包和角色"
-                android:translationY="-3dp"
-                android:textSize="8sp"
-                android:textColor="@color/cp_note"/>
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/cp_bg">
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
+    <LinearLayout android:id="@+id/top_bar" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center_vertical"
+        android:layout_marginHorizontal="@dimen/cp_page_margin" android:layout_marginTop="8dp"
+        android:background="@drawable/cp_hero" android:paddingStart="12dp" android:paddingEnd="4dp"
+        android:paddingVertical="@dimen/home_brand_padding">
+        <ImageView android:layout_width="@dimen/home_mark" android:layout_height="@dimen/home_mark"
+            android:src="@drawable/app_icon" android:background="@drawable/cp_mark_mask"
+            android:clipToOutline="true" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginStart="11dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="@string/app_name" android:textSize="24sp" android:textStyle="bold"
+                android:includeFontPadding="false" android:textColor="@color/cp_title"
+                android:drawableEnd="@drawable/cp_home_stars" android:drawablePadding="4dp"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp"
+                android:autoSizeMaxTextSize="24sp" android:autoSizeStepGranularity="1sp"/>
+            <TextView android:id="@+id/tv_author" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="初心丶CX"
+                android:textSize="12sp" android:maxLines="1" android:textColor="@color/cp_sub"/>
+            <TextView android:id="@+id/home_version" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textColor="@color/cp_sub"
+                android:textSize="11sp" android:fontFamily="sans-serif-condensed"
+                android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="11sp" android:autoSizeStepGranularity="1sp"/>
         </LinearLayout>
-
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/role_list"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
-            android:scrollbars="vertical"
-            android:clipToPadding="false" />
+        <ImageButton android:id="@+id/home_settings" style="@style/PanelIcon"
+            android:src="@drawable/ic_cp_settings" android:contentDescription="全局设置"/>
+        <ImageButton android:id="@+id/btn_menu" style="@style/PanelIcon"
+            android:src="@drawable/ic_more" android:contentDescription="更多"/>
     </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:paddingHorizontal="@dimen/cp_page_margin">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="角色" android:textColor="@color/cp_title" android:textSize="17sp" android:textStyle="bold"/>
+        <TextView android:id="@+id/home_summary" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginHorizontal="8dp"
+            android:textSize="12sp" android:textColor="@color/cp_sub" android:maxLines="1" android:ellipsize="end"/>
+        <LinearLayout android:id="@+id/btn_add_role" android:layout_width="wrap_content" android:layout_height="48dp"
+            android:gravity="center" android:focusable="true" android:contentDescription="创建角色"
+            android:background="?attr/selectableItemBackground">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="＋ 创建角色" android:textColor="@color/cp_accent" android:textSize="14sp" android:textStyle="bold"/>
+        </LinearLayout>
+    </LinearLayout>
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/role_list" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:paddingHorizontal="@dimen/cp_page_margin"
+        android:scrollbars="vertical" android:clipToPadding="false"/>
 </LinearLayout>

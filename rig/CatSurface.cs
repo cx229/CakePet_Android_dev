@@ -234,7 +234,7 @@ internal sealed partial class CatSurface
                 if(overlay&&pose.HasBody)cat.Overlay(true);
                 return [];
             }
-            using var pawMask=(look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.PetalCollar||look.StarCollar||look.CrescentCollar||look.StarCape||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
+            using var pawMask=(look.TrailScarf||look.TravelerPendant||look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.PetalCollar||look.StarCollar||look.CrescentCollar||look.StarCape||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
             cat.collarPawMask=pawMask;
             cat.Layers(form,pack,-1);
             if(pose.HasBody)
@@ -726,7 +726,8 @@ internal sealed partial class CatSurface
         }
         if(pose.Fur<=.25f)
         {
-            if(look.Wolf)ShapedCheeks(c.Points,[0,4,20,15,1,4,16,11,0,6,4,0]);
+            if(look.Trailblazer)ShapedCheeks(c.Points,[0,1,5,25,13,1,16,9,4,1,0,0]);
+            else if(look.Wolf)ShapedCheeks(c.Points,[0,4,20,15,1,4,16,11,0,6,4,0]);
             // Two low cheek corners, without the whisker strokes of the wolf face.
             else if(look.Robin)ShapedCheeks(c.Points,[0,4,18,8,0,3,22,13,5,1,0,0]);
             else if(look.Ranger)ShapedCheeks(c.Points,[0,3,26,13,0,7,22,11,1,8,3,0]);
@@ -814,6 +815,7 @@ internal sealed partial class CatSurface
             g.DrawLine(thin,OffsetRoot(a,-6,0),OffsetRoot(a,4,-1));
         }
         }
+        if(look.TrailScarf)TrailScarf(c.Points);
         if(look.Wolf||look.Visor)WolfAccessories();
         if(look.Coffee||look.Shades)CoffeeAccessories();
         if(look.EarTag)EarTag(edgeR,bones[7]);
@@ -826,8 +828,11 @@ internal sealed partial class CatSurface
         if(look.IceFlower)IceFlower();
         if(look.Caramel)CaramelWhiskers(c.Points);
         if(look.RubyDrop)RubyDrop();
-        if(look.RangerHat)RangerHat();
-        if(look.CrescentCollar)CrescentCollar(c.Points);
+        if(look.SilkHat)SilkHat();
+        else if(look.RangerHat)RangerHat();
+        if(look.Xiao&&!look.SilkHat&&!look.RangerHat)JadeCurl();
+        if(look.TravelerPendant)TravelerCharm(c.Points);
+        else if(look.CrescentCollar)CrescentCollar(c.Points);
         else if(look.StarCape)StarCape(c.Points);
         else if(look.StarCollar)StarCollar(c.Points);
         else if(look.PetalCollar)PetalCollar(c.Points);
@@ -845,7 +850,8 @@ internal sealed partial class CatSurface
         }
         for(int j=8;j<=9;j++)Eye(j);
         if(look.StarPatch)StarPatch(c.Points);
-        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan&&!look.Caramel&&!look.March&&!look.Robin&&!look.Ranger)
+        bool noRestingMouth=look.Trailblazer||look.Xiao||look.Wanderer||look.Klein||look.Caramel||look.March||look.Robin||look.Ranger;
+        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan&&!noRestingMouth)
         {
             if(look.Nuomi)
                 g.DrawLines(fine,new[]{At(10,-12,0),At(10,0,-15),At(10,12,0)});
@@ -884,7 +890,7 @@ internal sealed partial class CatSurface
             if(pose.Has("feed"))return;
         }
         // Only show a mouth during bites and chewing for these two faces.
-        if((look.Nuomi||look.Coffee||look.Caramel||look.March||look.Robin||look.Ranger||look.Mint)&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
+        if((look.Nuomi||look.Coffee||noRestingMouth||look.Mint)&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
         if(pose.Mouth>.01f&&!pose.Has("catch"))
         {
             var m=pose.Mouth;
@@ -948,6 +954,7 @@ internal sealed partial class CatSurface
             geometry(j-10,eyeTransform.Elements,126,144);
         }
         if(j==9&&look.StarPatch){g.Restore(state);return;}
+        if(look.EyeStyle is "stelle" or "caelus")g.TranslateTransform(j==8?-11:11,0);
         if(look.EyeStyle=="song")g.TranslateTransform(j==8?-6:6,0);
         var settings=pose.Eyes?.ForJoint(j);
         var style=Expression(j,settings);
@@ -962,7 +969,10 @@ internal sealed partial class CatSurface
         g.ScaleTransform(1-(look.EyeStyle is "wolf" or "snow" ? .03f : .04f)*far,1);
         using var glint=new SolidBrush(look.Glint);
         {
-            if(look.EyeStyle=="ranger")RangerEye(j,open,style);
+            if(look.EyeStyle is "stelle" or "caelus")TrailEye(j,open,style,iris,pupilInk);
+            else if(look.EyeStyle=="ring")RingEye(open);
+            else if(look.EyeStyle is "amber" or "indigo" or "storybook")TravelerEye(j,open,style,iris,pupilInk);
+            else if(look.EyeStyle=="ranger")RangerEye(j,open,style);
             else if(look.EyeStyle=="song")SongEye(j,open,style);
             else if(look.EyeStyle=="bicolor")BicolorEye(j,open,style);
             else if(look.EyeStyle=="marchStar")MarchEye(j,open,style);

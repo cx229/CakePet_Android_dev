@@ -14,7 +14,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="默认值与阈值"
-        android:textSize="11sp"
+        android:textSize="13sp"
         android:textColor="@color/cp_title"
         android:background="?attr/selectableItemBackground" />
 </LinearLayout>

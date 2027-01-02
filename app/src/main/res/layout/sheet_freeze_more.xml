@@ -1,57 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/freezemore_root"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <!-- 左上角返回 -->
-    <TextView android:id="@+id/fm_back" android:layout_width="match_parent"
-        android:layout_height="48dp" android:gravity="center_vertical"
-        android:text="‹ 返回" android:textSize="15dp" android:textColor="@color/cp_sub"/>
-
-    <!-- 第一行：定格-咔嚓 -->
-    <TextView android:id="@+id/freeze_snap" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="定格-咔嚓" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-    <!-- 第二行：定格-归位 + 定格-清空（全部定格重置位置/清除所有） -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:overScrollMode="ifContentScrolls">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_margin="4dp">
-        <TextView android:id="@+id/freeze_reset" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginEnd="4dp"
-            android:text="定格-归位" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/freeze_clear" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginStart="4dp"
-            android:text="定格-清空" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
+        android:orientation="vertical" android:paddingHorizontal="10dp" android:paddingTop="4dp"
+        android:paddingBottom="10dp">
+        <TextView android:id="@+id/fm_back" style="@style/CakeSheetHeading" android:drawableStart="@drawable/ic_back" android:text="管理定格"/>
+        <LinearLayout style="@style/EdgeRow">
+            <LinearLayout android:id="@+id/freeze_snap" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_camera"
+                    android:background="@drawable/cp_sky" android:tint="@color/cp_sky_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="拍照定格"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/freeze_reset" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_home"
+                    android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="全部归位"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fm_settings" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_settings"/>
+                <TextView style="@style/PanelToolLabel" android:text="角色设置"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout style="@style/EdgeRow">
+            <Switch android:id="@+id/sw_freezeinteract" style="@style/PanelSwitch" android:text="拖动定格"/>
+            <TextView android:id="@+id/freeze_clear" style="@style/CakeAction.Danger" android:text="清空定格"/>
+        </LinearLayout>
     </LinearLayout>
-
-    <!-- 第三行：定格-交互开关 -->
-    <LinearLayout android:id="@+id/menu_switch_freezeinteract" android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal"
-        android:gravity="center" android:background="@drawable/cell_bg"
-        android:layout_margin="4dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="定格-交互" android:textSize="16dp" android:textColor="@color/cp_title"/>
-        <Switch android:id="@+id/sw_freezeinteract" android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:thumbTint="@color/switch_black_selector"
-            android:trackTint="@color/switch_black_selector"
-            android:clickable="false" android:focusable="false"/>
-    </LinearLayout>
-
-    <!-- 第四行：设置（打开主设置） -->
-    <TextView android:id="@+id/fm_settings" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="设置" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-</LinearLayout>
+</ScrollView>

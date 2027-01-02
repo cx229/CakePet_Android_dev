@@ -48,7 +48,7 @@ object UnifiedOptionMenu {
             })
             layout.addView(TextView(ctx).apply {
                 text = label
-                textSize = 11f
+                textSize = 13f
                 gravity = Gravity.CENTER_VERTICAL
                 setTextColor(ctx.getColor(if (label in danger) R.color.cp_danger else R.color.cp_title))
                 setPadding(dp(16), 0, dp(16), 0)

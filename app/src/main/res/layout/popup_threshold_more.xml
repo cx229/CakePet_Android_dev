@@ -14,14 +14,14 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="恢复用户默认"
-        android:textSize="11sp"
+        android:textSize="13sp"
         android:textColor="@color/cp_title"
         android:background="?attr/selectableItemBackground" />
 
     <View
         android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/cp_subtle" />
+        android:layout_height="1px"
+        android:background="@color/cp_divider" />
 
     <TextView
         android:id="@+id/item_reset_system"
@@ -31,7 +31,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="重置系统默认值与阈值"
-        android:textSize="11sp"
+        android:textSize="13sp"
         android:textColor="@color/cp_title"
         android:background="?attr/selectableItemBackground" />
 </LinearLayout>

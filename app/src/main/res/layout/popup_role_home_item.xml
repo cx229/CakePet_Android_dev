@@ -27,6 +27,6 @@
         android:paddingEnd="16dp"
         android:text="删除"
         android:textSize="14sp"
-        android:textColor="#C0392B"
+        android:textColor="@color/cp_danger"
         android:background="?attr/selectableItemBackground" />
 </LinearLayout>

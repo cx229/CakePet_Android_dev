@@ -1250,7 +1250,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             insetTop = 0
             insetBottom = 0
             cornerRadius = px(14)
-            strokeWidth = px(1)
+            strokeWidth = 0
             strokeColor = android.content.res.ColorStateList.valueOf(
                 getColor(R.color.cp_btn_outline_stroke))
             backgroundTintList = android.content.res.ColorStateList.valueOf(
@@ -1297,16 +1297,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         card.addView(ImageView(this).apply {
             setImageResource(iconRes)
-            imageTintList = android.content.res.ColorStateList.valueOf(getColor(if (danger) R.color.cp_danger else R.color.cp_note))
+            setBackgroundResource(if (danger) R.drawable.cp_warning else R.drawable.cp_soft)
+            setPadding(px(7), px(7), px(7), px(7))
+            imageTintList = android.content.res.ColorStateList.valueOf(getColor(if (danger) R.color.cp_danger else R.color.cp_accent))
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = null
-        }, LinearLayout.LayoutParams(px(22), px(22)).apply { rightMargin = px(12) })
+        }, LinearLayout.LayoutParams(px(34), px(34)).apply { rightMargin = px(12) })
         val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val heading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heading.addView(text(title, 16f).apply {
+        heading.addView(text(title, 15f).apply {
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
             setPadding(0, 0, 0, 0)
             if (danger) setTextColor(getColor(R.color.cp_danger))
         })
@@ -1491,7 +1494,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 strokeWidth=0
                 backgroundTintList=android.content.res.ColorStateList.valueOf(if(!main)colors.soft
                     else if(confirmLabel=="删除")getColor(R.color.cp_danger) else colors.fill)
-                setTextColor(if(main)android.graphics.Color.WHITE else colors.accent)
+                setTextColor(if(main) colors.onFill else colors.accent)
             }
         }
         frame.findViewById<TextView>(R.id.btn_negative).apply {
@@ -1928,7 +1931,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             return
         }
         val publish=ui.chip("保存 ▾",true){saveOptions()}.apply {
-            background=studioShape(ui.fill,px(16));setTextColor(android.graphics.Color.WHITE)
+            background=studioShape(ui.fill,px(12));setTextColor(ui.onFill)
             contentDescription="保存形象"
         }
         val links=mutableMapOf<String,MutableSet<String>>()
@@ -5521,8 +5524,8 @@ open class RolePackEditorActivity : AppCompatActivity() {
             },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(4) })
             disabledClick?.let { action ->
                 row.addView(v2Text("禁用",10f).apply {
-                    setTextColor(android.graphics.Color.WHITE)
-                    background=android.graphics.drawable.GradientDrawable().apply { setColor(0xffb3261e.toInt()); cornerRadius=px(3).toFloat() }
+                    setTextColor(getColor(R.color.cp_danger))
+                    background=android.graphics.drawable.GradientDrawable().apply { setColor(getColor(R.color.cp_danger_soft)); cornerRadius=px(6).toFloat() }
                     setPadding(px(4),px(2),px(4),px(2))
                     setOnClickListener { action() }
                 },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(5) })
@@ -5699,7 +5702,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(target!=null) {
                     oldForeground=target.foreground
                     target.foreground=android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius=px(12).toFloat(); setColor(0x1833AA66); setStroke(px(2),0xFF32965D.toInt())
+                        cornerRadius=px(12).toFloat(); setColor(0x1833AA66); setStroke(px(2),getColor(R.color.cp_mint_ink))
                     }
                 }
             } else if(target!=null && source?.key!=null &&
@@ -5982,7 +5985,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val row=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             gravity=Gravity.CENTER_VERTICAL
-            setPadding(px(2),0,px(2),0)
+            setPadding(px(6),0,px(2),0)
+            if (expanded) setBackgroundResource(R.drawable.cp_soft)
+            contentDescription = title + if (expanded) "，已展开" else "，已收起"
             setOnClickListener { toggle() }
         }
         val body=LinearLayout(this).apply {
@@ -5997,7 +6002,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 gravity=Gravity.CENTER_VERTICAL
                 setTextColor(getColor(R.color.cp_note))
             },LinearLayout.LayoutParams(px(14),-2))
-            addView(v2Text(title,titleSize).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END },LinearLayout.LayoutParams(-2,-2))
+            addView(v2Text(title,titleSize).apply { if (expanded) setTextColor(getColor(R.color.cp_accent)); maxLines=1; ellipsize=TextUtils.TruncateAt.END },LinearLayout.LayoutParams(-2,-2))
             if(help!=null) addView(v2HelpIcon(title,help),LinearLayout.LayoutParams(px(26),px(28)))
             addView(v2CompactNote(count).apply { maxLines=1 },LinearLayout.LayoutParams(-2,-2).apply {
                 leftMargin=px(if(help!=null) 2 else 5)
@@ -10953,7 +10958,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                     target.foreground = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = px(12).toFloat()
                         setColor(0x1833AA66)
-                        setStroke(px(2), 0xFF32965D.toInt())
+                        setStroke(px(2), getColor(R.color.cp_mint_ink))
                     }
                 }
             } else if (target != null && android.os.SystemClock.uptimeMillis() - hoverSince >= 550) {

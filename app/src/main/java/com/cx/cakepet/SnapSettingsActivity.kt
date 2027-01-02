@@ -224,11 +224,11 @@ class SnapSettingsActivity : AppCompatActivity() {
         private val pad = (16 * resources.displayMetrics.density).toInt()
         private val inset = (28 * resources.displayMetrics.density).toInt()
         private val paintFrame = android.graphics.Paint().apply {
-            color = 0xFF888888.toInt(); style = android.graphics.Paint.Style.STROKE
+            color = context.getColor(R.color.cp_note); style = android.graphics.Paint.Style.STROKE
             strokeWidth = 2f * resources.displayMetrics.density; isAntiAlias = true
         }
         private val paintGuide = android.graphics.Paint().apply {
-            color = 0xFF4A90E2.toInt(); style = android.graphics.Paint.Style.STROKE
+            color = context.getColor(R.color.cp_sky_ink); style = android.graphics.Paint.Style.STROKE
             strokeWidth = 2f * resources.displayMetrics.density; isAntiAlias = true
             pathEffect = android.graphics.DashPathEffect(floatArrayOf(8f, 6f), 0f)
         }

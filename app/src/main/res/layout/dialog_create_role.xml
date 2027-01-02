@@ -1,0 +1,43 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/menu_bg_popup" android:padding="12dp"
+    android:focusableInTouchMode="true">
+    <LinearLayout style="@style/EdgeRow" android:paddingHorizontal="4dp" android:layout_marginBottom="6dp">
+        <TextView android:id="@+id/create_heading" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:text="创建角色" android:textColor="@color/cp_title"
+            android:textStyle="bold" android:textSize="18sp"/>
+        <TextView android:id="@+id/create_selection" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:maxWidth="156dp" android:maxLines="1"
+            android:ellipsize="end" android:textSize="12sp" android:textColor="@color/cp_accent"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/create_tabs" style="@style/EdgeRow" android:background="@drawable/cell_bg"
+        android:layout_marginHorizontal="3dp" android:layout_marginBottom="5dp">
+        <TextView android:id="@+id/create_stock" style="@style/EdgeTab" android:text="预装角色"/>
+        <TextView android:id="@+id/create_mine" style="@style/EdgeTab" android:text="我的素材包"/>
+    </LinearLayout>
+    <androidx.recyclerview.widget.RecyclerView android:id="@+id/create_sources"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:overScrollMode="ifContentScrolls" android:scrollbars="vertical"/>
+    <TextView android:id="@+id/create_error" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:padding="4dp" android:visibility="gone" android:textSize="12sp" android:textColor="@color/cp_danger"
+        android:maxLines="2" android:ellipsize="end" android:accessibilityLiveRegion="polite"/>
+    <LinearLayout style="@style/EdgeRow" android:layout_marginTop="5dp">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="5" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_margin="3dp">
+            <TextView android:id="@+id/create_name_label" style="@style/CreateRoleCaption" android:labelFor="@id/create_name"
+                android:text="角色名称"/>
+            <EditText android:id="@+id/create_name" style="@style/CreateRoleInput" android:imeOptions="actionNext"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/create_short_group" android:layout_width="0dp" android:layout_weight="3"
+            android:layout_height="wrap_content" android:orientation="vertical" android:layout_margin="3dp">
+            <TextView style="@style/CreateRoleCaption" android:labelFor="@id/create_short" android:text="角色简称"/>
+            <EditText android:id="@+id/create_short" style="@style/CreateRoleInput" android:imeOptions="actionDone"/>
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout style="@style/EdgeRow" android:layout_marginTop="4dp">
+        <TextView android:id="@+id/create_cancel" style="@style/CakeAction" android:text="取消"/>
+        <TextView android:id="@+id/create_confirm" style="@style/CakeAction.Primary" android:layout_weight="1.6"
+            android:background="@drawable/create_role_primary" android:textColor="@color/cp_btn_primary_text"
+            android:text="创建角色"/>
+    </LinearLayout>
+</LinearLayout>

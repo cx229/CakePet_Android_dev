@@ -1,108 +1,37 @@
-<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:background="@drawable/bg_btn_outline"
-    android:clickable="true"
-    android:focusable="true"
-    android:longClickable="true"
-    android:padding="12dp"
-    android:layout_marginBottom="12dp">
-
-    <!-- 顶部行：预览图 + 名称/状态 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <ImageView
-            android:id="@+id/role_thumb"
-            android:layout_width="64dp"
-            android:layout_height="64dp"
-            android:scaleType="fitCenter"
-            android:background="@drawable/bg_thumb_border"
-            android:clipToOutline="true"
-            android:padding="4dp"
-            android:layout_marginEnd="12dp"/>
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-            <TextView
-                android:id="@+id/role_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="18sp"
-                android:textStyle="bold"
-                android:textColor="@color/cp_title"/>
-            <TextView
-                android:id="@+id/role_status"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textSize="13sp"
-                android:textColor="@color/cp_hint_dark"
-                android:layout_marginTop="4dp"/>
+    xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp"
+    android:layout_marginBottom="11dp" android:background="@drawable/card_bg"
+    android:foreground="@drawable/settings_row_ripple" android:clickable="true"
+    android:focusable="true" android:longClickable="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <ImageView android:id="@+id/role_thumb" android:layout_width="84dp" android:layout_height="@dimen/cp_home_portrait"
+            android:background="@drawable/cp_sky" android:clipToOutline="true" android:scaleType="fitCenter"
+            android:padding="3dp" android:layout_marginEnd="12dp"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:id="@+id/role_name" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textStyle="bold" android:textSize="17sp" android:textColor="@color/cp_title" android:maxLines="2" android:ellipsize="end"/>
+            <TextView android:id="@+id/role_credit" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="@dimen/cp_caption_size" android:textColor="@color/cp_note" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/role_status" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" android:textSize="11sp" android:textStyle="bold"
+                android:paddingHorizontal="9dp" android:paddingVertical="2dp"/>
         </LinearLayout>
-
+        <ImageView android:layout_width="26dp" android:layout_height="40dp" android:src="@drawable/ic_edge_grip"
+            android:scaleType="center" android:tint="@color/icon_chevron" android:contentDescription="长按卡片拖动排序"/>
     </LinearLayout>
-
-    <!-- 召回隐藏时，召唤自动占满设置左侧的空间。 -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginTop="12dp">
-        <Button
-            android:id="@+id/btn_recall"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:paddingHorizontal="4dp"
-            android:minWidth="0dp"
-            android:layout_weight="1.7"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:visibility="gone"
-            android:text="召回"
-            android:textColor="@color/cp_btn_outline_text"
-            app:backgroundTint="@color/cp_btn_dark_bg"
-            app:strokeColor="@color/cp_btn_outline_stroke"
-            app:strokeWidth="1.5dp"
-            app:cornerRadius="14dp"
-            android:layout_marginEnd="6dp"/>
-        <Button
-            android:id="@+id/btn_summon"
-            android:layout_width="0dp"
-            android:layout_height="46dp"
-            android:paddingHorizontal="4dp"
-            android:minWidth="0dp"
-            android:layout_weight="1"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="召唤"
-            android:textColor="@color/cp_btn_outline_text"
-            app:backgroundTint="@color/cp_btn_dark_bg"
-            app:strokeColor="@color/cp_btn_outline_stroke"
-            app:strokeWidth="1.5dp"
-            app:cornerRadius="14dp"/>
-        <Button
-            android:id="@+id/btn_settings"
-            android:layout_width="64dp"
-            android:layout_height="46dp"
-            android:paddingHorizontal="4dp"
-            android:minWidth="0dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="设置"
-            android:textColor="@color/cp_btn_outline_text"
-            app:backgroundTint="@color/cp_btn_dark_bg"
-            app:strokeColor="@color/cp_btn_outline_stroke"
-            app:strokeWidth="1.5dp"
-            app:cornerRadius="14dp"
-            android:layout_marginStart="6dp"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="9dp" android:gravity="center_vertical">
+        <Button android:id="@+id/btn_recall" android:layout_width="0dp" android:layout_weight="1.7"
+            android:layout_height="wrap_content" android:minHeight="@dimen/cp_action_height" android:visibility="gone"
+            android:layout_marginEnd="8dp" android:insetTop="0dp" android:insetBottom="0dp" android:text="召回"
+            android:textColor="@color/cp_btn_primary_text" app:backgroundTint="@color/cp_btn_primary_bg" app:cornerRadius="@dimen/cp_radius_control"/>
+        <Button android:id="@+id/btn_summon" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:minHeight="@dimen/cp_action_height"
+            android:insetTop="0dp" android:insetBottom="0dp" android:text="召唤" android:textColor="@color/cp_btn_primary_text"
+            app:backgroundTint="@color/cp_btn_primary_bg" app:cornerRadius="@dimen/cp_radius_control"/>
+        <ImageButton android:id="@+id/btn_settings" android:layout_width="44dp" android:layout_height="44dp"
+            android:layout_marginStart="4dp" android:contentDescription="角色设置" android:src="@drawable/ic_cp_settings"
+            android:tint="@color/cp_sub" android:background="?attr/selectableItemBackgroundBorderless"/>
     </LinearLayout>
 </LinearLayout>

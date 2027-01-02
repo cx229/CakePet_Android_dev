@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:maxWidth="420dp"
         app:cardBackgroundColor="@color/cp_card_bg"
-        app:cardCornerRadius="24dp"
+        app:cardCornerRadius="@dimen/cp_radius_card"
         app:cardElevation="6dp"
         app:contentPadding="0dp">
 

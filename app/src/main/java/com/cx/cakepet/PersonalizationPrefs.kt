@@ -1,10 +1,24 @@
 package com.cx.cakepet
 
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
 
 /** App-wide presentation preferences, independent from any role's material or behavior. */
 object PersonalizationPrefs {
     private const val FILE = "cakepet_personalization"
+    private const val THEME = "theme"
+    internal val modes = listOf(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        AppCompatDelegate.MODE_NIGHT_NO, AppCompatDelegate.MODE_NIGHT_YES)
+
+    internal fun theme(context: Context): Int? = prefs(context).getInt(THEME, Int.MIN_VALUE).takeIf { it in modes }
+
+    internal fun setTheme(context: Context, mode: Int) {
+        require(mode in modes)
+        prefs(context).edit().putInt(THEME, mode).apply()
+        AppCompatDelegate.setDefaultNightMode(mode)
+        PetService.instance?.refreshOverlayTheme()
+    }
+
     private const val SPAWN = "summon_position"
     private const val PREVIEW_SOURCE = "preview_source"
     private const val PAT = "preview_pat"
@@ -27,8 +41,18 @@ object PersonalizationPrefs {
             .putFloat("edge_position", dock.position).apply()
     }
 
+    internal fun edgeHeight(context: Context, key: String) =
+        prefs(context).getFloat("edge_height_$key", 0f).takeIf { it > 0f && it <= 1f }
+
+    internal fun saveEdgeHeight(context: Context, key: String, fraction: Float?) {
+        val editor = prefs(context).edit()
+        if (fraction == null) editor.remove("edge_height_$key")
+        else editor.putFloat("edge_height_$key", fraction)
+        editor.apply()
+    }
+
     fun singleCrossRoleThinking(context: Context): Boolean =
-        prefs(context).getBoolean(SINGLE_CROSS_ROLE_THINKING, false)
+        prefs(context).getBoolean(SINGLE_CROSS_ROLE_THINKING, true)
 
     fun setSingleCrossRoleThinking(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(SINGLE_CROSS_ROLE_THINKING, enabled).apply()

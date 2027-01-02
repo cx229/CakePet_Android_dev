@@ -1,53 +1,184 @@
-<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:orientation="vertical" android:background="@drawable/menu_bg_popup"
-    android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingHorizontal="10dp" android:paddingBottom="10dp">
-
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical">
-        <LinearLayout android:id="@+id/edge_header" android:layout_width="0dp"
-            android:layout_weight="1" android:layout_height="wrap_content"
-            android:minHeight="50dp" android:paddingStart="6dp"
-            android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/edge_title" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:textSize="16sp"
-                android:textStyle="bold" android:textColor="@color/cp_title"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="10dp" android:text="拖动移位"
-                android:textSize="12sp" android:textColor="@color/cp_sub"/>
-        </LinearLayout>
-        <ImageButton android:id="@+id/edge_close" android:contentDescription="收起快捷菜单"
-            android:layout_width="44dp" android:layout_height="44dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:src="@drawable/ic_dialog_close" android:tint="@color/cp_sub"/>
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:paddingHorizontal="8dp" android:paddingBottom="1dp">
+    <LinearLayout style="@style/EdgeRow">
+        <TextView android:id="@+id/edge_header" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:minHeight="42dp" android:gravity="center_vertical"
+            android:textSize="15sp" android:textStyle="bold" android:textColor="@color/cp_title"
+            android:drawableStart="@drawable/ic_edge_grip" android:drawablePadding="4dp"
+            android:drawableTint="@color/cp_sub" android:text="CakePet" android:maxLines="1" android:ellipsize="end" android:contentDescription="CakePet，长按拖动侧边栏"/>
+        <FrameLayout android:id="@+id/edge_resize_top" android:layout_width="54dp" android:layout_height="42dp"
+            android:contentDescription="拖动调整高度，双击恢复自动高度">
+            <View android:layout_width="36dp" android:layout_height="4dp" android:layout_gravity="center"
+                android:background="@drawable/cp_soft" android:backgroundTint="@color/switch_off_thumb"/>
+        </FrameLayout>
+        <ImageButton android:id="@+id/edge_settings" style="@style/PanelIcon"
+            android:src="@drawable/ic_cp_settings" android:contentDescription="全局设置"/>
+        <ImageButton android:id="@+id/edge_close" style="@style/PanelIcon"
+            android:src="@drawable/ic_dialog_close" android:contentDescription="收起侧边栏"/>
     </LinearLayout>
-
-    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:overScrollMode="ifContentScrolls">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="horizontal">
-                <TextView android:id="@+id/edge_quiet" style="@style/EdgeAction"
-                    android:background="@drawable/bg_btn_primary"
-                    android:textColor="@color/cp_btn_primary_text" />
-                <TextView android:id="@+id/edge_clear" style="@style/EdgeAction"
-                    android:text="清空食物" />
+    <LinearLayout style="@style/EdgeRow" android:layout_marginBottom="4dp" android:background="@drawable/cell_bg">
+        <TextView android:id="@+id/edge_quick_tab" style="@style/EdgeTab" android:text="快捷"/>
+        <TextView android:id="@+id/edge_roles_tab" style="@style/EdgeTab" android:text="角色"/>
+        <TextView android:id="@+id/edge_switch_tab" style="@style/EdgeTab" android:text="开关"/>
+        <TextView android:id="@+id/edge_more_tab" style="@style/EdgeTab" android:text="更多"/>
+    </LinearLayout>
+    <ScrollView android:id="@+id/edge_scroll" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:overScrollMode="ifContentScrolls">
+        <FrameLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <LinearLayout android:id="@+id/edge_quick" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical">
+                <LinearLayout style="@style/EdgeRow">
+                    <LinearLayout android:id="@+id/edge_feed" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_feed"
+                            android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
+                        <TextView style="@style/PanelToolLabel" android:text="随机投食"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_home" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_home"
+                            android:background="@drawable/cp_sky" android:tint="@color/cp_sky_ink"/>
+                        <TextView style="@style/PanelToolLabel" android:text="全部归位"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_hide" style="@style/PanelTool" android:contentDescription="隐藏全部角色及其食物、定格和碎碎念">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_hide"/>
+                        <TextView style="@style/PanelToolLabel" android:text="全部隐藏"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_show" style="@style/PanelTool" android:contentDescription="显示全部角色及其食物、定格和碎碎念">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_show"
+                            android:background="@drawable/cp_apricot" android:tint="@color/cp_apricot_ink"/>
+                        <TextView style="@style/PanelToolLabel" android:text="全部显示"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <LinearLayout android:id="@+id/edge_motion" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_move"/>
+                        <TextView style="@style/PanelToolLabel" android:text="移动"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_pass" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_pass"/>
+                        <TextView style="@style/PanelToolLabel" android:text="点击穿透"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_quiet" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_quiet"/>
+                        <TextView style="@style/PanelToolLabel" android:text="免打扰"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_clear" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_clear"
+                            android:background="@drawable/cp_warning" android:tint="@color/cp_danger"/>
+                        <TextView style="@style/PanelToolLabel" android:text="清空食物"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <TextView android:id="@+id/edge_plus" style="@style/EdgeAction"
+                    android:layout_width="match_parent" android:layout_weight="0"
+                    android:text="＋  更多总开关" android:textColor="@color/cp_accent"/>
             </LinearLayout>
-            <TextView android:id="@+id/edge_note" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:paddingHorizontal="6dp"
-                android:paddingVertical="8dp" android:textSize="12sp" android:textColor="@color/cp_sub" />
-            <Switch android:id="@+id/edge_refresh" style="@style/EdgeSwitch" android:text="暂停食物刷新"/>
-            <Switch android:id="@+id/edge_forage" style="@style/EdgeSwitch" android:text="暂停自动觅食"/>
-            <Switch android:id="@+id/edge_thinking" style="@style/EdgeSwitch" android:text="隐藏碎碎念"/>
-            <Switch android:id="@+id/edge_pass" style="@style/EdgeSwitch" android:text="角色点击穿透"/>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="horizontal" android:layout_marginTop="6dp">
-                <TextView android:id="@+id/edge_role_size" style="@style/EdgeAction" android:text="各自大小"/>
-                <TextView android:id="@+id/edge_small" style="@style/EdgeAction" android:text="小尺寸"/>
-                <TextView android:id="@+id/edge_default" style="@style/EdgeAction" android:text="默认大小"/>
+            <LinearLayout android:id="@+id/edge_roles" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"/>
+            <LinearLayout android:id="@+id/edge_switches" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <LinearLayout style="@style/EdgeRow">
+                    <ImageButton android:id="@+id/edge_prev" style="@style/PanelIcon" android:rotation="180"
+                        android:src="@drawable/ic_chevron_right" android:contentDescription="上一个角色"/>
+                    <TextView android:id="@+id/edge_target" android:layout_width="0dp" android:layout_weight="1"
+                        android:layout_height="wrap_content" android:gravity="center" android:maxLines="1"
+                        android:ellipsize="end" android:textSize="13sp" android:textStyle="bold" android:textColor="@color/cp_title"/>
+                    <ImageButton android:id="@+id/edge_next" style="@style/PanelIcon"
+                        android:src="@drawable/ic_chevron_right" android:contentDescription="下一个角色"/>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <Switch android:id="@+id/edge_sw_move" style="@style/EdgeSwitch" android:text="移动"/>
+                    <Switch android:id="@+id/edge_sw_climb" style="@style/EdgeSwitch" android:text="攀岩"/>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <Switch android:id="@+id/edge_sw_leap" style="@style/EdgeSwitch" android:text="飞跃"/>
+                    <Switch android:id="@+id/edge_sw_attach" style="@style/EdgeSwitch" android:text="边缘吸附"/>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <Switch android:id="@+id/edge_sw_spawn" style="@style/EdgeSwitch" android:text="食物刷新"/>
+                    <Switch android:id="@+id/edge_sw_seek" style="@style/EdgeSwitch" android:text="自动觅食"/>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <Switch android:id="@+id/edge_sw_through" style="@style/EdgeSwitch" android:text="点击穿透"/>
+                    <Switch android:id="@+id/edge_sw_chat" style="@style/EdgeSwitch" android:text="碎碎念"/>
+                </LinearLayout>
             </LinearLayout>
-        </LinearLayout>
+            <LinearLayout android:id="@+id/edge_more" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                <TextView style="@style/EdgeSection" android:text="总开关"/>
+                <LinearLayout style="@style/EdgeRow">
+                    <LinearLayout android:id="@+id/edge_move" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_move"/>
+                        <TextView style="@style/PanelToolLabel" android:text="移动"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_climb" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_climb"/>
+                        <TextView style="@style/PanelToolLabel" android:text="攀岩"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_leap" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_leap"/>
+                        <TextView style="@style/PanelToolLabel" android:text="飞跃"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_gravity" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_gravity"/>
+                        <TextView style="@style/PanelToolLabel" android:text="重力"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow">
+                    <LinearLayout android:id="@+id/edge_snap" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_snap"/>
+                        <TextView style="@style/PanelToolLabel" android:text="边缘吸附"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_refresh" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_refresh"/>
+                        <TextView style="@style/PanelToolLabel" android:text="食物刷新"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_forage" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_forage"/>
+                        <TextView style="@style/PanelToolLabel" android:text="自动觅食"/>
+                    </LinearLayout>
+                    <LinearLayout android:id="@+id/edge_thinking" style="@style/PanelTool">
+                        <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_chat"/>
+                        <TextView style="@style/PanelToolLabel" android:text="碎碎念"/>
+                    </LinearLayout>
+                </LinearLayout>
+                <LinearLayout style="@style/EdgeRow" android:layout_marginTop="5dp">
+                    <TextView style="@style/EdgeSection" android:layout_width="0dp" android:layout_weight="1"
+                        android:paddingVertical="0dp" android:text="外观"/>
+                    <CheckBox android:id="@+id/edge_apply_role" style="@style/EdgeTarget" android:text="角色"/>
+                    <CheckBox android:id="@+id/edge_apply_food" style="@style/EdgeTarget" android:text="食物"/>
+                </LinearLayout>
+                <LinearLayout android:id="@+id/edge_appearance" android:orientation="vertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:padding="4dp" android:background="@drawable/cell_bg">
+                    <Switch android:id="@+id/edge_dim" style="@style/EdgeSwitch" android:layout_width="match_parent"
+                        android:layout_weight="0" android:textSize="12sp" android:layout_margin="0dp"
+                        android:paddingHorizontal="7dp" android:text="半透明"/>
+                    <LinearLayout style="@style/EdgeRow" android:background="@drawable/menu_bg_popup">
+                        <TextView android:id="@+id/edge_role_size" style="@style/EdgeTab" android:text="各自大小"/>
+                        <TextView android:id="@+id/edge_small" style="@style/EdgeTab" android:text="小尺寸"/>
+                        <TextView android:id="@+id/edge_default" style="@style/EdgeTab" android:text="默认大小"/>
+                    </LinearLayout>
+                    <LinearLayout style="@style/EdgeRow">
+                        <SeekBar android:id="@+id/edge_scale" android:layout_width="0dp" android:layout_weight="1"
+                            android:layout_height="40dp" android:max="25" android:progress="15"
+                            android:progressTint="@color/cp_accent" android:thumbTint="@color/cp_accent"
+                            android:contentDescription="缩放"/>
+                        <TextView android:id="@+id/edge_summary" android:layout_width="wrap_content" android:minWidth="42dp"
+                            android:layout_height="wrap_content" android:gravity="center" android:textSize="12sp"
+                            android:textColor="@color/cp_sub" android:layout_marginEnd="3dp"/>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
     </ScrollView>
+    <TextView android:id="@+id/edge_note" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="22dp" android:gravity="center" android:textSize="11sp"
+        android:textColor="@color/cp_sub" android:maxLines="1" android:ellipsize="end"
+        android:accessibilityLiveRegion="polite"/>
+    <FrameLayout android:id="@+id/edge_resize_bottom" android:layout_width="match_parent" android:layout_height="26dp"
+            android:contentDescription="拖动调整高度，双击恢复自动高度">
+            <View android:layout_width="36dp" android:layout_height="4dp" android:layout_gravity="center"
+                android:background="@drawable/cp_soft" android:backgroundTint="@color/switch_off_thumb"/>
+        </FrameLayout>
 </LinearLayout>

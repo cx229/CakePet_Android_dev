@@ -2,9 +2,7 @@ package com.cx.cakepet
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -15,13 +13,14 @@ import android.widget.TextView
 
 /**
  * 长按支鱼浮窗弹出的菜单（样式与 FreezeMenu / PetMenu 一致）：TYPE_APPLICATION_OVERLAY 浮窗。
- * 行1=标题“投喂”；行2=清除（本鱼）/清除全部；行3=投喂设置（跳转 FeedingSettingsActivity）。
+ * 归位、清除和投食设置均作用于该食物所属的角色。
  * 拖动给酥时鱼会直接消失（纯清除，不弹菜单），长按才弹此菜单。
  */
 class FishMenu(
     private val service: PetService,
     private val layer: PetService.FishLayer
 ) {
+    internal val roleId get() = layer.roleId
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: FrameLayout? = null
 
@@ -32,34 +31,14 @@ class FishMenu(
             flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-            gravity = Gravity.BOTTOM or Gravity.START
-            width = WindowManager.LayoutParams.MATCH_PARENT
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            width = minOf(service.getScreenBounds().width(), service.resources.getDimensionPixelSize(R.dimen.cp_sheet_max_width))
             height = WindowManager.LayoutParams.WRAP_CONTENT
         }
 
-    // 与 FreezeMenu 同：手动把夜间模式（系统 + 用户强制）应用到 inflate 用的 Context，
-    // 否则 Service 上下文 inflate 的浮窗不跟随夜间模式。
-    private fun nightAwareContext(): Context {
-        val cfg = service.currentConfig(layer.roleId)
-        val base = service
-        val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val night = when {
-            cfg.forceNightOn -> true
-            cfg.forceNightOff -> false
-            else -> systemNight
-        }
-        val cw = ContextThemeWrapper(base, R.style.Theme_CakePet)
-        val config = Configuration(base.resources.configuration)
-        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-            if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        cw.applyOverrideConfiguration(config)
-        return cw
-    }
-
     fun show() {
         if (root != null) return
-        val ctx = nightAwareContext()
+        val ctx = service.menuContext()
         root = FrameLayout(ctx).apply {
             setBackgroundResource(R.drawable.menu_bg)
             setOnTouchListener { _, event ->
@@ -86,10 +65,7 @@ class FishMenu(
 
     private fun buildMenu(ctx: Context): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_fish, null)
-        // 顶部：打开浮窗时宠物实时大小，格式「1.「酥」的大小 1.40x」
-        val scale = service.currentConfig(layer.roleId).scale
-        v.findViewById<TextView>(R.id.fish_scale).text =
-            "「%s」的大小 %.2fx".format(RoleStore.resolveShortName(service, layer.roleId), scale)
+        v.findViewById<TextView>(R.id.sheet_food_name).text = RoleStore.resolveShortName(service, layer.roleId) + " · 食物"
         // 投食-清除：仅本鱼，然后退出浮窗
         v.findViewById<View>(R.id.fish_clear).setOnClickListener {
             service.removeFish(layer); dismiss()
@@ -98,9 +74,9 @@ class FishMenu(
         v.findViewById<View>(R.id.fish_clear_all).setOnClickListener {
             service.clearAllFish(layer.roleId); dismiss()
         }
-        // 重置大小：把宠物大小恢复为用户默认值（所有分身共享、即时生效），退出浮窗
-        v.findViewById<View>(R.id.fish_reset_size).setOnClickListener {
-            service.resetPetScaleToDefault(layer.roleId); dismiss()
+        v.requireViewById<View>(R.id.fish_return).setOnClickListener {
+            service.resetAllFishToCenter(layer.roleId)
+            dismiss()
         }
         // 投食-刷新：投食随机掉落开关（即时生效）
         val swFr = v.findViewById<android.widget.Switch>(R.id.sw_feedrefresh)

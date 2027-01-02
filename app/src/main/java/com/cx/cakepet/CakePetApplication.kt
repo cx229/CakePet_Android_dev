@@ -33,6 +33,12 @@ class CakePetApplication : Application() {
         appCtx = this
         // Keep the APK template available for creation, but register only player-owned packs.
         RoleRegistry.init(this)
+        // Migrate the previous startup choice once. Summoning a different role
+        // must not change the application theme.
+        PersonalizationPrefs.theme(this)?.let {
+            AppCompatDelegate.setDefaultNightMode(it)
+            return
+        }
         val cfg = try {
             val firstRoleId = RoleStore.getHomeRoles(this).firstOrNull()?.instanceId
                 ?: RoleRegistry.PRESETS.firstOrNull()?.id
@@ -46,6 +52,6 @@ class CakePetApplication : Application() {
             cfg?.forceNightOff == true -> AppCompatDelegate.MODE_NIGHT_NO
             else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         }
-        AppCompatDelegate.setDefaultNightMode(mode)
+        PersonalizationPrefs.setTheme(this, mode)
     }
 }

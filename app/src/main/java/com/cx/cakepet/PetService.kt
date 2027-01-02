@@ -1,6 +1,5 @@
 package com.cx.cakepet
 
-import androidx.appcompat.app.AppCompatDelegate
 import kotlin.random.Random
 import android.app.Notification
 import android.app.NotificationChannel
@@ -124,9 +123,6 @@ class PetService : Service() {
     // 多实例：所有宠物实例集合（跨角色共存）。pets[0] 为主实例（调试浮层 / 菜单动作 / 体感方向基准）。
     private val pets = mutableListOf<PetInstance>()
 
-    // 上次生效的宠物数量，用于检测配置中 petCount 变化并触发重建
-    private var lastPetCount = 1
-
     // 定格显示层：长按菜单“定格-咔嚓”创建的纯展示浮窗（静态 Bitmap，不可点击、不拦截交互）。
     // 是否可拖动由全局开关 freezeDraggable 控制：关→NOT_TOUCHABLE（纯显示），开→可点击拖动。
     data class FreezeLayer(
@@ -145,6 +141,8 @@ class PetService : Service() {
         val time: Long = System.currentTimeMillis(),  // 投食（支鱼）掉落的时刻，供食物浮窗顶部展示
         val borderView: View? = null,   // 投喂边框开关开启时的红色真实窗口边框（NOT_TOUCHABLE）
         var expireRunnable: Runnable? = null,
+        var expiresAt: Long = 0L,
+        var remainingMs: Long = 0L,
         var frameAnchorX: Float = 0f,
         var frameAnchorY: Float = 0f,
         var animation: ImageModeManager.ModeClip? = null, // 每条食物自己的完整 Mode 播放位置
@@ -158,6 +156,15 @@ class PetService : Service() {
     ) {
         internal val queue by lazy { RigPlayback() }
     }
+    private var fishMenu: java.lang.ref.WeakReference<FishMenu>? = null
+    private var freezeMenu: java.lang.ref.WeakReference<FreezeMenu>? = null
+
+    private fun dismissRoleMenus(roleId: String) {
+        petMenu?.takeIf { it.roleId == roleId }?.dismiss()
+        fishMenu?.get()?.takeIf { it.roleId == roleId }?.dismiss()
+        freezeMenu?.get()?.takeIf { it.roleId == roleId }?.dismiss()
+    }
+
     private val fishLayers = mutableListOf<FishLayer>()
     private val fishFunctionEngines = mutableMapOf<ImageView, FunctionEngine>()
     // Stable window identities, independent of FishLayer.copy() and of other fingers.
@@ -355,8 +362,12 @@ class PetService : Service() {
     private fun openFreezeMenu(v: View) {
         val layer = freezeLayers.firstOrNull { it.iv === v } ?: return
         // 先把当前角色切到该定格层所属角色，菜单内 currentConfig()/updateConfig 才会落到正确角色。
+        if (edgeControls.isHidden(layer.roleId)) return
         syncRole(layer.roleId)
-        FreezeMenu(this, layer).show()
+        freezeMenu?.get()?.dismiss()
+        val menu = FreezeMenu(this, layer)
+        freezeMenu = java.lang.ref.WeakReference(menu)
+        menu.show()
     }
 
     /** 在指定位置创建一个静态 Bitmap 定格显示层（纯展示；可拖动性由【该角色】freezeDraggable 决定）。 */
@@ -392,7 +403,7 @@ class PetService : Service() {
         // 显示定格边框开关开启时，叠加红色真实窗口边框（调试用，不拦截交互）
         if (rc.freezeBorderShow) setFreezeBorder(layer, true)
         if (keyboardUp) { recalcBounds(); syncKeyboardAuxiliary(roleId, rc, true) }
-        else if (edgeControls.quiet) syncKeyboardAuxiliary(roleId, rc, false)
+        else if (edgeControls.isHidden(roleId) || edgeControls.passThrough) syncKeyboardAuxiliary(roleId, rc, false)
         edgeMenu?.raise()
     }
 
@@ -413,6 +424,7 @@ class PetService : Service() {
             x = layer.lp.x
             y = layer.lp.y
         }
+        bv.visibility = layer.iv.visibility
         try { windowManager.addView(bv, blp) } catch (_: Exception) {}
         return bv
     }
@@ -482,7 +494,8 @@ class PetService : Service() {
             layer.lp.flags = if (on) WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                              else WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             if (on) layer.iv.setOnTouchListener(freezeDragListener) else layer.iv.setOnTouchListener(null)
-            if (keyboardUp && roleCfg(roleId)?.keyboardMode() in listOf("pass", "hide"))
+            if (edgeControls.isHidden(roleId) || edgeControls.passThrough ||
+                (keyboardUp && roleCfg(roleId)?.keyboardMode() in listOf("pass", "hide")))
                 layer.lp.flags = layer.lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
         }
@@ -517,47 +530,98 @@ class PetService : Service() {
         menu.show()
     }
 
+    internal fun edgeRoles(): Map<String, String> = engines.keys.associateWith { id ->
+        val home = homeById[id]
+        home?.displayName?.takeIf { it.isNotBlank() }
+            ?: RoleRegistry.byId(home?.templateId ?: id)?.displayName ?: "未知角色"
+    }
+
+    internal fun isRoleHidden(id: String) = id in engines && edgeControls.isHidden(id)
+
+    internal fun showRole(id: String) {
+        if (isRoleHidden(id)) applyEdgeControls(edgeControls.showRole(id, engines.keys))
+    }
+
+    internal fun feedFromEdge(id: String? = null): Boolean {
+        if (edgeControls.quiet) return false
+        val before = fishLayers.size
+        val candidates = if (id != null) listOf(id) else engines.keys.shuffled()
+        for (role in candidates) {
+            if (role !in engines || isRoleHidden(role)) continue
+            if (fishLayers.count { it.roleId == role } >= roleConfig(role).feedingMaxCount) continue
+            feedNow(role)
+            if (fishLayers.size > before) return true
+        }
+        return false
+    }
+
     internal fun applyEdgeControls(next: EdgeControls) {
         val old = edgeControls
         if (old == next) return
         edgeControls = next
         if (engines.isEmpty()) return
         val quietChanged = old.quiet != next.quiet
-        if (quietChanged && next.quiet) {
-            petMenu?.dismiss()
-            pause()
+        val visibilityChanged = quietChanged || old.hiddenRoles != next.hiddenRoles
+        if (visibilityChanged) {
+            for (id in engines.keys) if (!old.isHidden(id) && next.isHidden(id)) dismissRoleMenus(id)
+            for (layer in fishLayers) {
+                val hidden = next.isHidden(layer.roleId)
+                if (old.isHidden(layer.roleId) == hidden) continue
+                if (hidden) {
+                    heldFish.remove(layer.iv)
+                    pets.forEach { it.view.forgetFood(layer.iv) }
+                }
+                syncFishExpiry(layer, hidden)
+            }
         }
-        if (old.blockRefresh != next.blockRefresh) {
-            // Cancel only the timer. stopFishSpawning also removes existing food.
-            engines.values.forEach { scheduleFishSpawn(it) }
+        if (quietChanged && next.quiet) pause()
+        // Only reschedule the owners whose spawn permission changed.
+        for (rt in engines.values) {
+            if (old.canSpawn(rt.roleId) != next.canSpawn(rt.roleId)) scheduleFishSpawn(rt)
         }
         for (inst in pets) {
             val c = roleConfig(inst.roleId)
             val v = inst.view
-            v.autoForage = next.allowForage(c.autoForage)
-            if (!v.autoForage && v.configuredForageTarget != null) v.clearConfiguredForage()
-            if (old.size != next.size && applyPetScale(inst, c.scale)) syncPetGeometry(inst)
+            if (old.pauseMotion != next.pauseMotion || old.disableSnap != next.disableSnap ||
+                old.disableClimb != next.disableClimb || old.disableLeap != next.disableLeap ||
+                old.disableGravity != next.disableGravity) {
+                applyMotionControls(v, c)
+            }
+            v.autoForage = next.allowForage(c.autoForage, inst.roleId)
+            if (v.configuredForageTarget != null && (!v.autoForage || (visibilityChanged &&
+                    fishLayers.any { it.iv === v.configuredForageTarget && next.isHidden(it.roleId) }))) {
+                v.clearConfiguredForage()
+            }
+            if (old.dim != next.dim) {
+                v.petAlpha = next.opacity(c.alpha.coerceIn(0f, 1f))
+                inst.displayView?.invalidate()
+            }
+            if ((old.size != next.size || old.rolePercent != next.rolePercent) &&
+                applyPetScale(inst, c.scale)) syncPetGeometry(inst)
         }
-        if (quietChanged || old.hideThinking != next.hideThinking) {
+        if (old.foodSize != next.foodSize || old.foodPercent != next.foodPercent || old.foodDim != next.foodDim) {
+            for (layer in fishLayers) syncFishFrame(layer, roleConfig(layer.roleId))
+        }
+        if (visibilityChanged || old.hideThinking != next.hideThinking || old.passThrough != next.passThrough) {
             if (quietChanged && !next.quiet) {
                 globalImeInset = getImeHeight().toFloat()
                 viewImeInset = 0f
                 applyImeInset()
-            } else applyImeHide(keyboardUp)
+            } else applyImeHide(keyboardUp, syncAuxiliary = visibilityChanged || old.passThrough != next.passThrough)
         }
-        if (quietChanged || old.passThrough != next.passThrough) {
+        if (visibilityChanged || old.passThrough != next.passThrough) {
             for (id in engines.keys) {
                 syncDisplayWindows(id)
                 syncControlWindows(id)
                 applyDisplayTouchFlags(id)
-                if (quietChanged) syncDebugWindow(id, roleConfig(id).showDebug)
+                if (visibilityChanged) syncDebugWindow(id, roleConfig(id).showDebug)
             }
-            if (quietChanged) {
-                syncGuideWindow()
-                if (!next.quiet) startLoop()
-            }
+            if (visibilityChanged) syncGuideWindow()
+            if (quietChanged && !next.quiet) startLoop()
+            if (visibilityChanged) onActiveRolesChanged?.invoke()
             edgeMenu?.raise()
         }
+        edgeMenu?.refresh()
     }
 
     // Each role owns its diagnostic overlay; no global selected-role alias.
@@ -575,13 +639,14 @@ class PetService : Service() {
     // ⚠️ 这些开关（hideControlLayer / clickThrough / forceOpaque / hideStage）必须【按角色独立】，
     // 不得共享全局变量：原全局镜像会导致多角色并存时一个角色改值污染另一个角色的窗口状态。
     // 改为按 roleId 直接读该角色自己的 PetConfig（engines[roleId].config），调用点均按 roleId 过滤。
+    internal fun edgeConfig(id: String) = roleCfg(id)
     private fun roleCfg(roleId: String): PetConfigData? = engines[roleId]?.let { it.authoredSnapshot ?: it.config.getBlocking() }
     /** Only this decides whether the pet exists visually and can receive touches.
-     *  Main-page hide is persistent; keyboard hide is temporary and per-role.
+     *  Sidebar visibility is session-only. Keyboard hiding never changes the home card.
      *  Do not confuse either with hideStage (a display-layer diagnostic switch).
      */
     private fun rolePetVisible(roleId: String): Boolean =
-        !edgeControls.quiet && (roleCfg(roleId)?.let { c ->
+        !edgeControls.isHidden(roleId) && (roleCfg(roleId)?.let { c ->
             c.visible && c.enabled && !(keyboardUp && c.keyboardMode() == "hide")
         } ?: true)
 
@@ -797,11 +862,15 @@ class PetService : Service() {
 
                 // 物理推进：以固定步长（对齐 PC 3ms）累积，与显示帧率解耦，保证位移平滑连续。
                 // 多实例：每个实例独立推进物理（各自位置/速度/吸附/动画）。
-                for (inst in pets) inst.view.beginForageFrame()
+                val playing = if (edgeControls.hiddenRoles.isEmpty()) pets
+                    else pets.filterNot { edgeControls.isHidden(it.roleId) }
+                for (inst in playing) inst.view.beginForageFrame()
                 physAccumulator += dtMs
                 var physGuard = 0
                 while (physAccumulator >= PHYS_STEP_MS && physGuard++ < 200) {
-                    for (inst in pets) inst.view.stepPhysics(PHYS_STEP_MS / 1000f)
+                    if (!edgeControls.pauseMotion) for (inst in playing) {
+                        inst.view.stepPhysics(PHYS_STEP_MS / 1000f)
+                    }
                     physAccumulator -= PHYS_STEP_MS
                 }
                 // Local lift is an event-based alignment, not a periodic physics correction.
@@ -812,14 +881,16 @@ class PetService : Service() {
                 for (inst in pets) {
                     inst.view.configuredVisible = inst.displayAdded && inst.displayLp != null && rolePetVisible(inst.roleId)
                 }
-                val roleFacts = if (pets.size < 2) emptyList() else pets.filter { it.view.configuredVisible }.mapNotNull { inst ->
+                val roleFacts = if (playing.size < 2) emptyList() else playing.filter { it.view.configuredVisible }.mapNotNull { inst ->
                     val lp = inst.displayLp ?: return@mapNotNull null
                     Triple(inst, inst.view.interactionRect(), inst.view.roleObjectFacts() + mapOf("x" to inst.view.physics.x, "y" to inst.view.physics.y))
                 }
-                for (inst in pets) {
+                val availableFood = if (edgeControls.hiddenRoles.isEmpty()) fishLayers
+                    else fishLayers.filterNot { edgeControls.isHidden(it.roleId) }
+                for (inst in playing) {
                     val v = inst.view
                     if (!v.usesFunctionEngine) continue
-                    if (roleFacts.isEmpty() && fishLayers.isEmpty()) {
+                    if (roleFacts.isEmpty() && availableFood.isEmpty()) {
                         v.updateRoleQuery(emptyList())
                         v.updateFoodQuery(emptyList())
                         continue
@@ -839,7 +910,7 @@ class PetService : Service() {
                         facts + mapOf("relativeX" to dx, "relativeY" to dy, "distance" to gap, "gapWidths" to gap, "distancePx" to kotlin.math.hypot(gx,gy),
                             "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
                     })
-                    v.updateFoodQuery(fishLayers.map { fish ->
+                    v.updateFoodQuery(availableFood.map { fish ->
                         val x = fish.lp.x + fish.lp.width / 2f
                         val y = fish.lp.y + fish.lp.height / 2f
                         val dx = x - cx; val dy = y - cy
@@ -856,19 +927,18 @@ class PetService : Service() {
                     })
                 }
                 greetPairs(roleFacts.map { it.first.view },android.os.SystemClock.elapsedRealtime())
-                for (inst in pets.toList()) inst.view.dispatchRoleProximity()
+                for (inst in playing.toList()) inst.view.dispatchRoleProximity()
                 // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
                 // 选最近食物/沿墙走/吃到投喂。优先级高于飞跃但不拦截（无食物则回落飞跃/选池）。
-                for (inst in pets) {
+                for (inst in playing) {
                     val v = inst.view
                     val rc = roleConfig(inst.roleId)
                     v.forageMultiplier = rc.forageMultiplier
-                    v.autoForage = edgeControls.allowForage(rc.autoForage)
+                    v.autoForage = edgeControls.allowForage(rc.autoForage, inst.roleId)
                     v.foragePathSetting = rc.foragePath
-                    v.forageLeapEnabled = rc.forageLeap
                     v.forageLeapProbability = rc.forageLeapProbability
                     if (v.usesFunctionEngine) {
-                        val target = fishLayers.firstOrNull { it.iv === v.configuredForageTarget }
+                        val target = availableFood.firstOrNull { it.iv === v.configuredForageTarget }
                         // PetView owns the session lifecycle. This service only checks
                         // live collision/consumption; never silently clears its target.
                         if (target == null || target.iv in heldFish || !v.autoForage || !rc.moveEnabled) continue
@@ -887,7 +957,7 @@ class PetService : Service() {
 
                 }
                 // 动画推进：用真实 dt（时延精确），绝不控制位置。每实例独立。
-                for (inst in pets) inst.view.tick(dt)
+                for (inst in playing) inst.view.tick(dt)
                 tickFishModes(dtMs)
                 // 边界重算统一在本帧（tick 已刷新 currentFrameAnchor 快照之后）执行：
                 // 传感器线程置位的 boundsDirty 在此落到主线程，与下方窗口定位用同一份锚点快照，
@@ -954,7 +1024,7 @@ class PetService : Service() {
     }
 
     private fun syncDebugWindow(roleId: String, enabled: Boolean) {
-        if (!enabled || edgeControls.quiet) {
+        if (!enabled || edgeControls.isHidden(roleId)) {
             debugWindows.remove(roleId)?.close()
             return
         }
@@ -1078,6 +1148,7 @@ class PetService : Service() {
                 }
                 Intent.ACTION_CONFIGURATION_CHANGED -> {
                     edgeMenu?.onScreenChanged()
+                    edgeMenu?.onThemeChanged()
                     if (engines.isNotEmpty()) {
                         val rotation = readDisplayRotation()
                         val previous = cachedRotation
@@ -1123,6 +1194,7 @@ class PetService : Service() {
         RoleStore.homeRolesFlow(this).onEach { roles ->
             homeById = roles.associateBy { it.instanceId }
             lastInteractionNameRefresh = null
+            edgeMenu?.refresh()
         }.launchIn(scope)
 
         // 初始位置已在 initPetView 的 addView 前算好（底部中心），此处仅同步可见区并刷新边界。
@@ -1164,10 +1236,7 @@ class PetService : Service() {
         // 诊断开关 hideStage：开启时完全不创建/移除显示窗（宠物仅剩透明控制窗，即 9.27 几何），
         // 用于二分点击拦截来源。显示窗在 createPetInstance 中按 hideStage 决定是否挂载。
         // 调试浮层与辅助线浮窗改为在 setupDebugWindows() 中一次性创建（避免角色切换时重复 addView），
-        // 不再在此处创建。下方 lastPetCount 仍在此记录。
-        // 记录已创建的实例数量（与 initPetView 生成数口径一致），避免 registerConfigObserver
-        // 首个配置事件因 petCount 与初始值不同而立即重建
-        lastPetCount = config.getBlocking().petCount.coerceIn(1, 20)
+        // 不在此处重复创建。
     }
 
     // 创建第 index 个宠物实例：独立 View / 物理 / 碎碎念 / 位置。主实例额外挂吸附线浮层。
@@ -1351,7 +1420,7 @@ class PetService : Service() {
         disp.displayTop = baseY
         // 透明度折进位图绘制（render 的 paint.alpha），窗口保持不透明（alpha=1），
         // 避免每帧移动时 View.setAlpha 触发合成器半透明离屏层重建导致卡顿。
-        view.petAlpha = petAlpha
+        view.petAlpha = edgeControls.opacity(petAlpha)
         // 诊断开关 hideStage：开启时不挂显示窗（仅透明控制窗，即 9.27 几何），用于二分点击拦截来源。
         var dispAdded = false
         if (roleId !in pendingInitialPlacement && !roleHideStage(roleId) && rolePetVisible(roleId)) {
@@ -1422,6 +1491,27 @@ class PetService : Service() {
         reapplyZOrder()
     }
 
+    // The same gates apply on a shortcut tap, a fresh summon and a settings reload.
+    private fun applyMotionControls(v: PetView, c: PetConfigData) {
+        val move = edgeControls.allowMotion(c.moveEnabled)
+        val p = v.physics
+        p.snapEnabled = c.snapEnabled && !edgeControls.disableSnap
+        if (!p.snapEnabled && p.isSnapped) p.clearSnap()
+        p.gravityEnabled = c.gravityEnabled && move && !edgeControls.disableGravity
+        v.useStaticPool = !move
+        v.wallClimb = move && c.wallClimb && !edgeControls.disableClimb
+        v.setLeapParams(v.wallClimb && c.leapEnabled && !edgeControls.disableLeap, c.leapProbability)
+        v.forageLeapEnabled = c.forageLeap && !edgeControls.disableLeap
+        v.syncClimbState(v.wallClimb)
+        if (!move) {
+            if (v.flying) v.stopLeapFlightToIdle()
+            p.vx = 0f
+            p.vy = 0f
+            p.isThrowing = false
+            p.isDragging = false
+        }
+    }
+
     // 将共享配置同步到所有宠物实例（物理参数、缩放、命中模式、碎碎念样式/可见性、点击穿透等）。
     // 各实例的「当前动作 / 位置 / 拖拽 / 吸附 / 碎碎念内容」相互独立，不在此同步。
     // 碎碎念位置按实例序号错开（第 i 个 = 设置偏移 + i * TRAY_ROW_STEP），避免多宠物时重叠。
@@ -1436,26 +1526,18 @@ class PetService : Service() {
         rt.tiltStrength = c.gravity
         pets.filter { it.roleId == rt.roleId }.forEachIndexed { index, inst ->
             val v = inst.view
-            val effectiveMove = c.moveEnabled
-            val effectiveGravity = c.gravityEnabled && effectiveMove
+            val effectiveMove = edgeControls.allowMotion(c.moveEnabled)
+            val effectiveGravity = c.gravityEnabled && effectiveMove && !edgeControls.disableGravity
             v.setConfig(c.scale, c.gravity, c.reboundRatio,
                 c.gravityTop, c.gravityBottom, c.gravityLeft, c.gravityRight,
                 c.reboundTop, c.reboundBottom, c.reboundLeft, c.reboundRight,
                 effectiveGravity, c.maxSpeed,
                 c.throwEnabled, c.throwCoeff)
-            // 层级门控：移动（总开关）→ 攀岩 → 飞跃。上级关则下级一并失效。
-            val effClimb = effectiveMove && c.wallClimb          // 攀岩是移动下级：移动关则攀岩关
-            val effLeap  = effClimb && c.leapEnabled             // 飞跃开关依赖攀岩功能，但起飞不要求角色已处于攀岩状态
-            v.useStaticPool = !effectiveMove   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
-            v.wallClimb = effClimb            // 攀岩走壁开关（已被移动总开关门控）
-            v.autoForage = edgeControls.allowForage(c.autoForage)
+            applyMotionControls(v, c)
+            v.autoForage = edgeControls.allowForage(c.autoForage, inst.roleId)
             v.forageMultiplier = c.forageMultiplier
             v.foragePathSetting = c.foragePath
-            v.forageLeapEnabled = c.forageLeap
-                    v.forageLeapProbability = c.forageLeapProbability
-            v.setLeapParams(effLeap, c.leapProbability)  // 好动飞跃：在正常待机动作选择边界按概率起飞
-            v.syncClimbState(effClimb)   // 攀岩走壁开启即进攀爬态（平地=贴地墙），好动飞跃方可触发
-            if (v.useStaticPool && v.climbWall >= 0) v.restoreBaseGravity()  // 移动关：退出攀爬还原
+            v.forageLeapProbability = c.forageLeapProbability
             v.showImageBorder = showImageBorder
             v.showControlBorder = showControlBorder
             v.bounceVibrateEnabled = c.bounceVibrate
@@ -1466,7 +1548,7 @@ class PetService : Service() {
             applyPetScale(inst, c.scale)
             petAlpha = c.alpha.coerceIn(0f, 1f)
             // 透明度折进位图绘制（render 的 paint.alpha），窗口保持不透明，避免移动卡顿。
-            v.petAlpha = petAlpha
+            v.petAlpha = edgeControls.opacity(petAlpha)
             v.visibility = if (rolePetVisible(rt.roleId)) android.view.View.VISIBLE else android.view.View.GONE
             // The sprite is painted by a separate display window, not by PetView.
             inst.displayView?.visibility = v.visibility
@@ -1519,6 +1601,7 @@ class PetService : Service() {
 
     private fun tickFishModes(dtMs: Long) {
         for (layer in fishLayers) {
+            if (edgeControls.isHidden(layer.roleId)) continue
             if (layer.animation?.advance(dtMs)?.visualChanged == true) syncFishFrame(layer, roleConfig(layer.roleId))
         }
     }
@@ -1534,7 +1617,7 @@ class PetService : Service() {
         val y = (layer.lp.y + layer.frameAnchorY - ay).toInt()
         layer.frameAnchorX = ax
         layer.frameAnchorY = ay
-        layer.iv.imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
+        layer.iv.imageAlpha = (edgeControls.foodOpacity(c.feedingFishAlpha / 100f) * 255).toInt().coerceIn(0, 255)
         if (setWindowGeometry(layer.lp, x, y, w, h)) {
             try { windowManager.updateViewLayout(layer.iv, layer.lp) } catch (_: Exception) {}
             layer.borderView?.let { bv ->
@@ -1553,7 +1636,7 @@ class PetService : Service() {
 
     // 食物倍率作用于图像管理器返回的裁剪后逻辑尺寸，而非解码位图像素。
     private fun fishDisplaySize(clip: ImageModeManager.ModeClip, c: PetConfigData): Pair<Int, Int> {
-        val scale = c.feedingFishScale.coerceAtLeast(0.01f)
+        val scale = edgeControls.foodScale(c.feedingFishScale, ConfigDefaults.FEEDING_FISH_SCALE).coerceAtLeast(0.01f)
         val (w, h) = clip.currentBitmapSize()
         return (w * scale).toInt().coerceAtLeast(1) to (h * scale).toInt().coerceAtLeast(1)
     }
@@ -1709,8 +1792,12 @@ class PetService : Service() {
     private fun openFishMenu(v: View) {
         val layer = fishLayers.firstOrNull { it.iv === v } ?: return
         // 先把当前角色切到该支鱼所属角色，菜单内 currentConfig()/updateConfig 才会落到正确角色。
+        if (edgeControls.isHidden(layer.roleId)) return
         syncRole(layer.roleId)
-        FishMenu(this, layer).show()
+        fishMenu?.get()?.dismiss()
+        val menu = FishMenu(this, layer)
+        fishMenu = java.lang.ref.WeakReference(menu)
+        menu.show()
     }
 
     // 鱼松手点是否落在任一宠物【显示层】（不含定格）矩形内（拖动给酥判定）。
@@ -1766,7 +1853,7 @@ class PetService : Service() {
         val view = inst.view
         // Resolve the live identity once; expiry, clearing and repeated collision cannot eat it twice.
         val liveFood = food?.let { candidate -> fishLayers.firstOrNull { it.iv === candidate.iv } }
-        if (food != null && liveFood == null) return
+        if (food != null && (liveFood == null || edgeControls.isHidden(liveFood.roleId))) return
         val owner = foodRoleId?.let { engines[it]?.config?.getBlocking() }
         val growEnabled = owner?.feedGrowEnabled == true
         val growFactor = owner?.feedGrowFactor ?: 0f
@@ -2000,7 +2087,7 @@ class PetService : Service() {
         iv.apply {
             setImageBitmap(bitmap)
             scaleType = ImageView.ScaleType.FIT_XY
-            imageAlpha = (c.feedingFishAlpha / 100f * 255).toInt().coerceIn(0, 255)
+            imageAlpha = (edgeControls.foodOpacity(c.feedingFishAlpha / 100f) * 255).toInt().coerceIn(0, 255)
         }
         val lp = WindowManager.LayoutParams().apply {
             type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -2054,17 +2141,32 @@ class PetService : Service() {
         if (c.feedingBorderShow) setFishBorder(layer, true)
         if (c.feedingAutoExpire) scheduleFishExpire(layer, c.feedingExpireTime)
         if (keyboardUp) { recalcBounds(); syncKeyboardAuxiliary(roleId, c, true) }
-        else if (edgeControls.quiet) syncKeyboardAuxiliary(roleId, c, false)
+        else if (edgeControls.isHidden(roleId) || edgeControls.passThrough) syncKeyboardAuxiliary(roleId, c, false)
         edgeMenu?.raise()
     }
 
     private fun scheduleFishExpire(layer: FishLayer, secs: Int) {
-        val idx = fishLayers.indexOfFirst { it.iv === layer.iv }
-        if (idx < 0) return
-        fishLayers[idx].expireRunnable?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable { expireFish(layer) }
-        fishLayers[idx] = fishLayers[idx].copy(expireRunnable = runnable)
-        mainHandler.postDelayed(runnable, secs.coerceAtLeast(1) * 1000L)
+        val current = fishLayers.firstOrNull { it.iv === layer.iv } ?: return
+        current.expireRunnable?.let { mainHandler.removeCallbacks(it) }
+        current.expireRunnable = null
+        current.remainingMs = secs.coerceAtLeast(1) * 1000L
+        syncFishExpiry(current, edgeControls.isHidden(current.roleId))
+    }
+
+    // Hidden food neither expires nor gets a fresh lifetime each time it is shown.
+    private fun syncFishExpiry(layer: FishLayer, hidden: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (hidden) {
+            val pending = layer.expireRunnable ?: return
+            mainHandler.removeCallbacks(pending)
+            layer.expireRunnable = null
+            layer.remainingMs = (layer.expiresAt - now).coerceAtLeast(1L)
+        } else if (layer.expireRunnable == null && layer.remainingMs > 0L) {
+            val pending = Runnable { expireFish(layer) }
+            layer.expiresAt = now + layer.remainingMs
+            layer.expireRunnable = pending
+            mainHandler.postAtTime(pending, layer.expiresAt)
+        }
     }
 
     // 移除一条支鱼（取消过期计时；不回收共享 crop 位图）。
@@ -2147,6 +2249,7 @@ class PetService : Service() {
             x = layer.lp.x
             y = layer.lp.y
         }
+        bv.visibility = layer.iv.visibility
         try { windowManager.addView(bv, blp) } catch (_: Exception) {}
         return bv
     }
@@ -2163,15 +2266,11 @@ class PetService : Service() {
     private fun applyFishAutoExpire(rt: RoleRuntime) {
         val c = rt.config.getBlocking()
         for (layer in fishLayers.filter { it.roleId == rt.roleId }) {
-            layer.expireRunnable?.let { mainHandler.removeCallbacks(it) }
-            val idx = fishLayers.indexOfFirst { it.iv === layer.iv }
-            if (idx < 0) continue
-            fishLayers[idx] = if (c.feedingAutoExpire) {
-                val runnable = Runnable { expireFish(layer) }
-                mainHandler.postDelayed(runnable, c.feedingExpireTime.coerceAtLeast(1) * 1000L)
-                fishLayers[idx].copy(expireRunnable = runnable)
-            } else {
-                fishLayers[idx].copy(expireRunnable = null)
+            if (c.feedingAutoExpire) scheduleFishExpire(layer, c.feedingExpireTime)
+            else {
+                layer.expireRunnable?.let { mainHandler.removeCallbacks(it) }
+                layer.expireRunnable = null
+                layer.remainingMs = 0L
             }
         }
     }
@@ -2180,14 +2279,14 @@ class PetService : Service() {
     private fun scheduleFishSpawn(rt: RoleRuntime) {
         rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
         rt.fishSpawnRunnable = null
-        if (!rt.fishSpawning || edgeControls.blockRefresh) return
+        if (!rt.fishSpawning || !edgeControls.canSpawn(rt.roleId)) return
         val c = rt.config.getBlocking()
         val lo = c.feedingPeriodMin.coerceAtMost(c.feedingPeriodMax)
         val hi = c.feedingPeriodMax.coerceAtLeast(c.feedingPeriodMin)
         val period = if (hi <= lo) hi else Random.nextInt(lo, hi + 1)
         rt.fishSpawnRunnable = Runnable {
             rt.fishSpawnRunnable = null
-            if (!rt.fishSpawning || edgeControls.blockRefresh) return@Runnable
+            if (!rt.fishSpawning || !edgeControls.canSpawn(rt.roleId)) return@Runnable
             val cc = rt.config.getBlocking()
             // A role's refresh loop is shared by its instances. Any active
             // instance restriction suspends only automatic production.
@@ -2218,6 +2317,7 @@ class PetService : Service() {
 
     fun feedNow(roleId: String? = null, foodFunctionId: String? = null) {
         val rt = roleId?.let { engines[it] } ?: return
+        if (edgeControls.isHidden(rt.roleId)) return
         val c = rt.config.getBlocking()
         if (fishLayers.count { it.roleId == rt.roleId } < c.feedingMaxCount) {
             spawnFish(c, rt.roleId, foodFunctionId)
@@ -2229,12 +2329,11 @@ class PetService : Service() {
         }
     }
 
-    // 停止某角色的随机刷出循环，并仅清除该角色的支鱼（不串其它角色）。
+    // 关闭食物刷新只停止后续生成。清除已有食物由清空或召回单独处理。
     private fun stopFishSpawning(rt: RoleRuntime) {
         rt.fishSpawning = false
         rt.fishSpawnRunnable?.let { mainHandler.removeCallbacks(it) }
         rt.fishSpawnRunnable = null
-        clearAllFish(rt.roleId)
     }
 
     private fun loadConfig(roleId: String) {
@@ -2299,6 +2398,7 @@ class PetService : Service() {
         rt.config.configFlow.onEach { c ->
             val previousAuthored = rt.authoredSnapshot
             rt.authoredSnapshot = c
+            edgeMenu?.refreshSwitches()
             pets.filter { it.roleId == rt.roleId }.forEach { it.view.authoredConfig = c }
             if (previousAuthored != null && c.scale != previousAuthored.scale &&
                 c.copy(scale = previousAuthored.scale) == previousAuthored) {
@@ -2310,8 +2410,7 @@ class PetService : Service() {
                 return@onEach
             }
             // 宠物数量（酥的数量）变化：多退少补，保留现有宠物，仅增删差异部分（见 adjustPetCount）。
-            if (c.petCount != lastPetCount) {
-                lastPetCount = c.petCount
+            if (pets.count { it.roleId == rt.roleId } != c.petCount.coerceIn(1, 20)) {
                 adjustPetCount(rt.roleId, c)
             }
             // 定格-拖动开关变化：即时作用于【该角色】已有定格层（开→可点击拖动；关→纯显示不可点击），不串其它角色。
@@ -2372,7 +2471,6 @@ class PetService : Service() {
             }
             // 物理参数同步：仅作用于本角色实例（各实例物理独立生效）。
             // 有效重力 = 重力·抛掷开关 且 移动总开关（移动关闭则整体静止，与“关闭后「酥」静悄悄地”一致）。
-            val effectiveGravity = c.gravityEnabled && (c.moveEnabled)
             pets.filter { it.roleId == rt.roleId }.forEach { inst ->
                 val p = inst.view.physics
                 p.gravity = c.gravity
@@ -2381,10 +2479,6 @@ class PetService : Service() {
                 p.gravityBottom = c.gravityBottom
                 p.gravityLeft = c.gravityLeft
                 p.gravityRight = c.gravityRight
-                // 攀岩开关（或移动总开关）关闭时若仍在墙上，立即退出攀爬态（仅清专用状态位，绝不碰全局重力/体感）。
-                if (inst.view.climbWall >= 0 && !((c.moveEnabled) && c.wallClimb)) {
-                    inst.view.restoreBaseGravity()
-                }
                 p.reboundTop = c.reboundTop
                 p.reboundBottom = c.reboundBottom
                 p.reboundLeft = c.reboundLeft
@@ -2393,35 +2487,11 @@ class PetService : Service() {
                 p.snapBottom = c.snapBottom
                 p.snapLeft = c.snapLeft
                 p.snapRight = c.snapRight
-                p.snapEnabled = c.snapEnabled   // 吸附边缘总开关：关闭则完全不吸附
                 p.reboundEnabled = c.reboundEnabled   // 反弹总开关：关闭则所有碰撞反弹失效（撞墙停靠、不振动）
                 p.snapDist = c.snapThreshold   // 吸附判定距离阈值（像素）
-                p.gravityEnabled = effectiveGravity
                 p.maxSpeed = c.maxSpeed
                 p.throwEnabled = c.throwEnabled
                 p.throwCoeff = c.throwCoeff
-                inst.view.useStaticPool = !(c.moveEnabled)   // 静止池只看"移动"总开关（重力关仅关重力，不进静止池）
-            }
-            // 进入静止模式（移动总开关关闭）时，立刻清零速度并复位抛掷态，使物理停止位移。
-            // 仅由"移动"总开关决定；关重力不动这里——关重力只关重力、宠物仍在正常池可抛掷滚动。
-            // 覆盖所有来源：设置页/菜单页手动关闭、随机模式改关等。
-            // 注意：这里只清物理状态，不调 enterIdle()/cancelForced()——避免误杀菜单正在播放的
-            // 非移动一次性动作（摸头/炸毛/摇头）。动画切回静坐由 PetView.updateAnimByState 每帧处理：
-            // 当移动关且未播放一次性动作时才切 SIT_CLAM，播放中则保留动作（符合"仅播放非移动池"）。
-            if (!c.moveEnabled && pets.any { it.roleId == rt.roleId && it.view.useStaticPool }) {
-                pets.filter { it.roleId == rt.roleId && it.view.useStaticPool }.forEach { inst ->
-                    val p = inst.view.physics
-                    if (inst.view.flying) {
-                        // 飞行中关闭移动总开关：强制停飞并切静坐（而非继续飞到目的地才落地），
-                        // 与滚动态关闭移动即停下的表现一致。
-                        inst.view.stopLeapFlightToIdle()
-                    } else if (!p.isSnapped) {
-                        p.vx = 0f
-                        p.vy = 0f
-                        p.isThrowing = false   // 复位抛掷态，避免 updateAnimByState 抢回 ROLL
-                        p.isDragging = false   // 复位拖拽态，避免关重力后 LIFT_UP 残留
-                    }
-                }
             }
             // 与 recalcBounds/loadConfig 一致的 coerce 范围，避免越界值进入全局回落（辅助线用）。
             val selectedOffsets = effectiveRangeOffsets(c)
@@ -2464,7 +2534,7 @@ class PetService : Service() {
             // 有效体感 = 体感开关开启 且 重力·抛掷总开关开启；重力关时体感整体失效，
             // 但 tiltGravity 存储值不变，开关 UI 显示保持原值。
             tiltStrength = c.gravity
-            val effectiveTilt = c.tiltGravity && effectiveGravity
+            val effectiveTilt = c.tiltGravity && c.gravityEnabled
             updateTiltGravity(rt.roleId, effectiveTilt)
             // 重力朝向：重力·抛掷关闭时强制脚朝正下(0)，与四边开关/体感无关（吸附态仍独立保留朝向）。
             // 注意：必须用 c.gravityEnabled 单独守卫，不能只依赖 effectiveTilt（=tiltGravity && gravityEnabled），
@@ -2472,7 +2542,7 @@ class PetService : Service() {
             // 非下方向并触发 enterTiltRoll，造成“先错误方向、再被 updateAnimByState 强制 0 纠正”的闪烁。
             // 脚朝向广播给所有宠物实例（不再只写主实例 petView）：每只独立设置/进 ROLL，
             // 吸附态各自保留朝向、忽略全局方向突变。
-            if (effectiveGravity) {
+            if (c.gravityEnabled) {
                 if (effectiveTilt) {
                     pets.filter { it.roleId == rt.roleId }.forEach { inst -> if (!inst.view.physics.isSnapped && !inst.view.physics.isClimbing) inst.view.gravityDir = 0 }
                 } else {
@@ -2494,8 +2564,6 @@ class PetService : Service() {
                 pets.filter { it.roleId == rt.roleId }.forEach { inst -> if (!inst.view.physics.isSnapped && !inst.view.physics.isClimbing) inst.view.gravityDir = 0 }
             }
             recalcBounds()  // 偏移/scale 变化需重算边界（固定基准，不会每帧抖动；与方向检测解耦，无条件重算）
-            // 夜间模式强制开关变化：即时重应用（强制打开优先级 > 强制关闭 > 跟随系统）。
-            applyNightMode(c)
             if (!c.enabled) {
                 pause()
             } else {
@@ -2519,20 +2587,8 @@ class PetService : Service() {
         }
     }
 
-    /**
-     * 根据配置应用夜间模式：
-     * - forceNightOn 优先（强制开）；
-     * - 其次 forceNightOff（强制关）；
-     * - 两者皆关则跟随系统（MODE_NIGHT_FOLLOW_SYSTEM）。
-     * 需在 UI 线程调用（AppCompatDelegate.setDefaultNightMode 要求）。
-     */
-    private fun applyNightMode(c: PetConfigData) {
-        val mode = when {
-            c.forceNightOn -> AppCompatDelegate.MODE_NIGHT_YES
-            c.forceNightOff -> AppCompatDelegate.MODE_NIGHT_NO
-            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        }
-        AppCompatDelegate.setDefaultNightMode(mode)
+    internal fun refreshOverlayTheme() {
+        edgeMenu?.onThemeChanged()
     }
 
     private fun registerScreenReceiver() { /* 已在 onCreate 注册 */ }
@@ -2839,7 +2895,8 @@ class PetService : Service() {
      */
     private fun syncGuideWindow() {
         val g = guideLineView ?: return
-        val visible = !edgeControls.quiet && g.visibility == android.view.View.VISIBLE
+        val owner = guideOwnerRoles.values.firstOrNull()?.first ?: currentRoleId
+        val visible = !edgeControls.isHidden(owner) && g.visibility == android.view.View.VISIBLE
         if (visible && !guideAdded) {
             // 每次挂载都按当前屏幕尺寸重测窗口宽高，避免复用“一次创建时”的旧朝向尺寸
             // （如先竖屏创建、后旋转，窗口仍按竖屏尺寸导致横屏画线被裁切）。
@@ -4051,8 +4108,8 @@ class PetService : Service() {
      */
     /** Apply keyboard canvas behavior to food/freeze; mutters are not canvas objects. */
     private fun syncKeyboardAuxiliary(roleId: String, c: PetConfigData, kbUp: Boolean) {
-        val hide = edgeControls.quiet || (kbUp && c.keyboardMode() == "hide")
-        val pass = kbUp && c.keyboardMode() == "pass"
+        val hide = edgeControls.isHidden(roleId) || (kbUp && c.keyboardMode() == "hide")
+        val pass = edgeControls.passThrough || (kbUp && c.keyboardMode() == "pass")
         freezeLayers.filter { it.roleId == roleId }.forEach { layer ->
             layer.iv.visibility = if (hide) View.GONE else View.VISIBLE
             layer.borderView?.visibility = if (hide) View.GONE else View.VISIBLE
@@ -4073,17 +4130,17 @@ class PetService : Service() {
         }
     }
 
-    private fun applyImeHide(kbUp: Boolean) {
+    private fun applyImeHide(kbUp: Boolean, syncAuxiliary: Boolean = true) {
         for ((roleId, rt) in engines) {
-            val c = rt.config.getBlocking()
-            val shown = !edgeControls.quiet && c.visible && c.enabled && !(kbUp && c.keyboardMode() == "hide")
-            syncKeyboardAuxiliary(roleId, c, kbUp)
+            val c = rt.authoredSnapshot ?: rt.config.getBlocking()
+            val shown = !edgeControls.isHidden(roleId) && c.visible && c.enabled && !(kbUp && c.keyboardMode() == "hide")
+            if (syncAuxiliary) syncKeyboardAuxiliary(roleId, c, kbUp)
             pets.filter { it.roleId == roleId }.forEachIndexed { index, inst ->
                 inst.view.visibility = if (shown) android.view.View.VISIBLE else android.view.View.GONE
                 inst.displayView?.visibility =
                     if (shown) android.view.View.VISIBLE else android.view.View.GONE
                 val showMutter = c.thinkingEnabled && (index == 0 || !c.singleTrayMsg)
-                inst.petMsg.setVisible(edgeControls.showThinking(c.visible && c.enabled && showMutter))
+                inst.petMsg.setVisible(edgeControls.showThinking(shown && showMutter))
             }
         }
     }
@@ -4468,7 +4525,6 @@ class PetService : Service() {
         pendingInitialPlacement.add(roleId)
         initPetView(roleId)
         loadConfig(roleId)
-        applyNightMode(config.getBlocking())
         registerConfigObserver(rt)
         lastVisRect = getScreenBounds()
         // Initialize the final animation/anchor snapshot before calculating
@@ -4493,6 +4549,7 @@ class PetService : Service() {
     }
 
     private fun teardownRole(roleId: String) {
+        dismissRoleMenus(roleId)
         val rt = engines[roleId]
         // Cleanup is idempotent: even an already-detached runtime may leave auxiliary
         // windows behind. Never remove another role's fish, freezes or message window.
@@ -4502,7 +4559,7 @@ class PetService : Service() {
             rt.randomJob?.cancel(); rt.randomJob = null
             stopFishSpawning(rt)
         }
-        else clearAllFish(roleId)
+        clearAllFish(roleId)
         clearAllFreeze(roleId)
         modeAssetManagers.remove(roleId)
         debugWindows.remove(roleId)?.close()
@@ -4529,6 +4586,9 @@ class PetService : Service() {
 
         pets.removeAll(removed)
         engines.remove(roleId)
+        if (roleId in edgeControls.hiddenRoles) {
+            edgeControls = edgeControls.copy(hiddenRoles = edgeControls.hiddenRoles - roleId)
+        }
         imeShiftY.remove(roleId)
         imeLastMode.remove(roleId)
         imeLastTop.remove(roleId)
@@ -4640,8 +4700,11 @@ class PetService : Service() {
 
     /** 归位：回到屏幕底部中心、静止（窗仍在，无状态变化）。卡片“召唤/归位”处于已召唤态时触发。
      *  纯归位，不翻转角色 visible 设置（与菜单 ACTION_RECALL 不同）。 */
-    fun returnHome(roleId: String) {
-        val roleInstances = pets.filter { it.roleId == roleId }
+    fun returnHome(roleId: String) = returnPetsHome(pets.filter { it.roleId == roleId })
+
+    internal fun returnAllHome() = returnPetsHome(pets.toList())
+
+    private fun returnPetsHome(roleInstances: List<PetInstance>) {
         for (inst in roleInstances) inst.view.forceReset()
         recalcBounds()
         for (inst in roleInstances) {
@@ -4717,6 +4780,8 @@ class PetService : Service() {
         mainHandler.removeCallbacks(frameRunnable)
         mainHandler.removeCallbacks(settleForeground)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
+        fishMenu?.get()?.dismiss()
+        freezeMenu?.get()?.dismiss()
         try { petMenu?.dismiss() } catch (_: Exception) {}
         // 注销体感重力传感器监听，避免泄漏
         try { sensorManager?.unregisterListener(tiltListener) } catch (_: Exception) {}

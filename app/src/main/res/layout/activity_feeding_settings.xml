@@ -6,30 +6,11 @@
     android:orientation="vertical"
     android:background="@color/cp_bg">
 
-    <!-- 状态栏占位条：纯黑，高度由 Activity 按真实状态栏高度设置 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <!-- 标题栏：黑底 -->
-    <LinearLayout android:id="@+id/title_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
+    <LinearLayout android:id="@+id/title_bar" style="@style/CakeTopBar">
 
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:padding="14dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="返回"/>
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -42,7 +23,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="投食"
-                android:textSize="20dp"
+                android:textSize="@dimen/cp_title_size"
                 android:textStyle="bold"
                 android:textColor="@color/cp_title" />
 
@@ -73,21 +54,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/cp_page_margin">
 
             <!-- ===== 模块：投喂 ===== -->
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="投食" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="投食" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
                 android:divider="@drawable/item_divider" android:showDividers="middle"
                 android:paddingTop="8dp" android:paddingBottom="8dp" android:paddingStart="0dp" android:paddingEnd="0dp">
 
-                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:text="投食" style="@style/SettingsOptionTitle"/>
+                            android:text="食物刷新" style="@style/SettingsOptionTitle"/>
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             style="@style/SettingsOptionNote"
                             android:text="随机刷新掉落「{food}」，可拖动给「{role}」"/>
@@ -97,7 +78,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 大小 -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
@@ -112,7 +93,7 @@
         </LinearLayout>
         <EditText android:id="@+id/fish_scale_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"
-                            android:textSize="16dp" android:textColor="@color/cp_title"
+                            android:textSize="16sp" android:textColor="@color/cp_title"
                             android:inputType="numberDecimal" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
     </LinearLayout>
@@ -129,7 +110,7 @@
 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 透明度 -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
@@ -144,7 +125,7 @@
         </LinearLayout>
         <EditText android:id="@+id/fish_alpha_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"
-                            android:textSize="16dp" android:textColor="@color/cp_title"
+                            android:textSize="16sp" android:textColor="@color/cp_title"
                             android:inputType="number" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
     </LinearLayout>
@@ -168,9 +149,9 @@
 
             <!-- ===== 模块：刷新范围 ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="刷新范围" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="刷新范围" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:id="@+id/group_feed_scope" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -178,7 +159,7 @@
                 android:paddingTop="8dp" android:paddingBottom="8dp" android:paddingStart="0dp" android:paddingEnd="0dp">
 
                 <!-- 全屏范围 -->
-                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="全屏范围" style="@style/SettingsOptionTitle"/>
@@ -191,7 +172,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 边缘刷新 -->
-                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="边缘刷新" style="@style/SettingsOptionTitle"/>
@@ -206,9 +187,9 @@
 
             <!-- ===== 模块：投食变大 ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="投食变大" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="投食变大" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:id="@+id/group_feed_growth" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -216,7 +197,7 @@
                 android:paddingTop="8dp" android:paddingBottom="8dp" android:paddingStart="0dp" android:paddingEnd="0dp">
 
                 <!-- 投喂变大（总开关） -->
-                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="投喂变大" style="@style/SettingsOptionTitle"/>
@@ -229,7 +210,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 变大系数 -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
@@ -244,7 +225,7 @@
         </LinearLayout>
         <EditText android:id="@+id/feed_grow_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"
-                            android:textSize="16dp" android:textColor="@color/cp_title"
+                            android:textSize="16sp" android:textColor="@color/cp_title"
                             android:inputType="numberDecimal" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
     </LinearLayout>
@@ -263,9 +244,9 @@
 
             <!-- ===== 模块：随机掉落 ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="随机掉落" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="随机掉落" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:id="@+id/group_feed_period" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -273,7 +254,7 @@
                 android:paddingTop="8dp" android:paddingBottom="8dp" android:paddingStart="0dp" android:paddingEnd="0dp">
 
                 <!-- 最大数量 -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical">
@@ -288,7 +269,7 @@
         </LinearLayout>
         <EditText android:id="@+id/fish_max_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"
-                            android:textSize="16dp" android:textColor="@color/cp_title"
+                            android:textSize="16sp" android:textColor="@color/cp_title"
                             android:inputType="number" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
     </LinearLayout>
@@ -305,7 +286,7 @@
 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 频率（双滑块） -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
 
                     <!-- 顶行：左标题+备注(占满) / 右双数值输入框 -->
@@ -324,15 +305,15 @@
                             android:layout_marginStart="8dp">
                             <EditText android:id="@+id/period_min_value" android:layout_width="0dp"
                                 android:layout_height="wrap_content" android:layout_weight="1" android:text="5"
-                                android:textSize="14dp" android:background="@drawable/edit_bg" android:inputType="number"
+                                android:textSize="14sp" android:background="@drawable/edit_bg" android:inputType="number"
                                 android:imeOptions="actionDone" android:importantForAutofill="no"
                                 android:singleLine="true" android:textColor="@color/cp_title"/>
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                                android:text="-" android:textSize="14dp" android:layout_marginStart="2dp"
+                                android:text="-" android:textSize="14sp" android:layout_marginStart="2dp"
                                 android:layout_marginEnd="2dp" android:textColor="@color/cp_title"/>
                             <EditText android:id="@+id/period_max_value" android:layout_width="0dp"
                                 android:layout_height="wrap_content" android:layout_weight="1" android:text="10"
-                                android:textSize="14dp" android:background="@drawable/edit_bg" android:inputType="number"
+                                android:textSize="14sp" android:background="@drawable/edit_bg" android:inputType="number"
                                 android:imeOptions="actionDone" android:importantForAutofill="no"
                                 android:singleLine="true" android:textColor="@color/cp_title"/>
                         </LinearLayout>
@@ -358,16 +339,16 @@
 
             <!-- ===== 模块：自动过期 ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="自动过期" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="自动过期" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:id="@+id/group_feed_expiration" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
                 android:divider="@drawable/item_divider" android:showDividers="middle"
                 android:paddingTop="8dp" android:paddingBottom="8dp" android:paddingStart="0dp" android:paddingEnd="0dp">
 
-                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow style="@style/SettingsSwitchRow" android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="自动过期" style="@style/SettingsOptionTitle"/>
@@ -380,7 +361,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
 
                 <!-- 过期时间 -->
-                <com.cx.cakepet.SettingsRippleRow android:id="@+id/expire_block" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow android:id="@+id/expire_block" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:orientation="horizontal" android:gravity="center_vertical">
                         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
@@ -393,7 +374,7 @@
                         </LinearLayout>
                         <EditText android:id="@+id/fish_expire_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:background="@drawable/edit_bg"
-                            android:textSize="16dp" android:textColor="@color/cp_title"
+                            android:textSize="16sp" android:textColor="@color/cp_title"
                             android:inputType="number" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
                     </LinearLayout>

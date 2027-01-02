@@ -1,64 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/feedmore_root"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <!-- 左上角返回 -->
-    <TextView android:id="@+id/fdm_back" android:layout_width="match_parent"
-        android:layout_height="48dp" android:gravity="center_vertical"
-        android:text="‹ 返回" android:textSize="15dp" android:textColor="@color/cp_sub"/>
-
-    <!-- 第一行：投食 -->
-    <TextView android:id="@+id/feed_now" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="投食" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-    <!-- 第二行：重置大小 -->
-    <TextView android:id="@+id/reset_size" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="重置大小" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-    <!-- 第三行：投食-归位 + 投食-清空（全部鱼重置位置/清除所有） -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:overScrollMode="ifContentScrolls">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_margin="4dp">
-        <TextView android:id="@+id/feed_reset" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginEnd="4dp"
-            android:text="投食-归位" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/feed_clear" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginStart="4dp"
-            android:text="投食-清空" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
+        android:orientation="vertical" android:paddingHorizontal="10dp" android:paddingTop="4dp"
+        android:paddingBottom="10dp">
+        <TextView android:id="@+id/fdm_back" style="@style/CakeSheetHeading" android:drawableStart="@drawable/ic_back" android:text="管理食物"/>
+        <LinearLayout style="@style/EdgeRow">
+            <LinearLayout android:id="@+id/feed_now" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_feed"
+                    android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="投食"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/feed_reset" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_home"
+                    android:background="@drawable/cp_sky" android:tint="@color/cp_sky_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="食物归位"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/fdm_settings" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_settings"/>
+                <TextView style="@style/PanelToolLabel" android:text="投食设置"/>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout style="@style/EdgeRow">
+            <Switch android:id="@+id/sw_feedrefresh" style="@style/PanelSwitch" android:text="食物刷新"/>
+            <TextView android:id="@+id/feed_clear" style="@style/CakeAction.Danger" android:text="清空食物"/>
+        </LinearLayout>
     </LinearLayout>
-
-    <!-- 第四行：投食-刷新（开关：投食随机掉落） -->
-    <LinearLayout android:id="@+id/menu_switch_feedrefresh" android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal"
-        android:gravity="center" android:background="@drawable/cell_bg"
-        android:layout_margin="4dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="投食-刷新" android:textSize="16dp" android:textColor="@color/cp_title"/>
-        <Switch android:id="@+id/sw_feedrefresh" android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:thumbTint="@color/switch_black_selector"
-            android:trackTint="@color/switch_black_selector"
-            android:clickable="false" android:focusable="false"/>
-    </LinearLayout>
-
-    <!-- 第五行：投食-设置（打开投食设置页） -->
-    <TextView android:id="@+id/fdm_settings" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="投食-设置" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-</LinearLayout>
+</ScrollView>

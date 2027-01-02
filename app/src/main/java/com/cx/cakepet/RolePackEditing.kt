@@ -118,7 +118,8 @@ object RolePackEditing {
     }
 
     internal fun duplicate(ctx: Context, source: RoleDescriptor, displayName: String, id: String,
-                           preset: String? = null, edited: JSONObject? = null, pictures:Map<String,File> = emptyMap()): String {
+                           preset: String? = null, edited: JSONObject? = null, pictures:Map<String,File> = emptyMap(),
+                           sharedPreset: Boolean = false): String {
         require(displayName.isNotBlank() && displayName.length <= 60) { "请填写有效的素材包名称" }
         val target = dir(ctx, id)
         try {
@@ -148,7 +149,7 @@ object RolePackEditing {
                 manifest.writeText(CompactJsoncWriter.write(json, manifest.readText()))
             }
             RoleStore.addUserRole(ctx, UserRoleTemplate(id, json.getString("name"), id, -1,
-                json.optString("shortName"), "FILES", parseAuthors(json)))
+                json.optString("shortName"), "FILES", parseAuthors(json), if (sharedPreset) preset.orEmpty() else ""))
             return id
         } catch (e: Exception) { target.deleteRecursively(); throw e }
     }

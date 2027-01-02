@@ -30,7 +30,8 @@ data class UserRoleTemplate(
     val packId: Int,
     val shortName: String = "",   // 素材包默认简称（来自 JSON）
     val source: String,
-    val authors: List<String> = emptyList()   // 作者列表（来自 JSON "authors" 数组），用途待定
+    val authors: List<String> = emptyList(),
+    val builtin: String = "" // 共享预装包的模板键。独立副本和导入包留空。
 )
 
 data class HomeRoleInstance(
@@ -64,7 +65,7 @@ object RoleStore {
         }
         try {
             val template = RoleRegistry.DEFAULT
-            RolePackEditing.duplicate(ctx, template, template.displayName, id, "白酥")
+            RolePackEditing.duplicate(ctx, template, template.displayName, id, "白酥", sharedPreset = true)
             val instanceId = "inst_" + id.removePrefix("custom_")
             addHomeRole(ctx, HomeRoleInstance(instanceId, id))
             runBlocking {
@@ -409,6 +410,7 @@ object RoleStore {
         put("packId", t.packId)
         put("shortName", t.shortName)
         put("source", t.source)
+        if (t.builtin.isNotEmpty()) put("builtin", t.builtin)
         put("authors", JSONArray().apply { t.authors.forEach { put(it) } })
     }
 
@@ -422,7 +424,8 @@ object RoleStore {
                 packId = o.optInt("packId", -1),
                 shortName = o.optString("shortName", ""),
                 source = o.optString("source", "FILES"),
-                authors = parseAuthors(o)
+                authors = parseAuthors(o),
+                builtin = o.optString("builtin", "")
             )
         }
 

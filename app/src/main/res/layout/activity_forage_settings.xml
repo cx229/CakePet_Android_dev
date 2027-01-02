@@ -6,30 +6,11 @@
     android:orientation="vertical"
     android:background="@color/cp_bg">
 
-    <!-- 状态栏占位条：纯黑，高度由 Activity 按真实状态栏高度设置 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <!-- 标题栏：黑底 -->
-    <LinearLayout android:id="@+id/title_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
+    <LinearLayout android:id="@+id/title_bar" style="@style/CakeTopBar">
 
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:padding="14dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="返回"/>
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -42,7 +23,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="觅食"
-                android:textSize="20dp"
+                android:textSize="@dimen/cp_title_size"
                 android:textStyle="bold"
                 android:textColor="@color/cp_title" />
 
@@ -73,11 +54,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/cp_page_margin">
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="觅食" android:textSize="14dp" android:textColor="@color/cp_sub" android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="觅食" style="@style/CakeSection" android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/card_bg" android:divider="@drawable/item_divider" android:showDividers="middle" android:paddingTop="8dp" android:paddingBottom="8dp">
-                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
+                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="自动觅食" style="@style/SettingsOptionTitle"
@@ -89,7 +70,7 @@
                     <Switch android:id="@+id/sw_auto_forage" android:layout_width="wrap_content"
                         android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
                 </com.cx.cakepet.SettingsRippleRow>
-                <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_path" style="@style/SettingsSwitchRow" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_path" style="@style/SettingsSwitchRow" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
     <LinearLayout style="@style/SettingsSwitchTexts">
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="觅食路径" style="@style/SettingsOptionTitle"/>
     </LinearLayout>
@@ -110,11 +91,11 @@
                 <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_probability" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingStart="30dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
                         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="觅食飞跃概率" style="@style/SettingsOptionTitle"/>
-                        <EditText android:id="@+id/forage_probability_value" android:layout_width="72dp" android:layout_height="wrap_content" android:text="0.90" android:textSize="16dp" android:background="@drawable/edit_bg" android:inputType="numberDecimal" android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
+                        <EditText android:id="@+id/forage_probability_value" android:layout_width="72dp" android:layout_height="wrap_content" android:text="0.90" android:textSize="16sp" android:background="@drawable/edit_bg" android:inputType="numberDecimal" android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
                     </LinearLayout>
                     <com.google.android.material.slider.Slider android:id="@+id/forage_probability_bar" android:layout_width="match_parent" android:layout_height="wrap_content" android:valueFrom="0.0" android:valueTo="100.0" android:stepSize="1.0" app:trackHeight="2dp" app:thumbRadius="5dp"/>
                 </com.cx.cakepet.SettingsRippleRow>
-                <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_speed" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:id="@+id/group_forage_speed" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:orientation="horizontal" android:gravity="center_vertical">
@@ -129,7 +110,7 @@
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/foragespeed_value" android:layout_width="72dp"
-                            android:layout_height="wrap_content" android:text="1.00" android:textSize="16dp"
+                            android:layout_height="wrap_content" android:text="1.00" android:textSize="16sp"
                             android:background="@drawable/edit_bg" android:inputType="numberDecimal"
                             android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
                     </LinearLayout>

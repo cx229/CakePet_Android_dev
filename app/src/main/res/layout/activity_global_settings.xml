@@ -6,42 +6,26 @@
     android:orientation="vertical"
     android:background="@color/cp_bg">
 
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <LinearLayout android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:padding="14dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:contentDescription="返回"
-            android:background="?attr/selectableItemBackgroundBorderless" />
+    <LinearLayout style="@style/CakeTopBar">
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
         <TextView android:id="@+id/tv_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="20sp"
+            android:textSize="@dimen/cp_title_size"
             android:textStyle="bold"
             android:textColor="@color/cp_title" />
     </LinearLayout>
 
     <ScrollView android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:padding="16dp">
+            android:orientation="vertical" android:padding="@dimen/cp_page_margin">
             <LinearLayout android:id="@+id/row_import_watermark" android:layout_width="match_parent"
     android:layout_height="wrap_content" android:orientation="vertical"
     android:layout_marginTop="0dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="素材处理" android:textSize="14sp" android:textColor="@color/cp_sub"
+        android:text="素材处理" style="@style/CakeSection"
         android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:background="@drawable/card_bg"
@@ -51,7 +35,7 @@
     style="@style/SettingsSwitchRow"
     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
     android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
     <LinearLayout style="@style/SettingsSwitchTexts">
@@ -86,9 +70,9 @@
                 android:layout_height="wrap_content" android:orientation="vertical">
                 <LinearLayout  android:layout_width="match_parent"
     android:layout_height="wrap_content" android:orientation="vertical"
-    android:layout_marginTop="24dp">
+    android:layout_marginTop="16dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="个性化" android:textSize="14sp" android:textColor="@color/cp_sub"
+        android:text="个性化" style="@style/CakeSection"
         android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:background="@drawable/card_bg"
@@ -98,9 +82,12 @@
     style="@style/SettingsSwitchRow"
     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
     android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_settings" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
     <LinearLayout style="@style/SettingsSwitchTexts">
     <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="用户习惯"/>
@@ -133,7 +120,7 @@
                 <TextView style="@style/SettingsOptionNote"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="首页与角色预览"/>
+                    android:text="主题、首页与角色预览"/>
             </LinearLayout>
             <ImageView android:layout_width="22dp" android:layout_height="22dp"
                 android:src="@drawable/ic_chevron_right"
@@ -146,14 +133,17 @@
             style="@style/SettingsSwitchRow"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
-            android:paddingStart="20dp" android:paddingEnd="20dp"
+            android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
             android:paddingTop="8dp" android:paddingBottom="8dp"
             android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_edge_grip" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
             <LinearLayout style="@style/SettingsSwitchTexts">
                 <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:text="侧边快捷菜单"/>
+                    android:layout_height="wrap_content" android:text="侧边栏"/>
                 <TextView style="@style/SettingsOptionNote" android:layout_width="match_parent"
-                    android:layout_height="wrap_content" android:text="召唤后轻点或向内拉侧边短线，控制所有角色。上下拖动短线可调整位置，关闭后解除临时设置。"/>
+                    android:layout_height="wrap_content" android:text="轻点或内滑打开，长按可换边。拖动上下横条调整高度，双击恢复自动高度。"/>
             </LinearLayout>
             <androidx.appcompat.widget.SwitchCompat android:id="@+id/sw_edge_menu"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -164,9 +154,12 @@
             style="@style/SettingsSwitchRow"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
-            android:paddingStart="20dp" android:paddingEnd="20dp"
+            android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
             android:paddingTop="8dp" android:paddingBottom="8dp"
             android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_chat" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
             <LinearLayout style="@style/SettingsSwitchTexts">
                 <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:text="仅单个碎碎念"/>
@@ -182,9 +175,9 @@
 </LinearLayout>
                 <LinearLayout  android:layout_width="match_parent"
     android:layout_height="wrap_content" android:orientation="vertical"
-    android:layout_marginTop="24dp">
+    android:layout_marginTop="16dp">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="数据与备份" android:textSize="14sp" android:textColor="@color/cp_sub"
+        android:text="数据与备份" style="@style/CakeSection"
         android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:background="@drawable/card_bg"
@@ -194,9 +187,12 @@
     style="@style/SettingsSwitchRow"
     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
     android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_backup" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
     <LinearLayout style="@style/SettingsSwitchTexts">
     <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="导出软件备份"/>
@@ -211,9 +207,12 @@
     style="@style/SettingsSwitchRow"
     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
     android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_backup" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
     <LinearLayout style="@style/SettingsSwitchTexts">
     <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="导入软件备份"/>
@@ -230,9 +229,9 @@
             </LinearLayout>
             <LinearLayout android:id="@+id/background_group"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="vertical" android:layout_marginTop="24dp">
+                android:orientation="vertical" android:layout_marginTop="16dp">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="后台运行" android:textSize="14sp" android:textColor="@color/cp_sub"
+                    android:text="后台运行" style="@style/CakeSection"
                     android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical" android:background="@drawable/card_bg"
@@ -241,9 +240,12 @@
                     <com.cx.cakepet.SettingsRippleRow android:id="@+id/row_battery_optimization"
                         style="@style/SettingsSwitchRow"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:paddingStart="20dp" android:paddingEnd="20dp"
+                        android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                         android:paddingTop="8dp" android:paddingBottom="8dp"
                         android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_spark" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                         <LinearLayout style="@style/SettingsSwitchTexts">
                             <TextView style="@style/SettingsOptionTitle"
                                 android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -262,9 +264,12 @@
                     <com.cx.cakepet.SettingsRippleRow android:id="@+id/row_background_management"
                         style="@style/SettingsSwitchRow"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:paddingStart="20dp" android:paddingEnd="20dp"
+                        android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                         android:paddingTop="8dp" android:paddingBottom="8dp"
                         android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_screen" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                         <LinearLayout style="@style/SettingsSwitchTexts">
                             <TextView style="@style/SettingsOptionTitle"
                                 android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -280,8 +285,11 @@
                     <com.cx.cakepet.SettingsRippleRow android:id="@+id/row_service_status"
                         style="@style/SettingsSwitchRow"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:paddingStart="20dp" android:paddingEnd="20dp"
+                        android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                         android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_pet" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                         <LinearLayout style="@style/SettingsSwitchTexts">
                             <TextView style="@style/SettingsOptionTitle"
                                 android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -297,10 +305,10 @@
                 </LinearLayout>
             </LinearLayout>
             <LinearLayout android:id="@+id/system_section_container" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="vertical" android:layout_marginTop="24dp">
+    android:orientation="vertical" android:layout_marginTop="16dp">
     <TextView android:id="@+id/system_section_heading"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="系统与调试" android:textSize="14sp" android:textColor="@color/cp_sub"
+        android:text="系统与调试" style="@style/CakeSection"
         android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
     <LinearLayout android:id="@+id/system_group" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical"
@@ -313,6 +321,9 @@
     android:layout_height="wrap_content" android:paddingStart="20dp"
     android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_settings" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
     <LinearLayout style="@style/SettingsSwitchTexts">
     <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="无障碍权限"/>
@@ -331,9 +342,12 @@
     style="@style/SettingsSwitchRow"
     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
     android:paddingTop="8dp" android:paddingBottom="8dp"
     android:clickable="true" android:focusable="true">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_move" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
     <LinearLayout style="@style/SettingsSwitchTexts">
     <TextView style="@style/SettingsOptionTitle" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:id="@+id/tv_next" android:text="调试"/>

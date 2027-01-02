@@ -700,7 +700,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 6f * resources.displayMetrics.density
                 setColor(cur.default)
-                setStroke((1.5f * resources.displayMetrics.density).toInt(), 0xFF000000.toInt())
+                setStroke((1.5f * resources.displayMetrics.density).toInt(), getColor(R.color.cp_sub))
             }
         }
         paint()
@@ -737,7 +737,7 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 8f * dm
                 setColor(col)
-                setStroke((1.5f * dm).toInt(), 0xFF000000.toInt())
+                setStroke((1.5f * dm).toInt(), getColor(R.color.cp_sub))
             }
             cell.setOnClickListener {
                 onPick(col)
@@ -1070,13 +1070,13 @@ abstract class BaseThresholdActivity : AppCompatActivity() {
             text = msg
             gravity = android.view.Gravity.CENTER
             textSize = 14f
-            setTextColor(0xFFEDEDED.toInt())
+            setTextColor(getColor(R.color.cp_card_bg))
             setLineSpacing(0f, 1.35f)
             setPadding(dp(20), dp(14), dp(20), dp(14))
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.RECTANGLE
                 cornerRadius = dp(8).toFloat()
-                setColor(0xCC000000.toInt())
+                setColor(getColor(R.color.cp_title))
             }
         }
         Toast(this).apply {

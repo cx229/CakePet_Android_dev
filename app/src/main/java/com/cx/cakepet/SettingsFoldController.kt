@@ -52,7 +52,10 @@ class SettingsFoldController(private val host: Activity) {
         // Indentation belongs to the content, never to the outer card boundary.
         // In particular, four-direction switch groups must keep their full card width.
         val original = paddings.getOrPut(view) { view.paddingStart }
-        view.setPaddingRelative(original + dp(depth * 10),
+        if (depth > 0 && view is SettingsRippleRow && view.background == null) {
+            view.setBackgroundResource(R.drawable.cp_rail)
+        }
+        view.setPaddingRelative(original + dp(depth * 14),
             view.paddingTop, view.paddingEnd, view.paddingBottom)
     }
 
@@ -70,7 +73,8 @@ class SettingsFoldController(private val host: Activity) {
         val header = row(masterId) as? ViewGroup ?: return
         (header as? SettingsRippleRow)?.managedByFoldController = true
         val arrow = TextView(host).apply {
-            textSize = 20f
+            textSize = 16f
+            setTextColor(host.getColor(R.color.cp_accent))
             gravity = Gravity.CENTER
             contentDescription = "展开或收起详细设置"
             isClickable = false
@@ -95,7 +99,7 @@ class SettingsFoldController(private val host: Activity) {
             TextView(host).apply {
                 text = message
                 textSize = 11f
-                setTextColor(0xFF888888.toInt())
+                setTextColor(host.getColor(R.color.cp_apricot_ink))
                 visibility = View.GONE
             }.also { captionGroup?.addView(it) }
         }
@@ -182,7 +186,7 @@ class SettingsFoldController(private val host: Activity) {
                 val child = row(childId) ?: continue
                 val visible = section.expanded && !section.forceOff && ancestorsExpanded && childId !in hiddenChildren
                 child.visibility = if (visible) View.VISIBLE else View.GONE
-                child.alpha = if (effective) 1f else 0.48f
+                child.alpha = if (effective) 1f else 0.64f
                 // Existing card headings must follow their card, without matching a
                 // title through a blind generic parent walk.
                 if (child.id == childId && child is ViewGroup) {

@@ -1,5 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="CakeStatusInset">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:background">@color/cp_status_bar</item>
+    </style>
+    <style name="CakeTopBar">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">?attr/actionBarSize</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@color/cp_bg</item>
+    </style>
+    <style name="CakeBack">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_gravity">center_vertical</item>
+        <item name="android:src">@drawable/ic_back</item>
+        <item name="android:tint">@color/cp_title</item>
+        <item name="android:padding">14dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:contentDescription">返回</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+    </style>
+
     <!-- Static-outline field: the label remains in the outline notch when empty. -->
     <style name="CakePetFormInput" parent="Widget.MaterialComponents.TextInputLayout.OutlinedBox">
         <item name="expandedHintEnabled">false</item>
@@ -16,21 +41,21 @@
     <style name="SettingsOptionTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textSize">14dp</item>
+        <item name="android:textSize">@dimen/cp_label_size</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/cp_title</item>
     </style>
 
     <!-- 设置页：选项标题下方的备注/说明文字（标题与备注间隙很小） -->
     <style name="SettingsOptionNote">
-        <item name="android:textSize">11dp</item>
+        <item name="android:textSize">@dimen/cp_caption_size</item>
         <item name="android:textColor">@color/cp_note</item>
         <item name="android:layout_marginTop">0dp</item>
     </style>
 
     <!-- 设置页：子选项（如四边重力的顶部/底部/左侧/右侧、各边偏移） -->
     <style name="SettingsOptionSub">
-        <item name="android:textSize">13dp</item>
+        <item name="android:textSize">13sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/cp_sub</item>
     </style>
@@ -39,7 +64,7 @@
     <style name="SettingsModuleTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textSize">16dp</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/cp_text</item>
         <item name="android:layout_marginTop">4dp</item>
@@ -49,7 +74,7 @@
     <style name="SettingsModuleNote">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textSize">11dp</item>
+        <item name="android:textSize">@dimen/cp_caption_size</item>
         <item name="android:textColor">@color/cp_note</item>
         <item name="android:layout_marginTop">2dp</item>
         <item name="android:layout_marginBottom">4dp</item>
@@ -59,7 +84,7 @@
     <style name="SettingsOptionValue">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:textSize">12dp</item>
+        <item name="android:textSize">@dimen/cp_caption_size</item>
         <item name="android:textColor">@color/cp_value</item>
     </style>
 
@@ -67,6 +92,7 @@
 
     <!-- 开关行外层：标题与备注整体垂直居中于开关 -->
     <style name="SettingsSwitchRow">
+        <item name="android:minHeight">48dp</item>
         <!-- Visual-only feedback for the full setting row, without consuming child control gestures. -->
         <item name="android:foreground">@drawable/settings_row_ripple</item>
         <item name="android:clickable">true</item>
@@ -96,7 +122,7 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:paddingTop">14dp</item>
         <item name="android:paddingBottom">14dp</item>
-        <item name="android:textSize">15dp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/cp_value</item>
         <item name="android:background">@drawable/card_bg</item>
@@ -119,10 +145,10 @@
 
     <!-- 滑块行右侧的数值输入框（与 item_slider_bound 的输入框风格一致） -->
     <style name="SettingsValueInput">
-        <item name="android:layout_width">50dp</item>
-        <item name="android:layout_height">30dp</item>
+        <item name="android:layout_width">58dp</item>
+        <item name="android:layout_height">36dp</item>
         <item name="android:inputType">number</item>
-        <item name="android:textSize">16dp</item>
+        <item name="android:textSize">15sp</item>
         <item name="android:gravity">center</item>
         <item name="android:background">@drawable/edit_bg</item>
         <item name="android:imeOptions">actionDone</item>
@@ -137,5 +163,59 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
         <item name="android:layout_marginStart">8dp</item>
+    </style>
+    <style name="SettingsBoundInput" parent="SettingsValueInput">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">36dp</item>
+        <item name="android:layout_marginStart">0dp</item>
+        <item name="android:inputType">numberSigned|numberDecimal</item>
+        <item name="android:textColor">@color/cp_value</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+
+    <style name="CakeSection">
+        <item name="android:textSize">@dimen/cp_label_size</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/cp_accent</item>
+        <item name="android:drawableStart">@drawable/cp_heading</item>
+        <item name="android:drawablePadding">7dp</item>
+        <item name="android:gravity">center_vertical</item>
+    </style>
+    <style name="CakeAction">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">@dimen/cp_action_height</item>
+        <item name="android:layout_margin">3dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:paddingVertical">6dp</item>
+        <item name="android:textColor">@color/cp_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:background">@drawable/cell_bg</item>
+        <item name="android:foreground">@drawable/settings_row_ripple</item>
+    </style>
+    <style name="CakeAction.Primary">
+        <item name="android:background">@drawable/cp_soft</item>
+        <item name="android:textColor">@color/cp_accent</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="CakeAction.Danger">
+        <item name="android:background">@drawable/cp_warning</item>
+        <item name="android:textColor">@color/cp_danger</item>
+    </style>
+    <style name="CakeSheetHeading">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/cp_title</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:drawableTint">@color/cp_accent</item>
     </style>
 </resources>

@@ -42,7 +42,7 @@ internal class PetDebugWindow(
 ) {
     private val density = context.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).roundToInt()
-    private val accent = 0xFFFFDB8A.toInt()
+    private val accent = 0xFFC5B1FF.toInt()
     private val root = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
@@ -75,7 +75,7 @@ internal class PetDebugWindow(
         addView(closeButton, LinearLayout.LayoutParams(dp(40), dp(40)))
     }
     private val body = TextView(context).apply {
-        setTextColor(0xFFF0F0F0.toInt())
+        setTextColor(0xFFF8F2FF.toInt())
         textSize = 11f
         includeFontPadding = false
         setLineSpacing(0f, 1.0f)

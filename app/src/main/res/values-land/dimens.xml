@@ -1,0 +1,5 @@
+<resources>
+    <dimen name="home_mark">40dp</dimen>
+    <dimen name="home_brand_padding">4dp</dimen>
+    <dimen name="cp_home_portrait">60dp</dimen>
+</resources>

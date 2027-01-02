@@ -1,73 +1,63 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Theme.CakePet" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
-        <!-- Primary brand color. -->
-        <item name="colorPrimary">@color/purple_500</item>
-        <item name="colorPrimaryVariant">@color/purple_700</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <!-- Secondary brand color. -->
-        <!-- MaterialComponents 主题下 Switch 的开启色由 colorSecondary 控制（非 colorControlActivated），
-             故置纯黑让所有开关（菜单/调试/设置）开启态均为黑色。 -->
-        <item name="colorSecondary">@color/switch_on</item>
-        <item name="colorSecondaryVariant">@color/switch_on</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <!-- Switch / 开关黑色系（纯黑）：开启态滑块与轨道高亮为纯黑 -->
-        <item name="colorControlActivated">@color/switch_on</item>
+<resources>
+    <style name="Theme.CakePet" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/cp_btn_primary_bg</item>
+        <item name="colorPrimaryVariant">@color/cp_accent</item>
+        <item name="colorOnPrimary">@color/cp_btn_primary_text</item>
+        <item name="colorSecondary">@color/cp_accent</item>
+        <item name="colorOnSecondary">@color/cp_btn_primary_text</item>
+        <item name="colorControlActivated">@color/cp_accent</item>
         <item name="colorSwitchThumbNormal">@color/switch_off_thumb</item>
-        <item name="android:colorForeground">@color/black</item>
-        <!-- Status bar color. -->
-        <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
-        <!-- 所有 SwitchCompat 统一走黑色开关样式（不受 colorControlActivated 影响，避免连 checkbox 一起变黑） -->
+        <item name="colorSurface">@color/cp_card_bg</item>
+        <item name="colorOnSurface">@color/cp_text</item>
+        <item name="colorError">@color/cp_danger</item>
+        <item name="android:colorBackground">@color/cp_bg</item>
+        <item name="android:colorForeground">@color/cp_text</item>
+        <item name="android:textColorPrimary">@color/cp_title</item>
+        <item name="android:textColorSecondary">@color/cp_sub</item>
+        <item name="android:textColorHint">@color/cp_placeholder</item>
+        <item name="android:statusBarColor">@color/cp_bg</item>
+        <item name="android:navigationBarColor">@color/cp_bg</item>
+        <item name="android:windowLightStatusBar">@bool/cp_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/cp_light_bars</item>
+        <item name="android:forceDarkAllowed">false</item>
         <item name="switchStyle">@style/Widget.CakePet.Switch</item>
-        <!-- Customize your theme here. -->
+        <item name="android:windowBackground">@color/cp_bg</item>
     </style>
-
-    <!-- 设置页/调试页专用：无 ActionBar。状态栏不透明（黑色），标题栏上方由布局放一个
-         高度=状态栏高度的纯黑占位条，与标题栏黑底连成整体覆盖状态栏；
-         标题文字在标题栏内完整显示，不与状态栏时间/电量重叠。不使用透明/translucent 黑魔法。 -->
-    <style name="Theme.CakePet.FullscreenTitle" parent="Theme.MaterialComponents.DayNight.NoActionBar">
-        <item name="windowActionBar">false</item>
-        <item name="windowNoTitle">true</item>
-        <item name="colorPrimary">@color/purple_500</item>
-        <item name="colorPrimaryVariant">@color/purple_700</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/switch_on</item>
-        <item name="colorSecondaryVariant">@color/switch_on</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <item name="colorControlActivated">@color/switch_on</item>
-        <item name="colorSwitchThumbNormal">@color/switch_off_thumb</item>
-        <item name="android:colorForeground">@color/black</item>
-        <item name="android:statusBarColor">@color/black</item>
-        <item name="switchStyle">@style/Widget.CakePet.Switch</item>
-    </style>
-
-    <!-- 通用确认弹窗：透明窗口背景，仅由卡片自绘圆角与阴影，避免 Material 面板双层叠加。配色走语义色 cp_* 自动适配夜间。 -->
+    <style name="Theme.CakePet.FullscreenTitle" parent="Theme.CakePet"/>
     <style name="Theme.CakePet.ConfirmDialog" parent="Theme.MaterialComponents.DayNight.Dialog">
+        <item name="colorPrimary">@color/cp_btn_primary_bg</item>
+        <item name="colorPrimaryVariant">@color/cp_accent</item>
+        <item name="colorOnPrimary">@color/cp_btn_primary_text</item>
+        <item name="colorSecondary">@color/cp_accent</item>
+        <item name="colorOnSecondary">@color/cp_btn_primary_text</item>
+        <item name="colorControlActivated">@color/cp_accent</item>
+        <item name="colorSwitchThumbNormal">@color/switch_off_thumb</item>
+        <item name="colorSurface">@color/cp_card_bg</item>
+        <item name="colorOnSurface">@color/cp_text</item>
+        <item name="colorError">@color/cp_danger</item>
+        <item name="android:colorBackground">@color/cp_bg</item>
+        <item name="android:colorForeground">@color/cp_text</item>
+        <item name="android:textColorPrimary">@color/cp_title</item>
+        <item name="android:textColorSecondary">@color/cp_sub</item>
+        <item name="android:textColorHint">@color/cp_placeholder</item>
+        <item name="android:statusBarColor">@color/cp_bg</item>
+        <item name="android:navigationBarColor">@color/cp_bg</item>
+        <item name="android:windowLightStatusBar">@bool/cp_light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/cp_light_bars</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="switchStyle">@style/Widget.CakePet.Switch</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowIsFloating">true</item>
         <item name="android:backgroundDimAmount">0.5</item>
     </style>
-
-    <!-- 透明主题：用于长按菜单 Activity，仅显示 BottomSheet -->
-    <style name="Theme.CakePet.Transparent" parent="Theme.MaterialComponents.DayNight.Dialog">
+    <style name="Theme.CakePet.Transparent" parent="Theme.CakePet.ConfirmDialog">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:backgroundDimEnabled">true</item>
-        <!-- Switch / 开关黑色系（纯黑）：Material 下开启色由 colorSecondary 控制 -->
-        <item name="colorSecondary">@color/switch_on</item>
-        <item name="colorSecondaryVariant">@color/switch_on</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <item name="colorControlActivated">@color/switch_on</item>
-        <item name="colorSwitchThumbNormal">@color/switch_off_thumb</item>
-        <item name="android:colorForeground">@color/black</item>
-        <item name="switchStyle">@style/Widget.CakePet.Switch</item>
     </style>
-
-    <!-- 全部开关（SwitchCompat）统一黑色：开启纯黑、关闭浅灰，日/夜一致。
-         仅作用于 SwitchCompat（由 switchStyle 引用），不影响 CheckBox/RadioButton。 -->
     <style name="Widget.CakePet.Switch" parent="Widget.AppCompat.CompoundButton.Switch">
         <item name="thumbTint">@color/switch_black_selector</item>
         <item name="trackTint">@color/switch_black_selector</item>

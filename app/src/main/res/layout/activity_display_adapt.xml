@@ -8,30 +8,11 @@
     android:focusableInTouchMode="true"
     android:descendantFocusability="afterDescendants">
 
-    <!-- 状态栏占位条：纯黑，高度由 Activity 按真实状态栏高度设置，与标题栏连成整体覆盖状态栏 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <!-- 标题栏：黑底，紧跟占位条之下，与设置页完全一致，仅文本不同 -->
-    <LinearLayout android:id="@+id/title_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
+    <LinearLayout android:id="@+id/title_bar" style="@style/CakeTopBar">
 
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:padding="14dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="返回" />
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -44,7 +25,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="显示-适应"
-                android:textSize="20dp"
+                android:textSize="@dimen/cp_title_size"
                 android:textStyle="bold"
                 android:textColor="@color/cp_title" />
 
@@ -79,10 +60,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/cp_page_margin">
 
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="键盘适应" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="键盘适应" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginTop="0dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -90,7 +71,7 @@
                 android:paddingTop="8dp" android:paddingBottom="8dp">
                 <com.cx.cakepet.SettingsRippleRow android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical"
-                    android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                         <TextView android:text="键盘适应" style="@style/SettingsOptionTitle"/>
                         <TextView android:text="键盘弹出时的桌宠行为" style="@style/SettingsOptionNote" android:layout_width="match_parent" android:layout_height="wrap_content"/>
@@ -111,7 +92,7 @@
                                 style="@style/SettingsOptionNote"/>
                         </LinearLayout>
                         <EditText android:id="@+id/ime_lift_value" android:layout_width="72dp"
-                                android:layout_height="wrap_content" android:text="0" android:textSize="16dp"
+                                android:layout_height="wrap_content" android:text="0" android:textSize="16sp"
                                 android:background="@drawable/edit_bg" android:inputType="numberSigned"
                                 android:imeOptions="actionDone" android:importantForAutofill="no" android:singleLine="true" android:gravity="center" android:layout_marginStart="8dp"/>
                     </LinearLayout>
@@ -124,15 +105,15 @@
 
             </LinearLayout>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="屏幕旋转适应" android:textSize="14dp" android:textColor="@color/cp_sub"
-                android:layout_marginStart="4dp" android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:text="屏幕旋转适应" style="@style/CakeSection"
+                android:layout_marginStart="4dp" android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
                 android:divider="@drawable/item_divider" android:showDividers="middle"
                 android:paddingTop="8dp" android:paddingBottom="8dp">
                 <com.cx.cakepet.SettingsRippleRow android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical"
-                    android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                         <TextView android:text="旋转适应" style="@style/SettingsOptionTitle"/>
                         <TextView android:text="屏幕旋转时，画布位置的适应方式" style="@style/SettingsOptionNote"
@@ -142,7 +123,7 @@
                 </com.cx.cakepet.SettingsRippleRow>
                 <com.cx.cakepet.SettingsRippleRow android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="horizontal" android:gravity="center_vertical"
-                    android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
                         <TextView android:text="横屏活动范围" style="@style/SettingsOptionTitle"/>
                         <TextView android:text="横屏时，可活动的范围" style="@style/SettingsOptionNote"

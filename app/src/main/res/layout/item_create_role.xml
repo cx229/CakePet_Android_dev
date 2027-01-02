@@ -1,0 +1,21 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_margin="3dp"
+    android:orientation="vertical" android:gravity="center" android:padding="6dp"
+    android:background="@drawable/create_role_card" android:foreground="@drawable/settings_row_ripple"
+    android:focusable="true" android:clickable="true">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="62dp">
+        <ImageView android:id="@+id/source_art" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="fitCenter" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/source_plus" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:text="＋" android:textSize="30sp" android:textColor="@color/cp_accent" android:gravity="center"/>
+        <TextView android:id="@+id/source_check" android:layout_width="18dp" android:layout_height="18dp"
+            android:layout_gravity="top|end" android:text="✓" android:gravity="center" android:textSize="12sp"
+            android:textColor="@color/cp_btn_primary_text" android:background="@drawable/create_role_primary"/>
+    </FrameLayout>
+    <TextView android:id="@+id/source_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:layout_marginTop="3dp" android:textStyle="bold" android:textSize="13sp"
+        android:textColor="@color/cp_title" android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/source_note" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:textSize="11sp" android:textColor="@color/cp_sub"
+        android:maxLines="1" android:ellipsize="end"/>
+</LinearLayout>

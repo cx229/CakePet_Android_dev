@@ -1,104 +1,53 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <LinearLayout android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal">
-        <TextView android:id="@+id/menu_pat" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center" android:paddingStart="12dp"
-            android:text="摸摸头 🐾" android:textSize="17dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/menu_interact" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center"
-            android:text="交互 ›" android:textSize="17dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
-    </LinearLayout>
-
-    <TextView android:id="@+id/menu_actions" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center_vertical"
-        android:layout_margin="4dp" android:paddingStart="12dp"
-        android:text="动作 ›" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-    <LinearLayout android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:orientation="horizontal"
-        android:layout_marginTop="4dp" android:layout_marginBottom="4dp">
-        <LinearLayout android:id="@+id/menu_switch_clickthrough" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_margin="4dp" android:orientation="vertical"
-            android:gravity="center_horizontal" android:padding="10dp"
-            android:background="@drawable/cell_bg">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="点击穿透" android:textSize="15dp" android:textColor="@color/cp_title"/>
-            <Switch android:id="@+id/sw_clickthrough" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:thumbTint="@color/switch_black_selector"
-                android:trackTint="@color/switch_black_selector"
-                android:clickable="false" android:focusable="false"/>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:overScrollMode="ifContentScrolls">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:paddingHorizontal="10dp" android:paddingTop="4dp"
+        android:paddingBottom="10dp">
+        <LinearLayout style="@style/EdgeRow">
+            <TextView android:id="@+id/sheet_pet_name" style="@style/CakeSheetHeading"
+                android:layout_width="0dp" android:layout_weight="1" android:drawableStart="@drawable/ic_cp_pet"
+                android:maxLines="1" android:ellipsize="end"/>
+            <ImageButton android:id="@+id/menu_settings" style="@style/PanelIcon"
+                android:src="@drawable/ic_cp_settings" android:contentDescription="角色设置"/>
+            <ImageButton android:id="@+id/menu_exit" style="@style/PanelIcon"
+                android:src="@drawable/ic_cp_power" android:contentDescription="退出软件" android:tint="@color/cp_danger"/>
+            <ImageButton android:id="@+id/menu_close" style="@style/PanelIcon"
+                android:src="@drawable/ic_dialog_close" android:contentDescription="关闭"/>
         </LinearLayout>
-        <LinearLayout android:id="@+id/menu_switch_gravity" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_margin="4dp" android:orientation="vertical"
-            android:gravity="center_horizontal" android:padding="10dp"
-            android:background="@drawable/cell_bg">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="重力" android:textSize="15dp" android:textColor="@color/cp_title"/>
-            <Switch android:id="@+id/sw_gravity" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:thumbTint="@color/switch_black_selector"
-                android:trackTint="@color/switch_black_selector"
-                android:clickable="false" android:focusable="false"/>
+        <LinearLayout style="@style/EdgeRow">
+            <LinearLayout android:id="@+id/menu_pat" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_pat"
+                    android:background="@drawable/cp_apricot" android:tint="@color/cp_apricot_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="摸摸头"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/feed_now" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_edge_feed"
+                    android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="投食"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/freeze_snap" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_camera"
+                    android:background="@drawable/cp_sky" android:tint="@color/cp_sky_ink"/>
+                <TextView style="@style/PanelToolLabel" android:text="定格"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/menu_actions" style="@style/PanelTool">
+                <ImageView style="@style/PanelToolGlyph" android:src="@drawable/ic_cp_play"/>
+                <TextView style="@style/PanelToolLabel" android:text="动作"/>
+            </LinearLayout>
         </LinearLayout>
-        <LinearLayout android:id="@+id/menu_switch_tilt" android:layout_width="0dp"
-            android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_margin="4dp" android:orientation="vertical"
-            android:gravity="center_horizontal" android:padding="10dp"
-            android:background="@drawable/cell_bg">
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="体感重力" android:textSize="15dp" android:textColor="@color/cp_title"/>
-            <Switch android:id="@+id/sw_tilt" android:layout_width="wrap_content"
-                android:layout_height="wrap_content" android:layout_marginTop="4dp"
-                android:thumbTint="@color/switch_black_selector"
-                android:trackTint="@color/switch_black_selector"
-                android:clickable="false" android:focusable="false"/>
-                </LinearLayout>
+        <LinearLayout style="@style/EdgeRow">
+            <Switch android:id="@+id/sw_clickthrough" style="@style/PanelSwitch" android:text="点击穿透"/>
+            <Switch android:id="@+id/sw_gravity" style="@style/PanelSwitch" android:text="重力与抛掷"/>
         </LinearLayout>
-
-            <Switch android:id="@+id/sw_forage_quick" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:minHeight="48dp"
-                android:paddingHorizontal="12dp" android:layout_marginVertical="3dp"
-                android:background="@drawable/cell_bg" android:textColor="@color/cp_title"
-                android:text="自动觅食" android:textSize="14sp" />
-    <LinearLayout android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal"
-        android:layout_marginTop="4dp" android:layout_marginBottom="4dp">
-        <TextView android:id="@+id/menu_return_home" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center"             android:text="归位"
-            android:textSize="17dp" android:textColor="@color/cp_title" android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/menu_recall" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center" android:text="召回"
-            android:textSize="17dp" android:textColor="@color/cp_title" android:background="@drawable/cell_bg"/>
+        <LinearLayout style="@style/EdgeRow">
+            <Switch android:id="@+id/sw_tilt" style="@style/PanelSwitch" android:text="体感重力"/>
+            <Switch android:id="@+id/sw_forage_quick" style="@style/PanelSwitch" android:text="自动觅食"/>
+        </LinearLayout>
+        <LinearLayout style="@style/EdgeRow">
+            <TextView android:id="@+id/menu_return_home" style="@style/CakeAction.Primary" android:text="归位" android:drawableStart="@drawable/ic_edge_home" android:drawableTint="@color/cp_accent" android:paddingStart="8dp"/>
+            <TextView android:id="@+id/menu_recall" style="@style/CakeAction" android:text="召回" android:drawableStart="@drawable/ic_cp_recall" android:drawableTint="@color/cp_accent" android:paddingStart="8dp"/>
+            <TextView android:id="@+id/menu_interact" style="@style/CakeAction" android:text="更多互动 ›"/>
+        </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal"
-        android:layout_marginTop="4dp" android:layout_marginBottom="4dp">
-        <TextView android:id="@+id/menu_settings" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center"             android:text="设置"
-            android:textSize="17dp" android:textColor="@color/cp_title" android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/menu_exit" android:layout_width="0dp"
-            android:layout_height="match_parent" android:layout_weight="1"
-            android:layout_margin="4dp" android:gravity="center" android:text="退出"
-            android:textColor="@color/cp_danger" android:textSize="17dp"
-            android:background="@drawable/cell_bg"/>
-    </LinearLayout>
-
-</LinearLayout>
+</ScrollView>

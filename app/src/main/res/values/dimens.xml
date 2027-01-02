@@ -7,4 +7,16 @@
     <!-- 覆写轨道左右内边距(库内默认约 12dp)，使滑块轨道满宽、拇指可达左右边缘。
          全局影响所有 Slider/RangeSlider（与 widget_height 同为全局覆写）。 -->
     <dimen name="mtrl_slider_track_side_padding">8dp</dimen>
+    <dimen name="cp_page_margin">16dp</dimen>
+    <dimen name="cp_row_inset">16dp</dimen>
+    <dimen name="cp_radius_card">18dp</dimen>
+    <dimen name="cp_radius_control">12dp</dimen>
+    <dimen name="cp_title_size">18sp</dimen>
+    <dimen name="cp_label_size">14sp</dimen>
+    <dimen name="cp_caption_size">12sp</dimen>
+    <dimen name="cp_action_height">44dp</dimen>
+    <dimen name="cp_sheet_max_width">460dp</dimen>
+    <dimen name="home_mark">54dp</dimen>
+    <dimen name="home_brand_padding">13dp</dimen>
+    <dimen name="cp_home_portrait">76dp</dimen>
 </resources>

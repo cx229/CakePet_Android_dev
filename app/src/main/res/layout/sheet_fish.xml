@@ -1,57 +1,29 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/fish_root"
-    android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="12dp">
-
-    <!-- 行1：打开浮窗时宠物实时大小（程序内填充，纯文本、水平居中） -->
-    <TextView android:id="@+id/fish_scale" android:layout_width="match_parent"
-        android:layout_height="40dp" android:gravity="center"
-        android:textSize="17dp" android:textColor="@color/cp_title"/>
-
-    <!-- 行1：投食-清除（本鱼） 与 投食-清空（全部） 同处一行 -->
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:layout_margin="4dp">
-        <TextView android:id="@+id/fish_clear" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginEnd="4dp"
-            android:text="投食-清除" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
-        <TextView android:id="@+id/fish_clear_all" android:layout_width="0dp"
-            android:layout_height="56dp" android:layout_weight="1" android:gravity="center"
-            android:layout_marginStart="4dp"
-            android:text="投食-清空" android:textSize="16dp" android:textColor="@color/cp_title"
-            android:background="@drawable/cell_bg"/>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:overScrollMode="ifContentScrolls" android:clipToPadding="false">
+    <LinearLayout android:id="@+id/fish_root" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:orientation="vertical"
+        android:paddingHorizontal="12dp" android:paddingTop="9dp" android:paddingBottom="12dp">
+        <View android:layout_width="32dp" android:layout_height="4dp" android:layout_gravity="center_horizontal"
+            android:background="@drawable/cp_soft" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/sheet_food_name" style="@style/CakeSheetHeading" android:drawableStart="@drawable/ic_edge_feed" android:text="食物"/>
+        <LinearLayout android:id="@+id/menu_switch_feedrefresh" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:minHeight="44dp" android:paddingHorizontal="10dp" android:gravity="center_vertical" android:foreground="@drawable/settings_row_ripple">
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="食物刷新" android:textSize="13sp" android:textColor="@color/cp_text"/>
+            <Switch android:id="@+id/sw_feedrefresh" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector" android:clickable="false" android:focusable="false"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <TextView android:id="@+id/fish_return" style="@style/CakeAction"
+                android:text="食物归位" android:drawableStart="@drawable/ic_edge_home" android:drawableTint="@color/cp_accent" android:paddingStart="8dp"/>
+            <TextView android:id="@+id/fish_settings" style="@style/CakeAction.Primary"
+                android:text="投食设置" android:drawableStart="@drawable/ic_cp_settings" android:drawableTint="@color/cp_accent" android:paddingStart="12dp"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <TextView android:id="@+id/fish_clear" style="@style/CakeAction"
+                android:text="移除这份食物"/>
+            <TextView android:id="@+id/fish_clear_all" style="@style/CakeAction.Danger"
+                android:text="清空该角色食物"/>
+        </LinearLayout>
     </LinearLayout>
-
-    <!-- 行2：重置大小 -->
-    <TextView android:id="@+id/fish_reset_size" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="重置大小" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-    <!-- 行3：投食-刷新（开关：投食随机掉落） -->
-    <LinearLayout android:id="@+id/menu_switch_feedrefresh" android:layout_width="match_parent"
-        android:layout_height="56dp" android:orientation="horizontal"
-        android:gravity="center" android:background="@drawable/cell_bg"
-        android:layout_margin="4dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="投食-刷新" android:textSize="16dp" android:textColor="@color/cp_title"/>
-        <Switch android:id="@+id/sw_feedrefresh" android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:thumbTint="@color/switch_black_selector"
-            android:trackTint="@color/switch_black_selector"
-            android:clickable="false" android:focusable="false"/>
-    </LinearLayout>
-
-    <!-- 行4：投食-设置（跳转投食设置页） -->
-    <TextView android:id="@+id/fish_settings" android:layout_width="match_parent"
-        android:layout_height="56dp" android:gravity="center"
-        android:layout_margin="4dp"
-        android:text="投食-设置" android:textSize="17dp" android:textColor="@color/cp_title"
-        android:background="@drawable/cell_bg"/>
-
-</LinearLayout>
+</ScrollView>

@@ -69,7 +69,7 @@ class MainActivity : AppCompatActivity() {
         // 与设置页一致：按真实状态栏高度设置占位条，使顶栏与状态栏连成整体（三点按钮不再压在状态栏上）。
         binding.statusBarSpacer.layoutParams.height = getStatusBarHeight()
         binding.statusBarSpacer.requestLayout()
-        binding.tvAuthor.text = "初心丶CX  ·  ${AppVersion.name}"
+        binding.homeVersion.text = AppVersion.name
         setupHomeRecycler()
         setupMainMenu()
         initializeHome()
@@ -122,6 +122,9 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         )
+        binding.homeSettings.setOnClickListener {
+            startActivity(Intent(this, GlobalSettingsActivity::class.java))
+        }
         binding.btnMenu.setOnClickListener { mainMenu.show() }
     }
 
@@ -143,11 +146,13 @@ class MainActivity : AppCompatActivity() {
 
     /** 初始化首页角色列表（RecyclerView + ItemTouchHelper，与角色管理页同构）。 */
     private fun setupHomeRecycler() {
-        // 页面级「+」按钮（列表之外的独立按钮，与角色素材管理页的「＋导入素材包」同级）：
-        // 进入角色素材管理页挑选并添加角色。不占 adapter position，不参与拖拽与预览。
-        // 首页直接使用 TextView 作为加号按钮，不再嵌套 item_add_role。
+        supportFragmentManager.setFragmentResultListener("homeRoleCreated", this) { _, result ->
+            buildRoleCards(result.getString("instance"))
+        }
         binding.btnAddRole.setOnClickListener {
-            startActivity(Intent(this, RoleManageActivity::class.java))
+            val manager = supportFragmentManager
+            if (!manager.isStateSaved && manager.findFragmentByTag("createRole") == null)
+                CreateRoleDialog().showNow(manager, "createRole")
         }
         binding.roleList.layoutManager = LinearLayoutManager(this)
         homeAdapter = HomeAdapter()
@@ -182,34 +187,67 @@ class MainActivity : AppCompatActivity() {
 
     /** 为每个首页实例构建一张卡片（实例绑定素材模板，但配置按 instanceId 完全独立）。 */
     private var homeLoad: kotlinx.coroutines.Job? = null
-    private fun buildRoleCards() {
+    private fun buildRoleCards(created: String? = null) {
         homeLoad?.cancel()
         homeLoad = lifecycleScope.launch {
             val list = withContext(Dispatchers.IO) { RoleStore.homeRolesFlow(applicationContext).first() }
             homeAdapter.submit(list)
             refreshCards()
+            if (created != null) {
+                val index = list.indexOfFirst { it.instanceId == created }
+                if (index >= 0) binding.roleList.scrollToPosition(index)
+            }
         }
-    }
-
-    /** 状态文字：实时圈圈（●已召唤/○未召唤）+ 真实作者署名（与素材管理页一致）。作者为空兜底「未知作者」。 */
-    private fun buildStatusText(active: Boolean, authors: List<String>): String {
-        val circle = if (active) "● " else "○ "
-        val by = if (authors.isEmpty()) "未知作者" else "by " + authors.joinToString(", ")
-        return circle + by
     }
 
     private fun bindPresentation(holder: HomeAdapter.VH, inst: HomeRoleInstance) {
         val role = RoleRegistry.byId(inst.templateId)
-        val active = PetService.instance?.isRoleActive(inst.instanceId) == true
+        val service = PetService.instance
+        val active = service?.isRoleActive(inst.instanceId) == true
+        val hidden = service?.isRoleHidden(inst.instanceId) == true
+        val state = when {
+            hidden -> "已隐藏"
+            active -> "已召唤"
+            else -> "未召唤"
+        }
+        val authors = role?.authors.orEmpty()
+        val credit = if (authors.isEmpty()) "未知作者" else "by " + authors.joinToString(", ")
         holder.name?.text = inst.displayName.takeIf { it.isNotBlank() } ?: role?.displayName ?: "未知角色"
-        holder.status?.text = buildStatusText(active, role?.authors.orEmpty())
-        holder.summon?.text = if (active) "归位" else "召唤"
-        holder.recall?.visibility = if (active) View.VISIBLE else View.GONE
+        holder.credit?.text = credit
+        val tint = when {
+            hidden -> R.drawable.cp_apricot
+            active -> R.drawable.cp_mint
+            else -> R.drawable.cp_sky
+        }
+        holder.thumb?.setBackgroundResource(tint)
+        holder.status?.apply {
+            text = state
+            setBackgroundResource(tint)
+            setTextColor(context.getColor(when {
+                hidden -> R.color.cp_apricot_ink
+                active -> R.color.cp_mint_ink
+                else -> R.color.cp_sky_ink
+            }))
+        }
+        holder.summon?.apply {
+            val secondary = active && !hidden
+            text = when {
+                hidden -> "显示"
+                active -> "归位"
+                else -> "召唤"
+            }
+            setTextColor(context.getColor(if (secondary) R.color.cp_accent else R.color.cp_btn_primary_text))
+            backgroundTintList = context.getColorStateList(if (secondary) R.color.cp_soft else R.color.cp_btn_primary_bg)
+        }
+        holder.recall?.visibility = if (active && !hidden) View.VISIBLE else View.GONE
         val away = active && PersonalizationPrefs.homePreviewMode(this) == PersonalizationPrefs.DYNAMIC
         holder.preview?.bind(role, inst.instanceId, summoned = away)
     }
 
     private fun refreshCards() {
+        val service = PetService.instance
+        val shown = homeRoles.count { service != null && service.isRoleActive(it.instanceId) && !service.isRoleHidden(it.instanceId) }
+        binding.homeSummary.text = if (homeRoles.isEmpty()) "添加你的第一个角色" else "共 ${homeRoles.size} 个  ·  $shown 个在桌面"
         val list = binding.roleList
         for (i in 0 until list.childCount) {
             val holder = list.getChildViewHolder(list.getChildAt(i)) as? HomeAdapter.VH ?: continue
@@ -286,15 +324,20 @@ class MainActivity : AppCompatActivity() {
             val thumb: ImageView? = itemView.findViewById(R.id.role_thumb)
             internal val preview = thumb?.let { PagePreview(this@MainActivity, it, allowPat = false) }
             val name: TextView? = itemView.findViewById(R.id.role_name)
+            val credit: TextView? = itemView.findViewById(R.id.role_credit)
             val status: TextView? = itemView.findViewById(R.id.role_status)
             val summon: Button? = itemView.findViewById(R.id.btn_summon)
-            val settings: Button? = itemView.findViewById(R.id.btn_settings)
+            val settings: View? = itemView.findViewById(R.id.btn_settings)
             val recall: Button? = itemView.findViewById(R.id.btn_recall)
         }
     }
 
-    /** 召唤/归位同一按钮：未召唤→召唤；已召唤→归位。单活跃角色（切换会先召回旧的）。 */
     private fun onSummon(instanceId: String) {
+        val service = PetService.instance
+        if (service?.isRoleHidden(instanceId) == true) {
+            service.showRole(instanceId)
+            return
+        }
         if (!MaterialFunctionSupport.hasDisplay(this, instanceId)) {
             RolePackEditing.showMissingDisplay(this, instanceId)
             return
@@ -456,7 +499,8 @@ class MainActivity : AppCompatActivity() {
             Intent(this, PetService::class.java)
                 .putExtra(PetService.EXTRA_NO_AUTO_SUMMON, true)
         )
-        recreate()
+        PersonalizationPrefs.setTheme(this, androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        if (!isChangingConfigurations) recreate()
     }
 
     /** 判断 PetService 是否正在运行 */

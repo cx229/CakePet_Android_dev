@@ -1,45 +1,42 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 夜间（暗色）语义色，跟随系统 DayNight 切换。
-         背景刻意调亮一档（不再接近纯黑），提升内容可读性，避免“黑的太黑”。 -->
-    <color name="cp_bg">#242528</color>
-    <color name="cp_text">#D8D8DC</color>
-    <color name="cp_card_bg">#2E2F33</color>
-    <color name="cp_title">#FFFFFFFF</color>
-    <color name="cp_sub">#B4B4BA</color>
-    <color name="cp_note">#8A8A90</color>
-    <color name="cp_placeholder">#77777D</color>      <!-- 夜间表单占位提示 -->
-    <color name="cp_value">#CFCFD4</color>
-    <color name="cp_divider">#3C3C40</color>
-    <color name="cp_status_bar">#242528</color>
-    <color name="cp_btn_primary_text">#FFFFFFFF</color>
-    <color name="cp_btn_outline_text">#FFFFFFFF</color>
-    <color name="cp_hint_dark">#80FFFFFF</color>
+    <color name="cp_bg">#211E32</color>
+    <color name="cp_text">#E8E1F8</color>
+    <color name="cp_card_bg">#332E48</color>
+    <color name="cp_title">#F8F2FF</color>
+    <color name="cp_sub">#C5B9D8</color>
+    <color name="cp_note">#B9AFCE</color>
+    <color name="cp_placeholder">#B2A6C8</color>
+    <color name="cp_value">#D9CBFF</color>
+    <color name="cp_divider">#48425B</color>
+    <color name="cp_btn_primary_text">#251F38</color>
     <color name="cp_hint_white">#CCFFFFFF</color>
-    <color name="cp_subtle">#3C3C40</color>
-    <!-- 夜间开关/滑块开启态强调色（浅青）：在暗底上清晰可辨，避免“黑色滑块与背景难分” -->
-    <color name="cp_accent">#4DD0C4</color>
-    <!-- 危险操作文字（退出）：夜间下偏亮的红，暗底可读 -->
-    <color name="cp_danger">#FF6E6E</color>
-    <color name="cp_btn_primary_bg">#3A3B40</color>
-    <color name="cp_btn_outline_bg">#2E2F33</color>
-    <color name="cp_btn_dark_bg">#2E2F33</color>
-    <color name="cp_btn_outline_stroke">#FFFFFFFF</color>
-    <color name="cp_ripple_on_dark">#40FFFFFF</color>
-    <color name="cp_ripple_on_light">#20FFFFFF</color>
-    <!-- 滑块激活色：夜间为带点灰的 #88000000（覆盖日间纯黑），与背景拉开层次 -->
-    <color name="slider_active">#ffffff</color>
-    <!-- 开关开启态（夜间）颜色：集中在此，用户后续手动微调 -->
-    <color name="switch_on_night">#ffffff</color>
-    <!-- 开关关闭态（夜间）颜色：浅灰，在暗底上仍可见 -->
-    <color name="switch_off_night">#9AA0A6</color>
-    <!-- 选项入口右侧箭头（chevron）夜间颜色：浅色，在暗底上可见 -->
-    <color name="icon_chevron">#8A8A90</color>
-    <!-- Night preview retains contrast without tinting pet artwork. -->
-    <color name="cp_preview_canvas">#303238</color>
+    <color name="cp_subtle">#5E536F</color>
+    <color name="cp_accent">#C5B1FF</color>
+    <color name="cp_danger">#FFA7BD</color>
+    <color name="cp_btn_primary_bg">#BFAAFF</color>
+    <color name="cp_btn_outline_stroke">#675886</color>
+    <color name="cp_ripple_on_dark">#241D103B</color>
+    <color name="cp_ripple_on_light">#27D7C7FF</color>
+    <color name="icon_chevron">#BDB0D4</color>
+    <color name="cp_preview_canvas">#29243D</color>
     <color name="cp_preview_guide">#AFB6C3</color>
     <color name="cp_preview_bounds">#62B8F0</color>
     <color name="cp_preview_anchor">#FF7770</color>
     <color name="cp_preview_hud_bg">#E52E2F33</color>
     <color name="cp_preview_hud_text">#F2F2F4</color>
+    <color name="cp_soft">#483E65</color>
+    <color name="cp_input">#29253C</color>
+    <color name="cp_danger_soft">#572E49</color>
+    <color name="cp_mint">#234D47</color>
+    <color name="cp_mint_ink">#A9EFD6</color>
+    <color name="cp_apricot">#644334</color>
+    <color name="cp_apricot_ink">#FFE4AF</color>
+    <color name="cp_sky">#35486B</color>
+    <color name="cp_sky_ink">#C2DDFF</color>
+    <color name="cp_stage_start">#754433</color>
+    <color name="cp_stage_end">#653E66</color>
+    <color name="cp_studio_end">#493A68</color>
+    <color name="slider_track_inactive">#665B82</color>
+    <color name="slider_halo">#30C5B1FF</color>
+    <color name="switch_off_thumb">#9388AC</color>
 </resources>

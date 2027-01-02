@@ -1,25 +1,115 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="EdgeSwitch">
+    <style name="EdgeRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:minHeight">44dp</item>
-        <item name="android:paddingHorizontal">6dp</item>
-        <item name="android:textColor">@color/cp_text</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:thumbTint">@color/switch_black_selector</item>
-        <item name="android:trackTint">@color/switch_black_selector</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
     </style>
     <style name="EdgeAction">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:layout_height">match_parent</item>
-        <item name="android:layout_marginHorizontal">2dp</item>
-        <item name="android:minHeight">46dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:minHeight">36dp</item>
         <item name="android:gravity">center</item>
-        <item name="android:paddingVertical">6dp</item>
-        <item name="android:textSize">14sp</item>
-        <item name="android:textColor">@color/cp_title</item>
+        <item name="android:paddingVertical">4dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textColor">@color/edge_label</item>
+        <item name="android:background">@drawable/edge_action</item>
+        <item name="android:foreground">?android:attr/selectableItemBackground</item>
+        <item name="android:importantForAccessibility">yes</item>
+    </style>
+    <style name="EdgeTab" parent="EdgeAction">
+        <item name="android:minHeight">32dp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:layout_margin">1dp</item>
+        <item name="android:background">@drawable/edge_tab</item>
+    </style>
+    <style name="PanelIcon">
+        <item name="android:layout_width">42dp</item>
+        <item name="android:layout_height">42dp</item>
+        <item name="android:padding">10dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
+        <item name="android:tint">@color/cp_title</item>
+    </style>
+    <style name="PanelTool">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">66dp</item>
+        <item name="android:paddingVertical">4dp</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:gravity">center</item>
+        <item name="android:focusable">true</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+    </style>
+    <style name="PanelToolGlyph">
+        <item name="android:layout_width">38dp</item>
+        <item name="android:layout_height">38dp</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:scaleType">fitCenter</item>
+        <item name="android:duplicateParentState">true</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:background">@drawable/tool_face</item>
+        <item name="android:tint">@color/tool_ink</item>
+    </style>
+    <style name="PanelToolLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:duplicateParentState">true</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:textColor">@color/edge_label</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="PanelSwitch">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_margin">2dp</item>
+        <item name="android:minHeight">42dp</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textColor">@color/cp_text</item>
+        <item name="android:textSize">13sp</item>
         <item name="android:background">@drawable/cell_bg</item>
+        <item name="android:foreground">@drawable/settings_row_ripple</item>
+        <item name="android:thumbTint">@color/switch_black_selector</item>
+        <item name="android:trackTint">@color/switch_black_selector</item>
+    </style>
+    <style name="RoleShortcut" parent="EdgeAction">
+        <item name="android:paddingVertical">1dp</item>
+        <item name="android:layout_margin">0dp</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:drawablePadding">3dp</item>
+        <item name="android:drawableTint">@color/edge_label</item>
+        <item name="android:textSize">11sp</item>
+        <item name="android:minHeight">40dp</item>
+    </style>
+    <style name="EdgeSwitch" parent="PanelSwitch">
+        <item name="android:textSize">11sp</item>
+        <item name="android:paddingHorizontal">5dp</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:switchPadding">2dp</item>
+    </style>
+    <style name="EdgeSection">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingHorizontal">5dp</item>
+        <item name="android:paddingTop">7dp</item>
+        <item name="android:paddingBottom">4dp</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/cp_title</item>
+    </style>
+    <style name="EdgeTarget">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:buttonTint">@color/switch_black_selector</item>
+        <item name="android:textColor">@color/cp_text</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:paddingEnd">10dp</item>
     </style>
 </resources>

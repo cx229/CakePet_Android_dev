@@ -123,8 +123,6 @@ class DebugActivity : AppCompatActivity() {
         val tvCtrlBoxW = findViewById<android.widget.EditText>(R.id.tv_ctrl_box_w)
         val tvCtrlBoxH = findViewById<android.widget.EditText>(R.id.tv_ctrl_box_h)
         val tvCtrlBoxVo = findViewById<android.widget.EditText>(R.id.tv_ctrl_box_vo)
-        val swForceNightOn = findViewById<Switch>(R.id.sw_force_night_on)
-        val swForceNightOff = findViewById<Switch>(R.id.sw_force_night_off)
         val sbStaticTop = findViewById<SeekBar>(R.id.sb_static_top)
         val sbStaticBottom = findViewById<SeekBar>(R.id.sb_static_bottom)
         val tvStaticTop = findViewById<android.widget.EditText>(R.id.tv_static_top)
@@ -177,8 +175,6 @@ class DebugActivity : AppCompatActivity() {
             EditSync.setText(tvCtrlBoxW, sbCtrlBoxW.progress.toString())
             EditSync.setText(tvCtrlBoxH, sbCtrlBoxH.progress.toString())
             EditSync.setText(tvCtrlBoxVo, (sbCtrlBoxVo.progress - 128).toString())
-            swForceNightOn.isChecked = c.forceNightOn
-            swForceNightOff.isChecked = c.forceNightOff
             sbStaticTop.progress = (c.staticTopBound + 200).coerceIn(0, 600)
             sbStaticBottom.progress = (c.staticBottomBound + 200).coerceIn(0, 600)
             EditSync.setText(tvStaticTop, c.staticTopBound.toString())
@@ -215,23 +211,8 @@ class DebugActivity : AppCompatActivity() {
         // 静态边界（定格/食物绝对显示边界）：范围 -200..400，SeekBar 偏移 200（progress = 真实值 + 200）。
         bindStaticBound(sbStaticTop, tvStaticTop) { cfg, real -> cfg.copy(staticTopBound = real) }
         bindStaticBound(sbStaticBottom, tvStaticBottom) { cfg, real -> cfg.copy(staticBottomBound = real) }
-        // 夜间模式强制开关：默认均关；强制打开优先级 > 强制关闭。
-        // 二者互斥——打开其一即关闭另一个，保证语义唯一。
-        swForceNightOn.setOnCheckedChangeListener { _, b ->
-            lifecycleScope.launch {
-                config.update {
-                    it.copy(forceNightOn = b, forceNightOff = if (b) false else it.forceNightOff)
-                }
-            }
-            if (b) swForceNightOff.isChecked = false
-        }
-        swForceNightOff.setOnCheckedChangeListener { _, b ->
-            lifecycleScope.launch {
-                config.update {
-                    it.copy(forceNightOff = b, forceNightOn = if (b) false else it.forceNightOn)
-                }
-            }
-            if (b) swForceNightOn.isChecked = false
+        findViewById<View>(R.id.open_theme_settings).setOnClickListener {
+            startActivity(android.content.Intent(this, PersonalizationSettingsActivity::class.java))
         }
         // 调试边框：显示边框（图片窗口+锚点十字）/ 控制边框（命中可视化），分别控制 PetView 的两个调试层。
         swImageBorder.setOnCheckedChangeListener { _, b ->

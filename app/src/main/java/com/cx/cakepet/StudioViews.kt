@@ -14,27 +14,31 @@ internal class StudioStyle(val ctx:Context) {
     fun dp(n:Int)=(ctx.resources.displayMetrics.density*n).roundToInt()
     val dark=Color.luminance(ctx.getColor(R.color.cp_bg))<.42f
     val ink=ctx.getColor(R.color.cp_title)
-    val subtle=if(dark)0xffc9c1da.toInt() else 0xff756c85.toInt()
+    val subtle=ctx.getColor(R.color.cp_sub)
     val card=ctx.getColor(R.color.cp_card_bg)
-    val accent=if(dark)0xffcab5ff.toInt() else 0xff7142c5.toInt()
-    val fill=0xff7549c7.toInt()
-    val soft=if(dark)0xff413257.toInt() else 0xffefe7ff.toInt()
-    val edge=if(dark)0xff554968.toInt() else 0xffe9e4ef.toInt()
-    val quiet=if(dark)0xff302b39.toInt() else 0xfff8f6fb.toInt()
+    val accent=ctx.getColor(R.color.cp_accent)
+    val fill=ctx.getColor(R.color.cp_btn_primary_bg)
+    val onFill=ctx.getColor(R.color.cp_btn_primary_text)
+    val soft=ctx.getColor(R.color.cp_soft)
+    val edge=ctx.getColor(R.color.cp_subtle)
+    val quiet=ctx.getColor(R.color.cp_input)
     fun stage(plain:Boolean=false):GradientDrawable {
-        val colors=if(plain)intArrayOf(card,card) else if(dark)intArrayOf(0xff624237.toInt(),0xff493347.toInt(),0xff353256.toInt())
-            else intArrayOf(0xffffe2be.toInt(),0xffffe4df.toInt(),0xffe2d9ff.toInt())
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR,colors).apply { cornerRadius=dp(22).toFloat() }
+        val colors=if(plain)intArrayOf(card,card) else intArrayOf(
+            ctx.getColor(R.color.cp_stage_start),ctx.getColor(R.color.cp_stage_end),ctx.getColor(R.color.cp_studio_end))
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR,colors).apply {
+            cornerRadius=ctx.resources.getDimension(R.dimen.cp_radius_card)
+        }
     }
     fun label(s:String,sp:Int=13,bold:Boolean=false,color:Int=ink)=TextView(ctx).apply {
         text=s;textSize=sp.toFloat();setTextColor(color);gravity=Gravity.CENTER
         if(bold)setTypeface(typeface,Typeface.BOLD)
-        isSingleLine=true;ellipsize=android.text.TextUtils.TruncateAt.END
+        isSingleLine=true;setHorizontallyScrolling(false);ellipsize=android.text.TextUtils.TruncateAt.END
         includeFontPadding=false
     }
-    fun chip(s:String,on:Boolean=false,click:()->Unit)=label(s,13,on,if(on)accent else ink).apply {
-        setPadding(dp(10),0,dp(10),0);minHeight=dp(38)
-        background=studioShape(if(on)soft else card,dp(13),if(on)accent else edge,dp(1))
+    fun chip(s:String,on:Boolean=false,click:()->Unit)=label(s,12,on,if(on)accent else ink).apply {
+        setPadding(dp(8),dp(3),dp(8),dp(3));minHeight=dp(36)
+        background=studioShape(if(on)soft else quiet,dp(11))
+        foreground=ctx.getDrawable(R.drawable.settings_row_ripple)
         setOnClickListener{click()};isSelected=on
     }
     private val pathData=mapOf(
@@ -65,7 +69,7 @@ internal class StudioStyle(val ctx:Context) {
         val pen=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style=if(name=="play")Paint.Style.FILL else Paint.Style.STROKE
             strokeWidth=if(name=="more")3.4f else 1.85f;strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND
-            color=if(active&&name.length==2)accent else if(active) Color.WHITE else ink
+            color=if(active&&name.length==2)accent else if(active) onFill else ink
         }
         init {
             importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -85,8 +89,8 @@ internal class StudioStyle(val ctx:Context) {
     fun tile(name:String,pic:ImageView,on:Boolean=false,h:Int=60,badge:String="",click:()->Unit):LinearLayout {
         val item=LinearLayout(ctx).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(5),dp(5),dp(5),dp(6))
-            background=studioShape(if(on)soft else card,dp(15),if(on)accent else edge,dp(if(on)2 else 1))
+            setPadding(dp(3),dp(3),dp(3),dp(3))
+            background=studioShape(if(on)soft else quiet,dp(12),accent,if(on)dp(1) else 0)
             gravity=Gravity.CENTER;contentDescription=name;isSelected=on
             setOnClickListener { click() }
         }
@@ -95,32 +99,41 @@ internal class StudioStyle(val ctx:Context) {
         if(badge.isNotEmpty())frame.addView(label(badge,10,true,accent).apply {
             background=studioShape(soft,dp(6));setPadding(dp(4),0,dp(4),0)
         },FrameLayout.LayoutParams(-2,dp(17),Gravity.TOP or Gravity.START))
-        if(on && h>46)frame.addView(label("✓",11,true,Color.WHITE).apply {background=studioShape(fill,dp(10))},
+        if(on && h>40)frame.addView(label("✓",11,true,onFill).apply {background=studioShape(fill,dp(10))},
             FrameLayout.LayoutParams(dp(18),dp(18),Gravity.TOP or Gravity.END))
         item.addView(frame,-1,dp(h))
-        item.addView(label(name,12,on,if(on)accent else ink),-1,dp(21))
+        item.addView(label(name,11,on,if(on)accent else ink).apply {
+            minHeight=dp(20)
+            setSingleLine(false)
+            maxLines=2
+            ellipsize=android.text.TextUtils.TruncateAt.END
+        },-1,-2)
         return item
     }
     fun grid(parent:LinearLayout,views:List<View>,cols:Int) {
-        views.chunked(cols).forEach { group->
+        val columns=if(ctx.resources.configuration.fontScale>1.24f && cols>=3) cols-1 else cols
+        views.chunked(columns).forEach { group->
             val row=LinearLayout(ctx)
-            repeat(cols) { i->row.addView(group.getOrNull(i)?:View(ctx),LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))}) }
+            repeat(columns) { i->row.addView(group.getOrNull(i)?:View(ctx),LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))}) }
             parent.addView(row,-1,-2)
         }
     }
     fun sheet(title:String,body:(BottomSheetDialog,LinearLayout,LinearLayout)->Unit) {
         val d=BottomSheetDialog(ctx)
-        val area=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(14))}
+        val area=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL;setBackgroundResource(R.drawable.menu_bg);setPadding(dp(12),dp(8),dp(12),dp(14))}
         area.addView(View(ctx).apply {background=studioShape(edge,dp(2))},LinearLayout.LayoutParams(dp(40),dp(4)).apply {gravity=Gravity.CENTER_HORIZONTAL})
         val bar=LinearLayout(ctx).apply {gravity=Gravity.CENTER_VERTICAL}
-        bar.addView(label(title,18,true).apply {gravity=Gravity.START or Gravity.CENTER_VERTICAL},LinearLayout.LayoutParams(0,dp(46),1f))
+        bar.addView(label(title,16,true).apply {gravity=Gravity.START or Gravity.CENTER_VERTICAL},LinearLayout.LayoutParams(0,dp(46),1f))
         bar.addView(chip("完成"){d.dismiss()})
         area.addView(bar)
         val list=LinearLayout(ctx).apply {orientation=LinearLayout.VERTICAL}
         body(d,area,list)
         area.addView(androidx.core.widget.NestedScrollView(ctx).apply {addView(list)},LinearLayout.LayoutParams(-1,0,1f))
         d.setContentView(area)
-        area.layoutParams=area.layoutParams.apply {height=(ctx.resources.displayMetrics.heightPixels*.78f).toInt()}
+        val compact=ctx.resources.configuration.screenHeightDp < 480
+        area.layoutParams=area.layoutParams.apply {
+            height=(ctx.resources.displayMetrics.heightPixels * if(compact) .94f else .78f).toInt()
+        }
         d.behavior.state=BottomSheetBehavior.STATE_EXPANDED
         d.show()
     }
@@ -142,7 +155,7 @@ internal class StudioViewport(context:Context):ImageView(context) {
     private var angle=0f
     private var count=0
     private var wore=false
-    val side get()=min(width,height).coerceAtLeast(1).toFloat()*(if(centerIdle)1.1f else 1f)
+    val side get()=min(width,height).coerceAtLeast(1).toFloat()*(if(centerIdle)1f else .92f)
     init {scaleType=ScaleType.MATRIX}
     private val gestures=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
         override fun onDown(e:MotionEvent)=true

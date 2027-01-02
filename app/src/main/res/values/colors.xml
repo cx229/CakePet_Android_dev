@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="purple_200">#FFBB86FC</color>
     <color name="purple_500">#FF6200EE</color>
@@ -7,56 +6,55 @@
     <color name="teal_700">#FF018786</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
-    <!-- 开关关闭态滑块（浅灰，与开启纯黑区分） -->
-    <color name="switch_off_thumb">#88BDBDBD</color>
-    <!-- 开关开启态（白天）颜色：集中在此，后续调整只改这一处；夜间值见 color-night/switch_black_selector.xml -->
-    <color name="switch_on">#FF505050</color>
-    <!-- 以下两名为夜间专用（values-night 真正取值），此处占位声明仅为消除
-         “night 有定义但 base 无声明”的 lint 警告；非夜间配置下不会被查询到 -->
-    <color name="switch_on_night">#88000000</color>
-    <color name="switch_off_night">#9AA0A6</color>
-    <!-- 选项入口右侧箭头（chevron）颜色：独立昼夜变量，不随标题文字色变化 -->
-    <color name="icon_chevron">#AAAAAA</color>
-    <!-- 滑块未激活轨道色（浅灰，与黑色激活段区分） -->
-    <color name="slider_track_inactive">#88BDBDBD</color>
-    <!-- 滑块激活色（头/激活轨道/激活刻度）：日间纯黑；夜间值在 values-night 覆盖为带灰的 #88000000 -->
-    <color name="slider_active">#FF505050</color>
-    <!-- 滑块按压光晕（半透明黑，纯黑会遮挡轨道，故保留透明度） -->
-    <color name="slider_halo">#33000000</color>
-    <!-- 设置页背景与主要文字色 -->
-    <color name="cp_bg">#F0F0F0</color>
-    <color name="cp_text">#222222</color>
-
-    <!-- ===== 日间/夜间语义色（跟随系统 DayNight 切换） ===== -->
-    <color name="cp_card_bg">#FFFFFF</color>          <!-- 卡片/按钮底色 -->
-    <color name="cp_title">#000000</color>            <!-- 标题文字（标题栏/选项标题） -->
-    <color name="cp_sub">#555555</color>              <!-- 子标题/模块小标题 -->
-    <color name="cp_note">#AAAAAA</color>             <!-- 备注/说明文字 -->
-    <color name="cp_placeholder">#BDBDBD</color>      <!-- 表单占位提示，比实际输入值更淡 -->
-    <color name="cp_value">#333333</color>            <!-- 数值/次要文字 -->
-    <color name="cp_divider">#E5E5E5</color>          <!-- 分隔线 -->
-    <color name="cp_status_bar">#F0F0F0</color>      <!-- 标题栏/状态栏占位背景 -->
-    <color name="cp_btn_primary_text">#FFFFFFFF</color> <!-- 主按钮白字（夜间仍白） -->
-    <color name="cp_btn_outline_text">#FF000000</color> <!-- 描边按钮文字 -->
-    <color name="cp_hint_dark">#80000000</color>      <!-- 半透明黑提示 -->
-    <color name="cp_hint_white">#CCFFFFFF</color>     <!-- 半透明白提示 -->
-    <color name="cp_subtle">#DDDDDD</color>             <!-- 浅灰分隔/轨道（如移动等高亮条） -->
-    <!-- drawable 背景引用色（日间/夜间） -->
-    <color name="cp_btn_primary_bg">#FF000000</color>   <!-- 主按钮底色（黑） -->
-    <color name="cp_btn_outline_bg">#FFFFFFFF</color>   <!-- 描边按钮底色（白） -->
-    <color name="cp_btn_dark_bg">#FFFFFFFF</color>      <!-- 首页卡片按钮底色（日间白/夜间黑） -->
-    <color name="cp_btn_outline_stroke">#FF000000</color> <!-- 描边按钮描边（黑） -->
-    <color name="cp_ripple_on_dark">#40FFFFFF</color>   <!-- 黑底上的水波纹 -->
-    <color name="cp_ripple_on_light">#20000000</color>  <!-- 白底上的水波纹 -->
-    <!-- 危险操作文字（退出）：日间沿用原红 -->
-    <color name="cp_danger">#B00020</color>
-    <!-- 强调色：日间用深青（与 teal_700 一致），夜间在 values-night 覆盖为浅青 -->
-    <color name="cp_accent">#FF018786</color>
-    <!-- Animation editor overlays: theme-aware, independent of source image pixels. -->
-    <color name="cp_preview_canvas">#F2F4F6</color>
+    <color name="switch_off_thumb">#ACA2BA</color>
+    <color name="switch_on">@color/cp_accent</color>
+    <color name="switch_on_night">@color/cp_accent</color>
+    <color name="switch_off_night">@color/switch_off_thumb</color>
+    <color name="icon_chevron">#847597</color>
+    <color name="slider_track_inactive">#DCD2F5</color>
+    <color name="slider_active">@color/cp_accent</color>
+    <color name="slider_halo">#226844D8</color>
+    <color name="cp_bg">#FFF6EB</color>
+    <color name="cp_text">#403653</color>
+    <color name="cp_card_bg">#FFFFFF</color>
+    <color name="cp_title">#312746</color>
+    <color name="cp_sub">#625570</color>
+    <color name="cp_note">#746883</color>
+    <color name="cp_placeholder">#776B85</color>
+    <color name="cp_value">#55427A</color>
+    <color name="cp_divider">#EBE5F3</color>
+    <color name="cp_status_bar">@color/cp_bg</color>
+    <color name="cp_btn_primary_text">#FFFFFF</color>
+    <color name="cp_btn_outline_text">@color/cp_accent</color>
+    <color name="cp_hint_dark">@color/cp_note</color>
+    <color name="cp_hint_white">#CCFFFFFF</color>
+    <color name="cp_subtle">#DDD3E6</color>
+    <color name="cp_btn_primary_bg">#6844D8</color>
+    <color name="cp_btn_outline_bg">@color/cp_card_bg</color>
+    <color name="cp_btn_dark_bg">@color/cp_soft</color>
+    <color name="cp_btn_outline_stroke">#D9CDEE</color>
+    <color name="cp_ripple_on_dark">#38FFFFFF</color>
+    <color name="cp_ripple_on_light">#186844D8</color>
+    <color name="cp_danger">#AB3058</color>
+    <color name="cp_accent">#6844D8</color>
+    <color name="cp_preview_canvas">#F5F1FC</color>
     <color name="cp_preview_guide">#6E7B8C</color>
     <color name="cp_preview_bounds">#278BCB</color>
     <color name="cp_preview_anchor">#DE4236</color>
     <color name="cp_preview_hud_bg">#D5FFFFFF</color>
     <color name="cp_preview_hud_text">#2C3743</color>
+    <color name="cp_soft">#EDE7FF</color>
+    <color name="cp_input">#F8F6FC</color>
+    <color name="cp_danger_soft">#FFE7EA</color>
+    <color name="cp_mint">#D5F6EA</color>
+    <color name="cp_mint_ink">#175743</color>
+    <color name="cp_apricot">#FFE8BC</color>
+    <color name="cp_apricot_ink">#83430F</color>
+    <color name="cp_sky">#DEEDFF</color>
+    <color name="cp_sky_ink">#284D8D</color>
+    <color name="cp_stage_start">#FFE4AD</color>
+    <color name="cp_stage_end">#FAD9EB</color>
+    <color name="cp_studio_end">#E3D9FF</color>
+    <color name="edge_accent">@color/cp_accent</color>
+    <color name="edge_tint">@color/cp_soft</color>
 </resources>

@@ -1,0 +1,10 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape>
+            <solid android:color="@color/cp_soft"/>
+            <stroke android:width="2dp" android:color="@color/cp_accent"/>
+            <corners android:radius="@dimen/cp_radius_control"/>
+        </shape>
+    </item>
+    <item android:drawable="@drawable/cell_bg"/>
+</selector>

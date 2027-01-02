@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:overScrollMode="ifContentScrolls">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="@dimen/cp_page_margin">
 
     <!-- ===== 候选颜色（由代码填充 6 个色块） ===== -->
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -54,9 +55,10 @@
     <!-- 现有 RGB 值显示标签：点击可编辑，修改后同步色轮 / 明暗 -->
     <TextView android:id="@+id/picker_hex"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:gravity="center" android:textSize="13dp" android:textColor="#333333"
+        android:gravity="center" android:textSize="13sp" android:textColor="@color/cp_text"
         android:layout_marginTop="8dp" android:text="#333333"
         android:clickable="true" android:focusable="true"
         android:background="?android:attr/selectableItemBackground" android:padding="6dp"/>
 
 </LinearLayout>
+</ScrollView>

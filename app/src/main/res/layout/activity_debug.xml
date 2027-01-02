@@ -8,30 +8,11 @@
     android:focusableInTouchMode="true"
     android:descendantFocusability="afterDescendants">
 
-    <!-- 状态栏占位条：页面背景底色，高度由 Activity 按真实状态栏高度设置，与标题栏连成整体覆盖状态栏 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <!-- 标题栏：黑底，紧跟占位条之下，标题文字在状态栏下方完整显示 -->
-    <LinearLayout android:id="@+id/title_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
+    <LinearLayout android:id="@+id/title_bar" style="@style/CakeTopBar">
 
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:padding="14dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="返回"/>
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -44,7 +25,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="调试"
-                android:textSize="20dp"
+                android:textSize="@dimen/cp_title_size"
                 android:textStyle="bold"
                 android:textColor="@color/cp_title" />
 
@@ -135,14 +116,14 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:text="版本："
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
                 android:text="作者："
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -150,14 +131,14 @@
                 android:layout_marginStart="12dp"
                 android:layout_marginBottom="12dp"
                 android:text="    初心丶CX、乘舟待屿、兰源、NaHCO3、远否"
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
                 android:text="角色："
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -165,75 +146,38 @@
                 android:layout_marginStart="12dp"
                 android:layout_marginBottom="12dp"
                 android:text="    崩铁-刃-芝麻酥"
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
                 android:text="感谢："
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:text="    芝麻酥促销(_半江离)、Shimeji(kilkakon)"
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
             <!-- ===== 夜间模式强制开关 ===== -->
             <TextView
                 style="@style/SettingsOptionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:text="显示" />
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/SettingsOptionSub"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="强制打开夜间模式" />
-
-                <Switch
-                    android:id="@+id/sw_force_night_on"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    style="@style/SettingsOptionSub"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="强制关闭夜间模式" />
-
-                <Switch
-                    android:id="@+id/sw_force_night_off"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:thumbTint="@color/switch_black_selector" android:trackTint="@color/switch_black_selector"/>
-            </LinearLayout>
+            <TextView android:id="@+id/open_theme_settings" style="@style/SettingsButton"
+                android:text="主题与个性化设置  ›" android:textColor="@color/cp_accent"/>
             <!-- ===== 静态边界（定格/食物绝对显示边界，仅钳竖向，范围 -200~400） ===== -->
             <TextView
                 style="@style/SettingsOptionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:text="静态边界（定格/食物显示范围）" />
 
             <LinearLayout
@@ -260,7 +204,7 @@
                     android:minWidth="56dp"
                     android:text="120"
                     android:textColor="@color/cp_title"
-                    android:textSize="16dp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -296,7 +240,7 @@
                     android:minWidth="56dp"
                     android:text="0"
                     android:textColor="@color/cp_title"
-                    android:textSize="16dp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -328,7 +272,7 @@
                     android:layout_height="wrap_content"
                     android:text="1"
                     android:textColor="@color/cp_title"
-                    android:textSize="16dp"
+                    android:textSize="16sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -365,7 +309,7 @@
                 style="@style/SettingsOptionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:text="调试" />
 
             <LinearLayout
@@ -616,7 +560,7 @@
                         android:minWidth="56dp"
                         android:text="80"
                         android:textColor="@color/cp_title"
-                        android:textSize="16dp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -652,7 +596,7 @@
                         android:minWidth="56dp"
                         android:text="80"
                         android:textColor="@color/cp_title"
-                        android:textSize="16dp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -688,7 +632,7 @@
                         android:minWidth="56dp"
                         android:text="0"
                         android:textColor="@color/cp_title"
-                        android:textSize="16dp"
+                        android:textSize="16sp"
                         android:textStyle="bold" />
                 </LinearLayout>
 
@@ -724,7 +668,7 @@
                     android:layout_marginEnd="4dp"
                     android:text=">"
                     android:textColor="@color/cp_hint_dark"
-                    android:textSize="20dp" />
+                    android:textSize="@dimen/cp_title_size" />
             </LinearLayout>
 
             <LinearLayout
@@ -748,7 +692,7 @@
                     android:layout_marginEnd="4dp"
                     android:text=">"
                     android:textColor="@color/cp_hint_dark"
-                    android:textSize="20dp" />
+                    android:textSize="@dimen/cp_title_size" />
             </LinearLayout>
 
             <!-- ===== 无障碍权限（页面最末） ===== -->
@@ -756,9 +700,9 @@
                 android:id="@+id/tv_accessibility"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="24dp"
+                android:layout_marginTop="16dp"
                 android:text="无障碍权限：未开启"
-                android:textSize="16dp" />
+                android:textSize="16sp" />
 
         </LinearLayout>
     </ScrollView>

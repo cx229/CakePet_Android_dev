@@ -6,7 +6,7 @@
     <com.google.android.material.card.MaterialCardView
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:maxWidth="520dp" app:cardBackgroundColor="@color/cp_card_bg"
-        app:cardCornerRadius="24dp" app:cardElevation="6dp"
+        app:cardCornerRadius="@dimen/cp_radius_card" app:cardElevation="6dp"
         app:contentPadding="0dp">
         <LinearLayout android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical"
@@ -26,7 +26,7 @@
                     <TextView android:id="@+id/tv_subtitle"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="2dp" android:visibility="gone"
-                        android:textSize="11sp" android:textColor="@color/cp_sub"/>
+                        android:textSize="@dimen/cp_caption_size" android:textColor="@color/cp_sub"/>
                 </LinearLayout>
                 <ImageView android:id="@+id/btn_close_x"
                     android:layout_width="44dp" android:layout_height="44dp"

@@ -8,30 +8,11 @@
     android:focusableInTouchMode="true"
     android:descendantFocusability="afterDescendants">
 
-    <!-- 状态栏占位条：纯黑，高度由 Activity 按真实状态栏高度设置，与标题栏连成整体覆盖状态栏 -->
-    <View android:id="@+id/status_bar_spacer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:background="@color/cp_status_bar" />
+    <View android:id="@+id/status_bar_spacer" style="@style/CakeStatusInset"/>
 
-    <!-- 标题栏：黑底，紧跟占位条之下，标题文字在状态栏下方完整显示 -->
-    <LinearLayout android:id="@+id/title_bar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:minHeight="?attr/actionBarSize"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:background="@color/cp_bg">
+    <LinearLayout android:id="@+id/title_bar" style="@style/CakeTopBar">
 
-        <ImageView android:id="@+id/iv_back"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:scaleType="fitCenter"
-            app:srcCompat="@drawable/ic_back"
-            app:tint="@color/cp_title"
-            android:padding="14dp"
-            android:layout_gravity="center_vertical"
-            android:contentDescription="返回"/>
+        <ImageView android:id="@+id/iv_back" style="@style/CakeBack"/>
 
         <LinearLayout
             android:layout_width="0dp"
@@ -44,7 +25,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="设置"
-                android:textSize="20dp"
+                android:textSize="@dimen/cp_title_size"
                 android:textStyle="bold"
                 android:textColor="@color/cp_title" />
 
@@ -78,11 +59,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/cp_page_margin">
 
             <!-- ===== 模块1：显示 ===== -->
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="显示" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="显示" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -91,7 +72,7 @@
                 android:paddingTop="8dp" android:paddingBottom="8dp">
 
                 <!-- 大小（输入框在右，滑块满宽居下） -->
-                <com.cx.cakepet.SettingsRippleRow android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
+                <com.cx.cakepet.SettingsRippleRow android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:orientation="vertical">
 
                     <!-- 顶行：左标题+备注(占满) / 右数值输入框 -->
@@ -108,7 +89,7 @@
                         </LinearLayout>
                         <EditText android:id="@+id/scale_value" android:layout_width="72dp"
                             android:layout_height="wrap_content" android:text="1.40×"
-                            android:textSize="16dp" android:background="@drawable/edit_bg"
+                            android:textSize="16sp" android:background="@drawable/edit_bg"
                             android:inputType="numberDecimal" android:imeOptions="actionDone"
                             android:importantForAutofill="no" android:singleLine="true"
                             android:gravity="center" android:layout_marginStart="8dp"/>
@@ -125,7 +106,7 @@
 
 
 
-                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
+                <com.cx.cakepet.SettingsRippleRow android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp" style="@style/SettingsSwitchRow">
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="点击穿透" style="@style/SettingsOptionTitle"
@@ -143,8 +124,11 @@
                     style="@style/SettingsSwitchRow"
                     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_screen" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="显示-交互" style="@style/SettingsOptionTitle"/>
@@ -162,8 +146,11 @@
                     style="@style/SettingsSwitchRow"
                     android:layout_marginTop="0dp" android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_settings" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="显示-适应" style="@style/SettingsOptionTitle"/>
@@ -178,11 +165,11 @@
 
                 </LinearLayout>
 
-            <!-- ===== 模块2：动动动 ===== -->
+            <!-- ===== 模块2：移动与互动 ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="动动动" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="移动与互动" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -195,7 +182,10 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_move" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="移动" style="@style/SettingsOptionTitle"/>
@@ -205,7 +195,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_move_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已开启" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已开启" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -224,9 +214,9 @@
 
             <!-- ===== 模块：贴边边（吸附边缘总开关入口 + 四边吸附 + 距离） ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="贴边边" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="贴边边" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -239,7 +229,10 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset" android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_screen" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="吸附边缘" style="@style/SettingsOptionTitle"/>
@@ -249,7 +242,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_snap_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已开启" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已开启" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -263,9 +256,9 @@
 
             <!-- ===== 模块：碎碎念（开关入口，点击进入设置页） ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="碎碎念" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="碎碎念" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -276,8 +269,11 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_chat" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="底部消息" style="@style/SettingsOptionTitle"/>
@@ -287,7 +283,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_thinking_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已关闭" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已关闭" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -300,9 +296,9 @@
 
             <!-- ===== 模块：吃吃吃（投食入口） ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="吃吃吃" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="吃吃吃" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -313,8 +309,11 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_edge_feed" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="投食" style="@style/SettingsOptionTitle"/>
@@ -324,7 +323,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_feeding_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已开启" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已开启" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -337,8 +336,11 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_pet" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="觅食" style="@style/SettingsOptionTitle"/>
@@ -348,7 +350,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_forage_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已开启" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已开启" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -361,9 +363,9 @@
 
             <!-- ===== 模块：变变变（随机模式开关入口） ===== -->
             <View android:layout_width="match_parent" android:layout_height="0dp"
-                android:layout_marginTop="24dp" android:layout_marginBottom="6dp"/>
+                android:layout_marginTop="16dp" android:layout_marginBottom="6dp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:text="变变变" android:textSize="14dp" android:textColor="@color/cp_sub"
+                android:text="变变变" style="@style/CakeSection"
                 android:layout_marginStart="4dp" android:layout_marginBottom="6dp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:background="@drawable/card_bg"
@@ -374,8 +376,11 @@
                     style="@style/SettingsSwitchRow" android:layout_marginTop="0dp"
                     android:layout_marginBottom="0dp"
                     android:clickable="true" android:focusable="true"
-                    android:paddingStart="20dp" android:paddingEnd="20dp"
+                    android:paddingStart="@dimen/cp_row_inset" android:paddingEnd="@dimen/cp_row_inset"
                     android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <ImageView android:layout_width="32dp" android:layout_height="32dp"
+                        android:layout_marginEnd="10dp" android:padding="6dp" android:importantForAccessibility="no"
+                        android:src="@drawable/ic_cp_spark" android:background="@drawable/cp_mint" android:tint="@color/cp_mint_ink"/>
                     <LinearLayout style="@style/SettingsSwitchTexts">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:text="随机模式" style="@style/SettingsOptionTitle"/>
@@ -385,7 +390,7 @@
                     </LinearLayout>
                     <TextView android:id="@+id/tv_random_state"
                         android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="已关闭" android:textSize="14dp" android:textColor="@color/cp_note"
+                        android:text="已关闭" android:textSize="14sp" android:textColor="@color/cp_note"
                         android:layout_marginEnd="10dp"
                         android:clickable="false" android:focusable="false"/>
                     <ImageView android:layout_width="22dp" android:layout_height="22dp"
@@ -403,7 +408,7 @@
                 <TextView android:id="@+id/btn_debug"
                     android:layout_width="match_parent" android:layout_height="52dp"
                     android:background="@drawable/bg_btn_primary" android:gravity="center"
-                    android:textSize="14dp" android:textColor="@color/cp_btn_primary_text"
+                    android:textSize="14sp" android:textColor="@color/cp_btn_primary_text"
                     android:text="调试"/>
             </LinearLayout>
         </LinearLayout>

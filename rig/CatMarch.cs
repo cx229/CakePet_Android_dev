@@ -133,6 +133,16 @@ internal sealed partial class CatSurface
             int i=Math.Max(0,section-begin);
             return Mix(a[i],b[i],t);
         }
+        if(look.Xiao||look.Wanderer)
+        {
+            // A short, rounded sock following the tail, including partial lap passes.
+            patch.Add(Across(42,.75f));
+            patch.Add(Across(42,.50f));
+            patch.Add(Across(43,.25f));
+            using var tip=new SolidBrush(look.Mark);
+            g.FillPolygon(tip,patch.ToArray());
+            return;
+        }
         patch.Add(Across(50,.72f));
         patch.Add(Across(39,.53f));
         patch.Add(Across(48,.30f));

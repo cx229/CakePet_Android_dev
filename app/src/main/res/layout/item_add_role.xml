@@ -4,7 +4,7 @@
     android:layout_marginBottom="12dp" android:orientation="vertical"
     android:gravity="center" android:paddingTop="0dp" android:paddingBottom="0dp"
     android:clickable="true" android:focusable="true"
-    android:background="@drawable/bg_btn_outline">
+    android:background="@drawable/card_bg">
     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:includeFontPadding="false" android:paddingTop="0dp" android:paddingBottom="0dp"
         android:layout_marginTop="0dp" android:layout_marginBottom="0dp" android:text="+"

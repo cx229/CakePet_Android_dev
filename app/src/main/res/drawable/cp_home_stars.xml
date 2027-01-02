@@ -1,0 +1,13 @@
+<!-- CakeArt.HomeStars, Windows launcher. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="32dp" android:height="23dp"
+    android:viewportWidth="42" android:viewportHeight="30">
+    <group android:translateX="3" android:translateY="7" android:scaleX="0.7917" android:scaleY="0.7917">
+        <path android:fillColor="@color/cp_accent" android:pathData="M12 0Q13 10 24 12Q13 13 12 24Q11 13 0 12Q11 10 12 0Z"/>
+    </group>
+    <group android:translateX="24" android:translateY="2" android:scaleX="0.4583" android:scaleY="0.4583">
+        <path android:fillColor="@color/cp_danger" android:pathData="M12 0Q13 10 24 12Q13 13 12 24Q11 13 0 12Q11 10 12 0Z"/>
+    </group>
+    <group android:translateX="28" android:translateY="18" android:scaleX="0.2917" android:scaleY="0.2917">
+        <path android:fillColor="@color/white" android:pathData="M12 0Q13 10 24 12Q13 13 12 24Q11 13 0 12Q11 10 12 0Z"/>
+    </group>
+</vector>

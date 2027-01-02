@@ -424,7 +424,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 6 * resources.displayMetrics.density
             setColor(currentColor)
-            setStroke((1.5f * resources.displayMetrics.density).toInt(), 0xFF000000.toInt())
+            setStroke((1.5f * resources.displayMetrics.density).toInt(), getColor(R.color.cp_sub))
         }
     }
 
@@ -433,7 +433,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 6 * resources.displayMetrics.density
             setColor(currentBgColor)
-            setStroke((1.5f * resources.displayMetrics.density).toInt(), 0xFF000000.toInt())
+            setStroke((1.5f * resources.displayMetrics.density).toInt(), getColor(R.color.cp_sub))
         }
     }
 
@@ -492,13 +492,13 @@ class ThinkingSettingsActivity : AppCompatActivity() {
             startPreview()
         }
 
-        // 候选色：6 个圆角黑框色块，横向等距排列
+        // 候选色：6 个圆角色块，横向等距排列
         val candidateViews = mutableListOf<View>()
         val size = (36 * resources.displayMetrics.density).toInt()
-        val gap = (10 * resources.displayMetrics.density).toInt()
+        val gap = (4 * resources.displayMetrics.density).toInt()
         presetColors.forEach { color ->
             val v = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(size, size)
+                layoutParams = LinearLayout.LayoutParams(0, size, 1f)
             }
             v.setOnClickListener {
                 wheel.setColor(color)                     // 同步色轮指示器，便于微调
@@ -518,7 +518,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
                 setColor(color)
                 setStroke(
                     (if (selected) 3 else 1) * resources.displayMetrics.density.toInt(),
-                    if (selected) 0xFF000000.toInt() else 0x33000000
+                    if (selected) getColor(R.color.cp_accent) else getColor(R.color.cp_subtle)
                 )
             }
         }
@@ -616,7 +616,7 @@ class ThinkingSettingsActivity : AppCompatActivity() {
                 setColor(presetColors[i])
                 setStroke(
                     (if (i == idx) 3 else 1) * resources.displayMetrics.density.toInt(),
-                    if (i == idx) 0xFF000000.toInt() else 0x33000000
+                    if (i == idx) getColor(R.color.cp_accent) else getColor(R.color.cp_subtle)
                 )
             }
         }

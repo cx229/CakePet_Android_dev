@@ -2,9 +2,7 @@ package com.cx.cakepet
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.graphics.PixelFormat
-import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -27,6 +25,7 @@ class FreezeMenu(
     private val service: PetService,
     private val layer: PetService.FreezeLayer
 ) {
+    internal val roleId get() = layer.roleId
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: FrameLayout? = null
     private var menuView: View? = null
@@ -40,34 +39,14 @@ class FreezeMenu(
             flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
-            gravity = Gravity.BOTTOM or Gravity.START
-            width = WindowManager.LayoutParams.MATCH_PARENT
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            width = minOf(service.getScreenBounds().width(), service.resources.getDimensionPixelSize(R.dimen.cp_sheet_max_width))
             height = WindowManager.LayoutParams.WRAP_CONTENT
         }
 
-    // 与 PetMenu 同：手动把夜间模式（系统 + 用户强制）应用到 inflate 用的 Context，
-    // 否则 Service 上下文 inflate 的浮窗不跟随夜间模式。
-    private fun nightAwareContext(): Context {
-        val cfg = service.currentConfig()
-        val base = service
-        val systemNight = (base.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val night = when {
-            cfg.forceNightOn -> true
-            cfg.forceNightOff -> false
-            else -> systemNight
-        }
-        val cw = ContextThemeWrapper(base, R.style.Theme_CakePet)
-        val config = Configuration(base.resources.configuration)
-        config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-            if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        cw.applyOverrideConfiguration(config)
-        return cw
-    }
-
     fun show() {
         if (root != null) return
-        val ctx = nightAwareContext()
+        val ctx = service.menuContext()
         root = FrameLayout(ctx).apply {
             setBackgroundResource(R.drawable.menu_bg)
             setOnTouchListener { _, event ->
@@ -104,6 +83,7 @@ class FreezeMenu(
 
     private fun buildMenu(ctx: Context): View {
         val v = LayoutInflater.from(ctx).inflate(R.layout.sheet_freeze, null)
+        v.findViewById<TextView>(R.id.sheet_freeze_name).text = RoleStore.resolveShortName(service, layer.roleId) + " · 定格"
         // 行1：定格时刻系统时间（格式 xxxx年xx月xx日 xx:xx:xx）
         val fmt = SimpleDateFormat("yyyy年MM月dd日 HH:mm:ss", Locale.getDefault())
         v.findViewById<TextView>(R.id.freeze_time).text = fmt.format(Date(layer.time))
@@ -142,11 +122,11 @@ class FreezeMenu(
         }
         // 行3：定格-交互 开关（单行，标题+开关同线；与“点击穿透”等竖排开关不同布局）
         val sw = v.findViewById<android.widget.Switch>(R.id.sw_freezeinteract)
-        sw.isChecked = service.currentConfig().freezeDraggable
+        sw.isChecked = service.currentConfig(layer.roleId).freezeDraggable
         v.findViewById<View>(R.id.menu_switch_freezeinteract).setOnClickListener {
             val next = !sw.isChecked
             sw.isChecked = next
-            service.updateConfig { copy(freezeDraggable = next) }
+            service.updateConfig(layer.roleId) { copy(freezeDraggable = next) }
         }
         // 行4：设置（跳转应用设置页，与宠物浮窗一致）
         v.findViewById<View>(R.id.freeze_settings).setOnClickListener {
