@@ -146,4 +146,56 @@ class Behavior130Test {
         for(n in 1..4)engine.dispatch("input.clicks",mapOf("count" to n))
         assertEquals(listOf("vibration.play","food.create","vibration.play","size.reset"),commands)
     }
+    @Test fun topicNavigationAndSearch(){
+        val plan=Behavior130(stock(),JSONObject())
+        val topics=PlayTopic.all(plan)
+        assertEquals(2,topics.count{it.id.startsWith("page:")})
+        assertEquals(7,topics.count{it.owner!=null})
+        assertFalse(topics.any{it.owner=="mouse"})
+        assertEquals("pat",topics.single{it.matches(plan,"连续摸头次数")}.owner)
+        assertTrue(topics.first{it.title=="睡眠与休息"}.matches(plan,"伸懒腰"))
+        assertEquals(plan.values.ids().toSet(),topics.flatMap{it.keys(plan)}.toSet())
+        assertTrue(topics.filter{it.id!="other"}.all{it.demos.isNotEmpty()})
+        assertFalse(topics.flatMap{it.functions}.any{plan.doc.obj("functions").obj(it).optString("scope")=="preview"})
+    }
+    @Test fun inactiveTopicsRetainValues(){
+        val b=Behavior130(stock(),JSONObject().put("selected","quiet"))
+        b.options.child("values").put("playRange",4)
+        val t=PlayTopic.all(b).single{it.owner=="playTogether"}
+        assertFalse(t.owner in b.active)
+        assertTrue("playRange" in t.keys(b))
+        assertFalse(PlayTopic.all(b).flatMap{it.keys(b)}.contains("again"))
+        b.options.child("modules").put("playTogether",true)
+        val updated=Behavior130(b.doc,b.state)
+        assertEquals(4,updated.values.getInt("playRange"))
+        assertTrue(t.owner in updated.active)
+    }
+    @Test fun independentTailAndEarSelectors(){
+        val look=JSONObject().put("faceStyle","nuomi").put("stars",true).put("wrapTail",true)
+        assertEquals("lightEars",LookParts.value(look,"earTipChoice"))
+        LookParts.apply(look,"earTipChoice","darkEars")
+        assertFalse(look.getBoolean("lightEars"))
+        assertTrue(look.getBoolean("darkEars"))
+        for(k in LookParts.tails){
+            LookParts.apply(look,"tailPatternChoice",k)
+            assertEquals(k,LookParts.value(look,"tailPatternChoice"))
+            assertEquals(1,LookParts.tails.count{look.getBoolean(it)})
+        }
+        LookParts.apply(look,"tailPatternChoice","none")
+        assertEquals("none",LookParts.value(look,"tailPatternChoice"))
+        assertTrue(look.getBoolean("stars") && look.getBoolean("wrapTail"))
+        assertFalse(look.has("tailPatternChoice"))
+    }
+    @Test fun editorReflectsInheritedTraits(){
+        val form=JSONObject().put("faceStyle","wolf")
+        assertEquals("oval",LookParts.value(form,"chinStyle"))
+        assertEquals("triangle",LookParts.value(form,"outingMouth"))
+        assertEquals("wolf",LookParts.value(form,"innerEar"))
+        assertEquals(1,form.length())
+        LookParts.apply(form,"brushTail","true")
+        assertEquals(true,form.get("brushTail"))
+        form.put("faceStyle","yuan")
+        assertTrue(LookParts.checked(form,"mole"))
+        assertFalse(LookParts.checked(form.put("mole",false),"mole"))
+    }
 }

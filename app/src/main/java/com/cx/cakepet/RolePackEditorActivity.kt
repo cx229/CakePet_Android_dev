@@ -1914,7 +1914,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val destinations=linkedMapOf<String,()->Unit>("功能" to {functions()},"动画" to {modes()},
             "图片" to {images()},"碎碎念" to {thinkingResources()},"基本信息" to {info()})
-        if(role!=null)destinations["玩法方案"]={
+        if(role!=null)destinations["玩法与互动"]={
             GameplayPanel(this,role).open()
         }
         if(role!=null)destinations["角色设置"]={startActivity(Intent(this,SettingsActivity::class.java).putExtra("role_id",role))}
@@ -1924,7 +1924,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(savingLook)return@optionsDialog
                 val open=destinations.getValue(name)
                 if(pendingLook){saveOptions();return@optionsDialog}
-                if(name=="角色设置"||name=="玩法方案"||role==null)open() else
+                if(name=="角色设置"||name=="玩法与互动"||role==null)open() else
                     showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){
                         root=RolePackEditing.prepareEditable(draft,id,root.optString("name"),persist=false)
                         pageManifest=null

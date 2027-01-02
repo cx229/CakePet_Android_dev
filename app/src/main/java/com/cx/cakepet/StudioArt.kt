@@ -69,6 +69,25 @@ internal class StudioArt(val host:ComponentActivity,val id:String,private val di
         })
     }
 
+    // Same reference canvas as the desktop part picker. Preserve full framing for custom models.
+    fun partPicture(root:JSONObject,mode:String,key:String):Bitmap? {
+        val image=engine(root,mode,240).inspect("@cakepet-rig/0/$mode",mutableMapOf())?:return null
+        if(!root.obj("appearance").optString("model").startsWith("baisu/"))return trim(image)
+        val crop=when(key){
+            "earShape","earTipChoice","innerEar"->intArrayOf(54,48,156,94)
+            "forehead","jadeCurl"->intArrayOf(82,69,99,76)
+            "chinStyle","whiskers","mouthStyle"->intArrayOf(54,129,156,75)
+            "noseLines","mole","blush","cheekGems"->intArrayOf(73,115,117,75)
+            "chestStyle","pawStyle","pads"->intArrayOf(62,152,134,88)
+            "faceContour","cheekFur"->intArrayOf(45,55,172,156)
+            else->if(mode=="走路")intArrayOf(0,88,130,130) else return trim(image)
+        }
+        val x=crop[0]*image.width/240
+        val y=crop[1]*image.height/240
+        return Bitmap.createBitmap(image,x,y,(crop[2]*image.width/240).coerceIn(1,image.width-x),
+            (crop[3]*image.height/240).coerceIn(1,image.height-y))
+    }
+
     fun picture(root:JSONObject,mode:String,frame:Int=0,eyes:Boolean=false,model:JSONObject?=null):Bitmap? {
         val points=mutableMapOf<Int,FloatArray>()
         val image=engine(root,mode,if(eyes)256 else 144,model)

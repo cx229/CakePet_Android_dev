@@ -121,16 +121,28 @@ class SettingsActivity : AppCompatActivity() {
         spacer.requestLayout()
         roleId = intent?.getStringExtra("role_id") ?: RoleRegistry.DEFAULT.id
         config = PetConfig.forRole(this, roleId)
-        findViewById<TextView>(R.id.share_130).setOnClickListener {
+        fun exportOptions() {
             val ui=StudioStyle(this)
-            ui.sheet("导出角色"){dialog,_,list->
-                listOf("当前形象 · 附带玩法与设置","仅当前形象","素材包原始形象 · 附带玩法与设置","仅素材包原始形象").forEachIndexed { index,name->
-                    list.addView(ui.chip(name,index==0){
-                        exportVariant=index;dialog.dismiss()
-                        exportCharacter.launch(RoleStore.resolveDisplayName(this,roleId)+"-1.30.zip")
-                    },-1,ui.dp(50))
-                }
+            val variant=android.widget.LinearLayout(this).apply{
+                orientation=android.widget.LinearLayout.VERTICAL
+                setPadding(ui.dp(20),ui.dp(8),ui.dp(20),ui.dp(6))
             }
+            val options=android.widget.RadioGroup(this)
+            val personal=android.widget.RadioButton(this).apply{
+                id=View.generateViewId();text="当前角色形象";isChecked=true
+            }
+            options.addView(personal,-1,ui.dp(46))
+            options.addView(android.widget.RadioButton(this).apply{
+                id=View.generateViewId();text="素材包原始形象"
+            },-1,ui.dp(46))
+            variant.addView(options)
+            val settings=android.widget.CheckBox(this).apply{text="附带玩法与角色设置";isChecked=true}
+            variant.addView(settings,-1,ui.dp(48))
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("导出角色").setView(variant)
+                .setNegativeButton("取消",null).setPositiveButton("导出"){_,_->
+                    exportVariant=(if(personal.isChecked)0 else 2)+(if(settings.isChecked)0 else 1)
+                    exportCharacter.launch(RoleStore.resolveDisplayName(this,roleId)+"-1.30.zip")
+                }.show()
         }
         roleBounds = PetBounds.forRole(this, roleId)
 
@@ -149,6 +161,7 @@ class SettingsActivity : AppCompatActivity() {
             items = mapOf(
                 R.id.item_threshold to { startActivity(Intent(this, MainThresholdActivity::class.java).apply { putExtra("role_id", roleId) }) },
                 R.id.item_settings_import to { importRoleSettings.launch(arrayOf("application/json", "text/plain")) },
+                R.id.share_130 to { exportOptions() },
                 R.id.item_settings_export to { exportRoleSettings.launch("CakePet-RoleSettings-$roleId.json") },
                 R.id.item_rename to { showRename() },
                 R.id.item_edit_material to { confirmEditMaterial() },

@@ -660,7 +660,7 @@ internal class LookStudio(
         }
     }
     private val library by lazy { host.getSharedPreferences("studio-"+packId,0) }
-    private fun borrow(){
+    private fun borrow(kind:String="all"){
         if(staged || sampling){note("请先结束试穿");return}
         host.lifecycleScope.launch {
             val sources=withContext(Dispatchers.IO){RoleStore.getUserRoles(host).filter{it.id!=packId}}
@@ -672,29 +672,41 @@ internal class LookStudio(
                 list.addView(result)
                 fun show(query:String){
                     result.removeAllViews()
+                    val tiles=mutableListOf<View>()
+                    val original=doc
+                    val idle=if("静坐" in choices)"静坐" else selection.mode
                     fun choice(name:String,dir:File?,load:()->JSONObject){
                         if(!name.contains(query,true))return
-                        result.addView(ui.chip(name){
+                        val image=art.image("borrow/$kind/$name/$dir/$revision"){
+                            val appearance=load().getJSONObject("appearance").deep()
+                            appearance.remove("attachments")
+                            if(kind=="eyes")appearance.put("visor",false).put("shades",false).put("starPatch",false)
+                            art.picture(original.shallow().put("appearance",appearance),idle,eyes=kind=="eyes")
+                        }
+                        tiles.add(ui.tile(name.removePrefix("预装 · "),image,h=if(kind=="eyes")38 else 60,
+                            badge=if(dir==null)"预装" else ""){
                             dialog.dismiss()
                             host.lifecycleScope.launch {
                                 val source=withContext(Dispatchers.IO){runCatching(load).getOrNull()}
                                 if(source?.optJSONObject("appearance")==null){note("此素材包没有可借用的骨骼形象");return@launch}
-                                borrowPart(name,dir,source)
+                                borrowPart(name,dir,source,kind)
                             }
-                        },-1,px(46))
+                        })
                     }
                     for(s in sources){
                         val directory=RolePackEditing.dir(host,s.rootPath)
                         choice(s.displayName,directory){parseJsonc(File(directory,"modes.jsonc").readText())}
                     }
                     for(n in names)choice("预装 · "+n,null){JSONObject().also{RigPresets.apply(host,it,n)}}
+                    ui.grid(result,tiles,3)
+                    if(tiles.isEmpty())result.addView(ui.label("没有匹配的形象"),-1,px(56))
                 }
                 search.doAfterTextChanged{show(it.toString().trim())}
                 show("")
             }
         }
     }
-    private fun borrowPart(name:String,directory:File?,source:JSONObject){
+    private fun borrowPart(name:String,directory:File?,source:JSONObject,kind:String){
         val other=source.obj("appearance")
         val eyeKeys=listOf("eyes","irisColor","pupilColor","gradientEyes","irisTop","eyeStyle","eyeFill","eyeRimColor","eyeLineColor","eyeAccentColor","highlightColor")
         val wearKeys="bow earTag visor shades scarf bell stars dragonHorns crownHorns cloudEarring tasselCollar goldGuard fireflyClip goldRibbon nightFlower moonHook petalCollar iceFlower starPatch rubyDrop starCollar brassRing songHalo featherWings starCape rangerHat crescentCollar jadeBeads windCharm knotCharm silkHat trailScarf wrapPaw wrapTail wrapColor".split(" ")
@@ -711,8 +723,8 @@ internal class LookStudio(
                 }}
             })
         }
-        borrowFields("眼睛与配色",eyeKeys)
-        borrowFields("预装装扮",wearKeys)
+        if(kind=="eyes"||kind=="all")borrowFields("眼睛与配色",eyeKeys)
+        if(kind=="wear"||kind=="all")borrowFields("预装装扮",wearKeys)
         fun copyFile(path:String,done:(String)->Unit){
             if(directory==null||path.isBlank()){note("没有找到图片");return}
             host.lifecycleScope.launch{
@@ -728,7 +740,7 @@ internal class LookStudio(
                 done(key)
             }
         }
-        for((i,prop) in custom.withIndex())choices.add("挂件 · "+prop.optString("mount","装饰")+" "+(i+1) to {
+        if(kind=="wear"||kind=="all")for((i,prop) in custom.withIndex())choices.add("挂件 · "+prop.optString("mount","装饰")+" "+(i+1) to {
             fun install(path:String?){
                 if((form.optJSONArray("attachments")?.length() ?: 0)>=24){note("最多 24 个挂件");return}
                 val item=prop.deep().put("uid",UUID.randomUUID().toString()).put("borrowedFrom",name)
@@ -737,7 +749,7 @@ internal class LookStudio(
             }
             if(prop.has("res"))copyFile(prop.optString("res"),::install) else install(null)
         })
-        for(id in foods)choices.add("食物 · "+FoodArt.label(host,source,id) to {
+        if(kind=="food"||kind=="all")for(id in foods)choices.add("食物 · "+FoodArt.label(host,source,id) to {
             if(id in FoodArt.stock)edit {root->
                 val data=root.child("appearance")
                 val all=(FoodArt.selected(root).ifEmpty{listOf(FoodArt.defaultArt(root))}+id).distinct()
@@ -745,7 +757,8 @@ internal class LookStudio(
             } else copyFile(FoodArt.image(source,id)?.optString("res").orEmpty(),::addFood)
         })
         if(choices.isEmpty())note("没有可借用的部件")
-        else pick(name+" · 挂件与食物用于整个形象",choices.map{it.first}){choices[it].second()}
+        else if(kind=="eyes" && choices.size==1)choices.first().second()
+        else pick(if(kind=="eyes")name else name+" · 挂件与食物用于整个形象",choices.map{it.first}){choices[it].second()}
     }
     private fun lookMenu(){
         pick("形象选项",listOf("保存为新形象",if(baseOnly)"退出基础对照" else "查看基础形象",if(enabled)"停用骨骼动画" else "启用骨骼动画","从素材包借用")){i->
@@ -1102,10 +1115,17 @@ internal class LookStudio(
         defaults["恢复"+title]={clear(fields)}
         defaults.putAll(first)
     }
-    private fun sampleTile(name:String,key:String,active:Boolean,close:Boolean=false,food:String?=null,
+    private fun sampleTile(name:String,key:String,active:Boolean,close:Boolean=false,food:String?=null,part:String?=null,
                            trialChange:(JSONObject)->Unit,choose:()->Unit):View {
         val original=doc
-        val idle=if(food!=null && "食物" in choices)"食物" else if("静坐" in choices)"静坐" else selection.mode
+        val tail=part in listOf("brushTail","tipStyle","stripeStyle","tailPatternChoice","stars")
+        val idle=when{
+            food!=null && "食物" in choices->"食物"
+            part=="outingMouth" && "外出" in choices->"外出"
+            tail && "走路" in choices->"走路"
+            "静坐" in choices->"静坐"
+            else->selection.mode
+        }
         val current=effective()
         current.remove("attachments")
         current.remove("eyes")
@@ -1114,15 +1134,19 @@ internal class LookStudio(
         val image=art.image(artKey){
             val data=original.shallow().put("appearance",current)
             trialChange(current)
+            if(part!=null){
+                current.put("visor",false).put("shades",false).put("starPatch",false)
+                if(tail)current.put("wrapTail",false)
+            }
             val action=original.getJSONObject("modes").getJSONObject(idle).deep()
             (listOf(action)+action.getJSONArray("keyframes").objects()).forEach {
                 it.remove("look");it.remove("eyes");it.remove("eyeCues")
             }
             data.put("modes",JSONObject().put(idle,action))
-            art.picture(data,idle,0,close)
+            if(part==null)art.picture(data,idle,0,close) else art.partPicture(data,idle,part)
         }
         if(food!=null)image.setPadding(px(3),px(12),px(10),px(1))
-        return ui.tile(name,image,active,if(close)34 else 49,click=choose)
+        return ui.tile(name,image,active,if(close)34 else if(part!=null)62 else 49,click=choose)
     }
     private fun swatches(colors:Map<String,String>){
         val current=effective()
@@ -1150,85 +1174,162 @@ internal class LookStudio(
             }}}}
         },3)
     }
+    private val partSelection=mutableMapOf<String,String>()
+    private fun partTabs(groupId:String,names:List<String>):String {
+        val name=partSelection[groupId]?.takeIf{it in names}?:names.first()
+        val rail=HorizontalScrollView(host).apply{isHorizontalScrollBarEnabled=false}
+        val row=box()
+        val top=groupId=="外观"||groupId=="五官"||groupId=="比例"
+        if(top)row.background=studioShape(ui.quiet,px(12))
+        rail.isFillViewport=true
+        rail.addView(row,-2,-2)
+        for(n in names){
+            val on=n==name
+            val item=ui.label(n,if(top)13 else 12,on,if(on)ui.accent else ui.subtle).apply{
+                isSelected=on
+                setPadding(px(if(top)11 else 9),0,px(if(top)11 else 9),0)
+                if(on)background=studioShape(if(top)ui.card else ui.soft,px(11))
+                foreground=host.getDrawable(R.drawable.settings_row_ripple)
+                setOnClickListener{
+                    if(!on){partSelection[groupId]=n;body.scrollTo(0,0);rebuild()}
+                }
+            }
+            row.addView(item,LinearLayout.LayoutParams(-2,px(40),1f).apply{setMargins(px(2),px(2),px(2),px(2))})
+            if(on)rail.post{rail.scrollTo(item.left-rail.width/2+item.width/2,0)}
+        }
+        details.addView(rail,-1,-2)
+        return name
+    }
     private fun coat(){
         val current=effective()
         val base=current.optString("faceStyle")
-        val skins=listOf("","yuan","nuomi","snow","wolf","coffee","firefly","yue","teng","mint","robin","ranger","caramel","march","xiao","wanderer","klein","trailblazer")
-        val titles=listOf("基础","元咪","糯米团","雪花酥","游戏糕手","墨镜猫咪","萤绒绒","饮月咪","腾荒咪","薄荷猫","谐乐小喵","不死喵","焦糖糕","冰糕","魈","流浪者 / 童话猫","克猫猫","星 / 穹")
-        heading("脸型与配色",titles[skins.indexOf(base).coerceAtLeast(0)])
-        details.addView(ui.chip(titles[skins.indexOf(base).coerceAtLeast(0)]+"  ▾"){
-            pick("脸型与皮套",titles){ i->
-                edit { root->selection.patches(root).forEach { p->
-                    if(!current.has("eyeStyle"))p.put("eyeStyle",base)
-                    p.put("faceStyle",skins[i])
-                }}
-            }
-        })
-        heading("耳朵、面纹与四肢","单选外形，装扮可以叠加",open=false)
-        fun choice(name:String,key:String,values:String,titles:String){
-            val codes=values.split(" ")
-            val options=titles.split(" ")
-            val index=codes.indexOf(current.optString(key)).coerceAtLeast(0)
-            details.addView(button(name+" · "+options[index]+"  ▾"){
-                pick(name,options){n->
-                    if(n==0)edit{r->selection.patches(r).forEach{it.remove(key)}}
-                    else field(key,codes[n])
+        fun read(key:String)=LookParts.value(current,key)
+        fun choose(key:String,title:String,codes:String,names:String){
+            val options=codes.split(" ")
+            val labels=names.split(" ")
+            val active=read(key)
+            ui.grid(details,options.mapIndexed{i,code->
+                sampleTile(labels[i],"part/$key/$code",active==code,part=key,
+                    trialChange={LookParts.apply(it,key,code)}){
+                    edit{root->selection.patches(root).forEach{LookParts.apply(it,key,code)}}
                 }
-            },-1,px(42))
+            },if(options.size<=2)2 else if(options.size==4)4 else 3)
+            restore(title,LookParts.fields(key))
         }
-        choice("脸部轮廓","faceContour"," normal round","跟随皮套 常规 圆润")
-        choice("脸颊毛","cheekFur"," smooth wolf trailblazer robin ranger mint","跟随皮套 平滑 狼咪 开拓者 歌羽 牛仔 薄荷")
-        choice("下巴","chinStyle"," none oval arc wide point wave","跟随皮套 无 椭圆 圆弧 加宽 尖角 波浪")
-        choice("胡须","whiskers"," none wolf coffee caramel xiao wanderer","跟随皮套 无 狼咪 咖啡 焦糖 魈 流浪者")
-        choice("额纹","forehead"," none gem zigzag brows","跟随皮套 无 宝石 折线 眉纹")
-        choice("内耳","innerEar"," plain pink wolf coffee firefly mint robin ranger trailblazer xiao wanderer","跟随皮套 素色 粉色 狼咪 咖啡 萤光 薄荷 歌羽 牛仔 开拓者 魈 流浪者")
-        choice("胸前花纹","chestStyle"," none oval","跟随皮套 无 椭圆")
-        choice("爪部花纹","pawStyle"," none tint sock","跟随皮套 无 着色 短袜")
-        choice("尾尖","tipStyle"," pale short angular","跟随皮套 浅色 短尾尖 折角")
-        swatches(mapOf("innerEarColor" to "内耳主色","innerEarAccentColor" to "内耳点缀","pawColor" to "爪部","chestColor" to "胸口"))
-        val pattern=current.optString("pattern","plain")
-        val style=current.optString("stripeStyle",if(base=="wolf")"fine" else "wide")
-        val items=listOf("plain","tabby","tabby","spots","mask")
-        val names=listOf("纯色","宽条纹","细条纹","斑点","面罩")
-        val colors=linkedMapOf("furColor" to "毛色","outlineColor" to "描边")
-        if(pattern!="plain" || base in listOf("yuan","coffee","firefly","mint","robin","ranger","caramel","march","xiao","wanderer","klein","trailblazer") ||
-            current.optBoolean("glowTail") || current.optBoolean("lilacTail"))colors["markColor"]="花纹"
-        if(pattern=="tabby"&&style=="fine")colors["stripeTipColor"]="尾尖"
-        if(current.optBoolean("pads"))colors["padColor"]="肉垫"
-        if(current.optBoolean("wrapPaw")||current.optBoolean("wrapTail"))colors["wrapColor"]="绷带"
-        swatches(colors)
-        val pads=current.optBoolean("pads")
-        details.addView(ui.chip("露出肉垫",pads){field("pads",!pads)})
-        heading("花纹",names[if(pattern=="tabby"&&style=="fine")2 else items.indexOf(pattern).coerceAtLeast(0)],open=false)
-        fun put(data:JSONObject,i:Int) {
-            data.put("pattern",items[i])
-            if(items[i]=="tabby")data.put("stripeStyle",if(i==1)"wide" else "fine")
+        fun flags(vararg items:Pair<String,String>){
+            ui.grid(details,items.map{(key,title)->
+                val on=LookParts.checked(current,key)
+                sampleTile(title,"part/$key/on",on,part=key,trialChange={it.put(key,true)}){field(key,!on)}
+            },3)
+            restore("点缀",items.map{it.first})
         }
-        ui.grid(details,names.mapIndexed {i,name->
-            val on=pattern==items[i]&&(pattern!="tabby"||if(i==2)style=="fine" else style!="fine")
-            sampleTile(name,"fur"+i,on,trialChange={put(it,i)}){edit {r->selection.patches(r).forEach {put(it,i)}}}
-        },3)
-        restore("外观",colors.keys+listOf("faceStyle","pattern","stripeStyle","pads","padColor","markColor","stripeTipColor","wrapColor"))
+        when(partTabs("外观",listOf("毛色与花纹","脸型与细节","耳朵","尾巴","胸前与四肢"))){
+            "毛色与花纹"->{
+                val pattern=read("pattern")
+                val colors=linkedMapOf("furColor" to "毛色","outlineColor" to "描边")
+                if(pattern!="plain" || base.isNotBlank())colors["markColor"]="花纹"
+                if((pattern=="tabby"&&read("stripeStyle")=="fine")||current.optBoolean("indigoTail"))colors["stripeTipColor"]="尾尖色"
+                swatches(colors)
+                when(partTabs("毛色",listOfNotNull("花纹",if(pattern=="tabby")"条纹类型" else null,"细节线条","龙鳞"))){
+                    "花纹"->choose("pattern","花纹","plain tabby spots mask","纯色 条纹 斑点 面罩")
+                    "条纹类型"->choose("stripeStyle","条纹类型","wide fine","宽条纹 细条纹")
+                    "细节线条"->choose("detailStyle","细节线条","auto gray","自动 浅灰")
+                    else->flags("jadeScales" to "龙鳞")
+                }
+                restore("毛色与花纹",colors.keys+listOf("pattern","stripeStyle","detailStyle","jadeScales"))
+            }
+            "脸型与细节"->when(partTabs("脸部",listOf("脸型","脸颊毛","胡须","下巴","额纹","点缀","基础皮套"))){
+                "脸型"->choose("faceContour","脸型","normal round","标准 圆脸")
+                "脸颊毛"->choose("cheekFur","脸颊毛","smooth wolf trailblazer robin ranger mint","平滑 银狼 开拓者 谐乐小喵 不死喵 薄荷猫")
+                "胡须"->choose("whiskers","胡须","none wolf coffee caramel xiao wanderer","无 外弯 上挑 短须 双线 三线")
+                "下巴"->{
+                    choose("chinStyle","下巴花纹","none oval arc wide point wave","无 椭圆 圆弧 宽弧 尖角 波浪")
+                    if(read("chinStyle")!="none")swatches(mapOf("chinColor" to "下巴"))
+                }
+                "额纹"->choose("forehead","额纹","none gem zigzag brows","无 菱形 折线 双眉斑")
+                "点缀"->flags("cheekGems" to "颊侧宝石","noseLines" to "鼻梁短纹","jadeCurl" to "额前翘毛","blush" to "腮红","mole" to "眼下痣")
+                else->{
+                    val skins=listOf("","yuan","nuomi","snow","wolf","coffee","firefly","yue","teng","mint","robin","ranger","caramel","march","xiao","wanderer","klein","trailblazer")
+                    val titles=listOf("基础","元咪","糯米团","雪花酥","游戏糕手","墨镜猫咪","萤绒绒","饮月咪","腾荒咪","薄荷猫","谐乐小喵","不死喵","焦糖糕","冰糕","魈","流浪者","克猫猫","星与穹")
+                    ui.grid(details,skins.mapIndexed{i,skin->
+                        sampleTile(titles[i],"skin/$skin",skin==base,part="faceContour",trialChange={it.put("faceStyle",skin)}){
+                            edit {root->selection.patches(root).forEach{p->
+                                if(!current.has("eyeStyle"))p.put("eyeStyle",base)
+                                p.put("faceStyle",skin)
+                            }}
+                        }
+                    },3)
+                    restore("基础皮套",listOf("faceStyle"))
+                }
+            }
+            "耳朵"->when(partTabs("耳部",listOf("耳型","内耳","耳尖"))){
+                "耳型"->choose("earShape","耳型","cat wolf","猫耳 狼耳")
+                "耳尖"->choose("earTipChoice","耳尖","none "+LookParts.ears.joinToString(" "),"无 浅蓝 深色 青色")
+                else->{
+                    val style=read("innerEar")
+                    val pair=style=="wolf"||style=="ranger"
+                    val grad=style in listOf("coffee","firefly","mint","robin")
+                    val colors=linkedMapOf("innerEarColor" to if(pair)"左耳" else if(grad)"上部" else "内耳")
+                    if(style !in listOf("plain","xiao"))colors["innerEarAccentColor"]=if(pair)"右耳" else if(grad)"下部" else "线条"
+                    swatches(colors)
+                    choose("innerEar","内耳","plain wolf coffee firefly mint robin ranger pink xiao wanderer trailblazer",
+                        "基础 蓝紫双色 深色渐变 青绿渐变 薄荷渐变 粉白渐变 灰红双色 粉色双线 尖角 尖角折线 描边")
+                }
+            }
+            "尾巴"->when(partTabs("尾部",listOfNotNull("尾型","尾纹",if(read("tailPatternChoice")=="whiteTip")"尾尖" else null,"星座"))){
+                "尾型"->choose("brushTail","尾型","false true","猫尾 蓬松狼尾")
+                "尾纹"->choose("tailPatternChoice","尾纹","none "+LookParts.tails.joinToString(" "),"无 云纹 青尾 萤光 浅色尾尖 淡紫 薄荷 青玉 靛紫")
+                "尾尖"->choose("tipStyle","尾尖","pale angular short","浅色斜纹 花纹色斜纹 短尾尖")
+                else->flags("stars" to "尾巴星座")
+            }
+            else->when(partTabs("四肢",listOf("胸前","爪部","肉垫"))){
+                "胸前"->{
+                    choose("chestStyle","胸前花纹","none oval","无 椭圆")
+                    if(read("chestStyle")=="oval")swatches(mapOf("chestColor" to "胸前"))
+                }
+                "爪部"->{
+                    choose("pawStyle","爪部花纹","none tint sock striped","无 爪尖 短袜 条纹短袜")
+                    if(read("pawStyle")!="none")swatches(mapOf("pawColor" to "爪部"))
+                }
+                else->{
+                    flags("pads" to "露出肉垫")
+                    if(current.optBoolean("pads"))swatches(mapOf("padColor" to "肉垫"))
+                }
+            }
+        }
     }
     private fun face(){
         val current=effective()
         val style=current.optString("eyeStyle",current.optString("faceStyle"))
         val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","bicolor","song","ranger","crimson","marchStar","amber","indigo","storybook","ring","stelle","caelus")
-        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","双色半睁眼","歌羽眼","暮红眼","绯夜眼","冰晶星瞳","魈 · 琥珀眼","流浪者 · 靛蓝眼","童话猫 · 圆眼","克猫猫 · 环眼","星 · 金瞳","穹 · 金瞳")
-        heading("嘴型","跟随动作或独立指定",open=false)
-        ui.grid(details,listOf("auto" to "自动","hidden" to "隐藏","smile" to "微笑").map{(k,label)->
-            ui.chip(label,current.optString("mouthStyle")==k){field("mouthStyle",k)}
-        },3)
-        swatches(mapOf("mouthColor" to "嘴部颜色"))
-        restore("嘴型",listOf("mouthStyle","mouthColor"))
-        heading("基础眼型",names[keys.indexOf(style).coerceAtLeast(0)],open=false)
-        ui.grid(details,names.mapIndexed {i,name->
-            sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i]).put("visor",false).put("shades",false).put("starPatch",false)}){field("eyeStyle",keys[i])}
-        },4)
-        heading("大小与间距","拖动或点数值")
-        sizes(mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距"))
+        val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","双色半睁眼","歌羽眼","暮红眼","绯夜眼","冰晶星瞳","琥珀眼","靛紫斜眼","童话圆眼","圆环眼","星·翘睫眼","穹·斜圆眼")
+        when(partTabs("五官",listOf("基础眼型","眼睛配色","大小与间距","嘴巴"))){
+            "嘴巴"->{
+                val normal=partTabs("嘴巴",listOf("日常嘴型","外出嘴型"))=="日常嘴型"
+                val key=if(normal)"mouthStyle" else "outingMouth"
+                val options=if(normal)listOf("auto" to "随动作","hidden" to "隐藏","smile" to "微笑")
+                    else listOf("auto" to "随动作","smile" to "微笑","angle" to "折线","triangle" to "三角")
+                ui.grid(details,options.map{(k,title)->
+                    sampleTile(title,"mouth/$key/$k",LookParts.value(current,key)==k,part=key,trialChange={it.put(key,k)}){field(key,k)}
+                },options.size)
+                swatches(mapOf("mouthColor" to "嘴内"))
+                restore("嘴巴",listOf(key,"mouthColor"));return
+            }
+            "基础眼型"->{
+                details.addView(ui.chip("从素材包借用眼睛"){borrow("eyes")},-1,px(40))
+                ui.grid(details,names.mapIndexed {i,name->
+                    sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i]).put("visor",false).put("shades",false).put("starPatch",false)}){field("eyeStyle",keys[i])}
+                },4)
+                restore("眼型",listOf("eyeStyle"));return
+            }
+            "大小与间距"->{
+                sizes(mapOf("eyeSize" to "眼睛大小","eyeSpacing" to "眼距"))
+                restore("大小与间距",listOf("eyeSize","eyeSpacing"));return
+            }
+        }
         val colors=linkedMapOf("eyeLineColor" to "眼线")
-        if(style=="wolf"){
+        if(style=="ring")colors["irisColor"]="眼底"
+        else if(style=="wolf"){
             colors["eyeRimColor"]="眼框"
             colors["pupilColor"]="主体"
             colors["irisColor"]="下部"
@@ -1238,7 +1339,7 @@ internal class LookStudio(
             val fill=current.optString("eyeFill",if(current.optBoolean("gradientEyes")){
                 if(current.optString("still")=="芝麻酥")"split" else "gradient"
             }else "solid").takeIf {it in opts} ?: "solid"
-            heading("虹膜填充",listOf("纯色","渐变","下部分色")[opts.indexOf(fill)])
+
             ui.grid(details,listOf("纯色","渐变","下部分色").take(opts.size).mapIndexed {n,label->
                 ui.chip(label,fill==opts[n]){edit {r->selection.patches(r).forEach {it.put("gradientEyes",n!=0).put("eyeFill",opts[n])}}}
             },3)
@@ -1247,12 +1348,10 @@ internal class LookStudio(
             colors["pupilColor"]=if(style=="bicolor")"上眼睑" else "瞳孔"
             if(style=="nuomi"||style=="yue")colors["eyeAccentColor"]="眼下缘"
         }
-        if(style.isNotBlank()&&style!="yuan")colors["highlightColor"]="高光"
-        heading("五官配色")
-        colors["mouthColor"]="嘴内"
+        if(style !in listOf("","yuan","ring","indigo","storybook"))colors["highlightColor"]="高光"
+
         swatches(colors)
-        restore("五官",listOf("eyeStyle","eyeFill","eyeSize","eyeSpacing","gradientEyes","eyeLineColor",
-            "eyeAccentColor","eyeRimColor","pupilColor","irisColor","irisTop","highlightColor","mouthColor"))
+        restore("眼睛配色",colors.keys+listOf("eyeFill","gradientEyes"))
     }
     private fun colorPicker(name:String,key:String,color:Int) {
         val pane=box(true)
@@ -1306,11 +1405,13 @@ internal class LookStudio(
     private fun proportions(){
         val props=mapOf("headSize" to "头部大小","headWidth" to "头宽","bodyWidth" to "身体宽度",
             "earSize" to "耳朵","pawSize" to "爪子","tailLength" to "尾长","lineWidth" to "线宽")
-        for((group,items) in listOf("头部" to listOf("headSize","headWidth","earSize"),
-                "身体与四肢" to listOf("bodyWidth","pawSize","lineWidth"),"尾巴" to listOf("tailLength"))){
-            heading(group);sizes(props.filterKeys {it in items})
-        }
-        restore("比例",props.keys+"tailWidths")
+        val groups=mapOf("头部" to listOf("headSize","headWidth","earSize"),
+            "身体与四肢" to listOf("bodyWidth","pawSize","lineWidth"),"尾巴" to listOf("tailLength"))
+        val active=partTabs("比例",groups.keys.toList())
+        val fields=groups.getValue(active)
+        sizes(props.filterKeys{it in fields})
+        restore(active,if(active=="尾巴")fields+"tailWidths" else fields)
+        if(active!="尾巴")return
         heading("尾巴粗细","分 7 节调整",open=false)
         val widths=effective().optJSONArray("tailWidths")
         for(i in 0..6) slider("第 ${i+1} 节 %",((widths?.optDouble(i,1.0)?:1.0)*100).roundToInt(),65,135,{
@@ -1411,7 +1512,14 @@ internal class LookStudio(
         defaults["恢复过渡"]={edit{sel.clearEye(it,"transition")}}
         val labels="自动 睁眼 半眯 闭眼 微笑 低落 用力 眩晕 生气 疑惑 叉眼 装傻 含泪 豆豆眼 眨眼 爱心 星星 向上 向下 向左 向右".split(" ")
         val ids="auto normal half closed smile sad squeeze spiral angry round cross goofy tears dot wink heart star up down left right".split(" ")
-        fun cards(sideId:String):List<View> = labels.indices.map { i->
+        val page=if(!fine)partTabs("表情",listOf("常用","情绪","特殊","视线")) else ""
+        val visible=when(page){
+            "常用"->listOf(0,1,2,3,4,5,6,14)
+            "情绪"->listOf(7,8,9,11,12,15)
+            "特殊"->listOf(10,13,16)
+            else->listOf(17,18,19,20)
+        }
+        fun cards(sideId:String):List<View> = visible.map { i->
             val spec=eye.deep()
             if(!split)spec.put("left",ids[i]).put("right",ids[i])
             else spec.put(sideId,ids[i]).put("independent",true)
@@ -1435,11 +1543,11 @@ internal class LookStudio(
         }
         adjust("width","眼宽",60,125);adjust("height","眼高",60,125);adjust("open","开合",0,100)
         adjust("curve","闭眼弧度",-6,6,0);adjust("tilt","倾角",-24,24,0);adjust("pupil","瞳孔",20,140)
-        if(fine)heading("位置与光泽")
+        if(fine)heading("位置与光泽",open=false)
         adjust("x","水平位置",-32,32,0);adjust("y","垂直位置",-36,36,0)
         adjust("tears","泪光",0,100);adjust("shine","高光",0,150)
         group=null
-        details.addView(button("交换左右眼"){
+        if(split)details.addView(button("交换左右眼"){
             edit {root->sel.owners(root).forEach {owner->
                 val data=sel.eyeOwner(owner).child("eyes")
                 val l=data.optString("left",leftType)
@@ -1464,7 +1572,7 @@ internal class LookStudio(
             };sel.cue=0 }
         }
     }
-    private val mounts=listOf("头顶","头","左耳","右耳","嘴巴","脖子","左前爪","右前爪","尾尖","重心","场景")
+    private val mounts=listOf("头顶","头","左耳","右耳","嘴巴","脖子","左前爪","右前爪","尾尖","重心","背部","场景")
     private fun choosePicture(done:(String)->Unit) {
         val pending=pictures.keys.toList()
         host.lifecycleScope.launch {
@@ -1503,10 +1611,11 @@ internal class LookStudio(
         val id=UUID.randomUUID().toString()
         if((form.optJSONArray("attachments")?.length()?:0) >= 24) {note("最多 24 个挂件");return}
         editingProp=id
+        partSelection["挂件"]="挂点与图层"
         edit { root->
             val local=selection.scope!=0
             val entry=JSONObject().put("uid",id).put(key,item).put("width",160)
-                .put("mount",listOf("头顶","左耳","脖子","嘴巴","左前爪","重心","尾尖","场景")[category])
+                .put("mount",listOf("头顶","左耳","脖子","嘴巴","左前爪","重心","背部","尾尖","场景")[category])
             if(local) {
                 root.list("wardrobe").put(entry)
                 selection.patches(root).forEach { it.child("wear").child(id).put("hidden",false) }
@@ -1514,7 +1623,7 @@ internal class LookStudio(
         }
     }
     private fun outfits() {
-        val slots=listOf("头部","耳部","颈部","嘴部","前爪","身躯","尾部","特效")
+        val slots=listOf("头部","耳部","颈部","嘴部","前爪","身体","背部","尾巴","特效")
         val parts=box()
         val scroller=HorizontalScrollView(host).apply{isHorizontalScrollBarEnabled=false;addView(parts)}
         slots.forEachIndexed{ i,name->
@@ -1530,11 +1639,11 @@ internal class LookStudio(
         details.addView(scroller,-1,-2)
         val switches=listOf(
             mapOf("dragonHorns" to "小龙角","crownHorns" to "金色龙角","visor" to "护目镜","shades" to "墨镜","nightFlower" to "夜花","starPatch" to "星形眼罩","songHalo" to "光环","rangerHat" to "牛仔帽","silkHat" to "黑色礼帽"),
-            mapOf("lightEars" to "浅蓝耳尖","earTag" to "耳饰","jadeEars" to "青耳","darkEars" to "深色耳尖","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","rubyDrop" to "红宝石耳坠","iceFlower" to "冰花耳饰"),
+            mapOf("wolfLock" to "蓝色耳饰","earTag" to "耳饰","fireflyClip" to "耳结","cloudEarring" to "云纹耳饰","moonHook" to "弯月耳坠","rubyDrop" to "红宝石耳坠","iceFlower" to "冰花耳饰"),
             mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领","starCollar" to "星形项圈","starCape" to "星形披肩","crescentCollar" to "红月领饰",
                 "jadeBeads" to "降魔珠链","windCharm" to "青绿项圈","knotCharm" to "红绳金羽","trailScarf" to "开拓者围巾"),
-            emptyMap(),mapOf("pads" to "肉垫","goldGuard" to "护手","wrapPaw" to "绷带"),
-            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("jadeStreak" to "青玉尾纹","indigoTail" to "靛紫渐变","brushTail" to "蓬松尾型","glowTail" to "萤光尾纹","cloudTail" to "云纹尾巴","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
+            emptyMap(),mapOf("goldGuard" to "护手","wrapPaw" to "绷带"),
+            emptyMap(),mapOf("featherWings" to "羽翼"),mapOf("brassRing" to "黄铜尾环","wrapTail" to "绷带"),emptyMap()
         )[category]
         val custom=customOutfit||switches.isEmpty()
         val sources=box()
@@ -1546,23 +1655,15 @@ internal class LookStudio(
         }
         if(switches.isNotEmpty())sourceTab("预装",!custom){customOutfit=false;customPosition=false;rebuild()}
         sourceTab("自定义",custom){customOutfit=true;rebuild()}
-        sources.addView(ui.label(slots[category]+"装扮",11,false,ui.subtle).apply {gravity=Gravity.END or Gravity.CENTER_VERTICAL},LinearLayout.LayoutParams(0,-1,1f))
+        sources.addView(View(host),LinearLayout.LayoutParams(0,1,1f))
+        sources.addView(ui.chip("借用"){borrow("wear")},px(64),px(36))
         details.addView(sources,-1,px(38))
         if(!custom){
             val current=effective()
             ui.grid(details,switches.entries.map { (k,v)->
-                val face=current.optString("faceStyle")
-                val active=current.optBoolean(k,when(k){
-                    "bell"->face=="yuan"
-                    "stars","lightEars"->face=="nuomi"
-                    "glowTail"->face=="firefly"
-                    else->false
-                })
+                val active=LookParts.checked(current,k)
                 fun wear(p:JSONObject,on:Boolean){
                     val variants=when(k){
-                        "lightEars","jadeEars","darkEars"->listOf("lightEars","jadeEars","darkEars")
-                        "whiteTip","cloudTail","glowTail","jadeTail","seafoamTail","lilacTail","stars","wrapTail"->
-                            listOf("whiteTip","cloudTail","glowTail","jadeTail","seafoamTail","lilacTail","stars","wrapTail")
                         "visor","shades","starPatch"->listOf("visor","shades","starPatch")
                         "silkHat","rangerHat"->listOf("silkHat","rangerHat")
                         "jadeBeads","windCharm","knotCharm","trailScarf"->listOf("jadeBeads","windCharm","knotCharm","trailScarf")
@@ -1576,6 +1677,7 @@ internal class LookStudio(
                     edit {root->selection.patches(root).forEach {wear(it,!active)}}
                 }
             },3)
+            if(switches.keys.any{it in listOf("wrapPaw","wrapTail")&&current.optBoolean(it)})swatches(mapOf("wrapColor" to "绷带"))
             restore("本部位",switches.keys)
             return
         }
@@ -1594,13 +1696,13 @@ internal class LookStudio(
         val all=items+if(selection.scope==0)emptyList() else extra
         fun idOf(i:Int)=all[i].optString("uid","legacy-$i")
         val mountsHere=listOf(setOf("头顶","头"),setOf("左耳","右耳"),setOf("脖子"),setOf("嘴巴"),
-            setOf("左前爪","右前爪"),setOf("重心"),setOf("尾尖"),setOf("场景"))
+            setOf("左前爪","右前爪"),setOf("重心"),setOf("背部"),setOf("尾尖"),setOf("场景"))
         val filtered=all.indices.filter {n->
             val mount=effective().optJSONObject("wear")?.optJSONObject(idOf(n))?.optString("mount").orEmpty()
                 .ifEmpty{all[n].optString("mount","头顶")}
             (mountsHere.indexOfFirst{mount in it}.takeIf{it>=0}?:0)==category
         }
-        val i=filtered.firstOrNull{idOf(it)==editingProp}?:filtered.firstOrNull()?:-1
+        val i=filtered.firstOrNull{idOf(it)==editingProp}?:-1
         val sourceDoc=doc
         val cards=filtered.map {n->
             val item=all[n]
@@ -1615,7 +1717,7 @@ internal class LookStudio(
                     else->art.picture(sourceDoc,"静坐")
                 }
             }
-            ui.tile(title,image,n==i,44){editingProp=idOf(n);customPosition=false;rebuild()}
+            ui.tile(title,image,n==i,44){editingProp=if(n==i)"" else idOf(n);customPosition=false;rebuild()}
         }
         ui.grid(details,cards+addTile("添加装扮",44){add()},3)
         if(i<0)return
@@ -1637,55 +1739,61 @@ internal class LookStudio(
             }
         }
         val hidden=current.optBoolean("hidden",i>=items.size)
-        heading("挂点与图层",current.optString("mount","头顶"))
-        row(details,button(current.optString("mount","头顶")+" ▾"){
-            pick("挂点",mounts){v->
-                category=mountsHere.indexOfFirst{mounts[v] in it}.coerceAtLeast(0);editingProp=uid
-                set("mount",mounts[v])
-            }
-        },button("图层 ▾"){
-            pick("图层",listOf("身体后","头部后","最前方")){set("z",it-1)}
-        },button(if(hidden)"显示" else "隐藏"){set("hidden",!hidden)})
-        row(details,button("跟随旋转",current.optBoolean("follow",true)){set("follow",!current.optBoolean("follow",true))},
-            button("镜像",current.optBoolean("mirror")){set("mirror",!current.optBoolean("mirror"))},
-            button("循环",current.optBoolean("loop",true)){set("loop",!current.optBoolean("loop",true))})
-        heading("摆放位置",if(hidden)"当前已隐藏" else "拖动或输入数值")
-        if(!hidden) {
-            details.addView(ui.chip(if(customPosition)"完成摆放" else "在角色身上调整位置",customPosition){
-                customPosition=!customPosition;playing=false;rebuild()
-            },-1,-2)
-            if(customPosition){
+        val tool=partTabs("挂件",listOf("挂点与图层","摆放位置","播放时间","管理"))
+        if(tool=="挂点与图层"){
+            row(details,button(current.optString("mount","头顶")+" ▾"){
+                pick("挂点",mounts){v->
+                    category=mountsHere.indexOfFirst{mounts[v] in it}.coerceAtLeast(0);editingProp=uid
+                    set("mount",mounts[v])
+                }
+            },button("图层 ▾"){
+                pick("图层",listOf("身体后","头部后","最前方")){set("z",it-1)}
+            },button(if(hidden)"显示" else "隐藏"){set("hidden",!hidden)})
+            row(details,button("跟随旋转",current.optBoolean("follow",true)){set("follow",!current.optBoolean("follow",true))},
+                button("镜像",current.optBoolean("mirror")){set("mirror",!current.optBoolean("mirror"))},
+                button("循环",current.optBoolean("loop",true)){set("loop",!current.optBoolean("loop",true))})
+            return
+        }
+        if(tool=="摆放位置"){
+            if(!hidden) {
+                details.addView(ui.chip(if(customPosition)"完成摆放" else "在角色身上调整位置",customPosition){
+                    customPosition=!customPosition;playing=false;rebuild()
+                },-1,-2)
+                if(customPosition){
 
-                var x=current.optDouble("x",0.0).toFloat()
-                var y=current.optDouble("y",0.0).toFloat()
-                var w=current.optDouble("width",120.0).toFloat()
-                var angle=current.optDouble("angle",0.0).toFloat()
-                preview.moveWear={dx,dy,scale,rotation,end->
-                    val side=preview.drawable?.intrinsicWidth?.toFloat()?:352f
-                    val anchor=geometry[100+i]
-                    val delta=if(anchor!=null)StudioArt.local(anchor,dx*side,dy*side) else dx*1000 to dy*1000
-                    x=(x+delta.first).coerceIn(-600f,600f);y=(y+delta.second).coerceIn(-600f,600f)
-                    w=(w*scale).coerceIn(5f,1000f);angle=(angle+rotation+540f)%360f-180f
-                    fun applyDrag(){edit(end){root->
-                        val base=root.child("appearance").optJSONArray("attachments")?.optJSONObject(i)
-                        if(base!=null&&!base.has("uid"))base.put("uid",uid)
-                        val targets=if(selection.scope==0)listOfNotNull(base) else selection.patches(root).map{it.child("wear").child(uid)}
-                        targets.forEach{it.put("x",x.roundToInt()).put("y",y.roundToInt()).put("width",w.roundToInt()).put("angle",angle.roundToInt())}
-                    }}
-                    if(end){stopTrial();applyDrag()}else sample{applyDrag()}
+                    var x=current.optDouble("x",0.0).toFloat()
+                    var y=current.optDouble("y",0.0).toFloat()
+                    var w=current.optDouble("width",120.0).toFloat()
+                    var angle=current.optDouble("angle",0.0).toFloat()
+                    preview.moveWear={dx,dy,scale,rotation,end->
+                        val side=preview.drawable?.intrinsicWidth?.toFloat()?:352f
+                        val anchor=geometry[100+i]
+                        val delta=if(anchor!=null)StudioArt.local(anchor,dx*side,dy*side) else dx*1000 to dy*1000
+                        x=(x+delta.first).coerceIn(-600f,600f);y=(y+delta.second).coerceIn(-600f,600f)
+                        w=(w*scale).coerceIn(5f,1000f);angle=(angle+rotation+540f)%360f-180f
+                        fun applyDrag(){edit(end){root->
+                            val base=root.child("appearance").optJSONArray("attachments")?.optJSONObject(i)
+                            if(base!=null&&!base.has("uid"))base.put("uid",uid)
+                            val targets=if(selection.scope==0)listOfNotNull(base) else selection.patches(root).map{it.child("wear").child(uid)}
+                            targets.forEach{it.put("x",x.roundToInt()).put("y",y.roundToInt()).put("width",w.roundToInt()).put("angle",angle.roundToInt())}
+                        }}
+                        if(end){stopTrial();applyDrag()}else sample{applyDrag()}
+                    }
                 }
             }
+            slider("水平",current.optInt("x"),-600,600){set("x",it,false)}
+            slider("垂直",current.optInt("y"),-600,600){set("y",it,false)}
+            slider("旋转",current.optInt("angle"),-180,180){set("angle",it,false)}
+            slider("宽度",current.optInt("width",120),5,1000){set("width",it,false)}
+            return
         }
-        slider("水平",current.optInt("x"),-600,600){set("x",it,false)}
-        slider("垂直",current.optInt("y"),-600,600){set("y",it,false)}
-        slider("旋转",current.optInt("angle"),-180,180){set("angle",it,false)}
-        slider("宽度",current.optInt("width",120),5,1000){set("width",it,false)}
-        heading("播放时间",open=false)
-        if(current.has("clip"))slider("速度 %",current.optInt("speed",100),10,300){set("speed",it,false)}
-        slider("开始 ms",current.optInt("start"),0,10000){set("start",it,false)}
-        slider("时长 ms",current.optInt("duration"),0,10000){set("duration",it,false)}
+        if(tool=="播放时间"){
+            if(current.has("clip"))slider("速度 %",current.optInt("speed",100),10,300){set("speed",it,false)}
+            slider("开始 ms",current.optInt("start"),0,10000){set("start",it,false)}
+            slider("时长 ms",current.optInt("duration"),0,10000){set("duration",it,false)}
 
-        group=null
+            return
+        }
         details.addView(button(if(selection.scope==0)"移除挂件" else "恢复挂件设置"){
             edit { root->
                 if(selection.scope==0)root.child("appearance").optJSONArray("attachments")?.remove(i)
@@ -1698,6 +1806,7 @@ internal class LookStudio(
     private var previewFood:String?=null
     private fun addFood(path:String) {
         val id="custom-"+UUID.randomUUID()
+        partSelection["食物"]="自定义"
         previewFood=id
         edit { root->
             root.list("foodImages").put(JSONObject().put("id",id).put("res",path)
@@ -1726,10 +1835,12 @@ internal class LookStudio(
                 selection.mode=name;playIndex=0;selection.index=0;frameTime=0;playing=name!="食物";changed()
             }
         })
-        heading("食物","点选预览 · 勾选启用")
+        val filter=partTabs("食物",listOf("已启用","预装","自定义"))
+        if(filter=="自定义")details.addView(ui.chip("从素材包借用食物"){borrow("food")},-1,px(42))
+        details.addView(ui.label("点击图片预览，勾选后用于投食",12,false,ui.subtle),-1,px(32))
         if(previewFood?.let{it !in names}==true)previewFood=null
         val focus=previewFood?.takeIf{it in names}?:FoodArt.defaultArt(doc).takeIf{it in names}?:active.first()
-        val cards=names.map { key->
+        val cards=names.filter{when(filter){"已启用"->it in active;"预装"->it in stock;else->it !in stock}}.map { key->
             val name=FoodArt.label(host,doc,key)
             val frame=FrameLayout(host)
             val tile=sampleTile(name,"food/"+key,false,food=key,trialChange={it.put("foodChoice",key)}){
@@ -1761,6 +1872,7 @@ internal class LookStudio(
                 if(it==0){customFood=true;importPicture()}else choosePicture(::addFood)
             }
         },3)
+        if(filter=="预装")return
         val entry=custom.firstOrNull {it.optString("id")==focus}?:return
         heading("自定义食物",FoodArt.label(host,doc,focus))
         fun updateItem(k:String,v:Any) {

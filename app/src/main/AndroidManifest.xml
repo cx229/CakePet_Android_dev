@@ -79,6 +79,9 @@
             android:exported="false"
             android:theme="@style/Theme.CakePet.FullscreenTitle" />
 
+        <activity android:name=".GameplayActivity" android:exported="false"
+            android:theme="@style/Theme.CakePet.FullscreenTitle" android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
