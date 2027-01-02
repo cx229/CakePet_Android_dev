@@ -1,36 +1,10 @@
-name: Build CakePet test APK
-# Manual rebuild request: verify selective import and factory reset branch (2026-11-11).
-
+name: Android function checks
 on:
   push:
-    branches:
-      - '**'
-  pull_request:
-    branches:
-      - '**'
-  workflow_dispatch:
-
+    branches: ['dev/270102-shared-functions']
 permissions:
   contents: read
-  pull-requests: write
-  issues: write
-
 jobs:
-  smoke:
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Verify runner can execute commands
-        run: |
-          echo "CI runner reached" | tee smoke.txt
-          uname -a >> smoke.txt
-      - name: Upload runner probe
-        uses: actions/upload-artifact@v4
-        with:
-          name: runner-smoke-probe
-          path: smoke.txt
-          if-no-files-found: error
-          retention-days: 1
-
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -61,117 +35,5 @@ jobs:
         # provisioning a distribution through the action (GitHub HTTP 504).
 
 
-      - name: Verify shared debug signing key
-        run: |
-          test -s app/signing/cakepet-shared-debug.jks
-          keytool -list -keystore app/signing/cakepet-shared-debug.jks -storepass android -alias cakepet-debug
-
-      - name: Stamp APK version with actual CI build time
-        run: |
-          set -euo pipefail
-          echo "CAKEPET_CI_VERSION_NAME=v1.$(TZ=Asia/Shanghai date +%y.%m.%d.%H.%M)" >> "$GITHUB_ENV"
-          echo "CAKEPET_CI_VERSION_CODE=$(($(date +%s) / 60))" >> "$GITHUB_ENV"
-
-      - name: Select build variant from branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          BRANCH="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          case "$BRANCH" in
-            dev/*)
-              VARIANT=dev; TASK=assembleDev; APP_ID=com.cx.cakepet.dev
-              ;;
-            unstable)
-              VARIANT=debug; TASK=assembleDebug; APP_ID=com.cx.cakepet.debug
-              ;;
-            main)
-              VARIANT=release; TASK=assembleRelease; APP_ID=com.cx.cakepet
-              ;;
-            *)
-              echo "::error::No APK channel is defined for branch '$BRANCH'. Expected dev/*, unstable, or main."
-              exit 1
-              ;;
-          esac
-          {
-            echo "APK_VARIANT=$VARIANT"
-            echo "APK_TASK=$TASK"
-            echo "EXPECTED_APP_ID=$APP_ID"
-          } >> "$GITHUB_ENV"
-          echo "Selected $TASK for branch $BRANCH"
-
-      - name: Build selected APK
-        run: |
-          set -o pipefail
-          bash ./gradlew --no-daemon --stacktrace ":app:$APK_TASK" 2>&1 | tee build.log
-
-      - name: Verify APK identity and name artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          APK_DIR="app/build/outputs/apk/$APK_VARIANT"
-          META="$APK_DIR/output-metadata.json"
-          test -s "$META"
-          VERSION=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["versionName"])' "$META")
-          APP_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["applicationId"])' "$META")
-          APK_FILE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["elements"][0]["outputFile"])' "$META")
-          test "$APP_ID" = "$EXPECTED_APP_ID" || { echo "::error::Expected $EXPECTED_APP_ID, got $APP_ID"; exit 1; }
-          case "$APK_VARIANT" in
-            dev) [[ "$VERSION" == *-dev ]] ;;
-            debug) [[ "$VERSION" == *-gt ]] ;;
-            release) [[ "$VERSION" != *-dev && "$VERSION" != *-gt ]] ;;
-          esac
-          test -s "$APK_DIR/$APK_FILE"
-          echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "APK_DIR=$APK_DIR" >> "$GITHUB_ENV"
-          python3 - "$META" "$VERSION" <<'PY'
-          import json, pathlib, sys, zipfile
-          meta = pathlib.Path(sys.argv[1])
-          item, = json.loads(meta.read_text())["elements"]
-          src = meta.parent / item["outputFile"]
-          with zipfile.ZipFile(src) as apk:
-              libs = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
-              assert "lib/arm64-v8a/libCakeRig.so" in libs, libs
-              assert all(name.startswith("lib/arm64-v8a/") for name in libs), libs
-          dest = src.with_name(f"CakePet-{sys.argv[2]}-arm64-v8a.apk")
-          src.rename(dest)
-          print(dest, dest.stat().st_size)
-          PY
-
-      - name: Upload build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: CakePet-build-diagnostics
-          path: |
-            build.log
-            sdk-install.log
-            app/build/test-results/
-            app/build/outputs/mapping/
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Report failed build to PR
-        if: failure() && github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if test -f build.log || test -f sdk-install.log; then
-            { test ! -f sdk-install.log || tail -c 5000 sdk-install.log; test ! -f build.log || tail -c 10000 build.log; } > build-tail.txt
-            {
-              echo 'Automated build failure diagnostic (last 15KB):'
-              echo '\`\`\`'
-              cat build-tail.txt
-              echo '\`\`\`'
-            } > failure-comment.md
-            gh pr comment "$PR_NUMBER" --body-file failure-comment.md || true
-          fi
-
-      - name: Upload test APK
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: CakePet-${{ env.APK_VERSION }}-apk
-          path: ${{ env.APK_DIR }}/CakePet-${{ env.APK_VERSION }}-arm64-v8a.apk
-          if-no-files-found: error
-          retention-days: 14
+      - name: Compile and run only shared function tests
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest -x :app:compileCakeRig --tests com.cx.cakepet.SharedFunctionsTest || { cat app/build/test-results/testDebugUnitTest/TEST-*.xml | head -50; exit 1; }

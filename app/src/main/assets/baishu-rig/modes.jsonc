@@ -14,6 +14,7 @@
   "gestureSchema": 1,
   "idleEdition": 1,
   "feedbackEdition": 1,
+  "dailyEdition": 1,
   "mousePresetVersion": 1,
   "variables": {
     "pat_count": {
@@ -29,20 +30,27 @@
         ],
         "restAfterMs": 70000,
         "restModes": [
-          "香箱睡",
           "趴着睡",
-          "盘成一团"
+          "睡觉"
         ],
         "wakeModes": [
-          "醒来",
-          "伸懒腰"
+          "醒来"
         ],
         "lowMoodOnly": [
           "宕机",
           "炸毛",
           "宕机-探头"
         ],
-        "accentChance": 0.5
+        "accentChance": 0.5,
+        "settleModes": [
+          "打瞌睡"
+        ],
+        "completeRestModes": [
+          "睡觉"
+        ],
+        "quietModes": [
+          "点头惊醒"
+        ]
       },
       "min": -10,
       "max": 10,
@@ -68,23 +76,20 @@
           ]
         },
         {
-          "from": -3,
+          "from": -1,
           "to": -1,
           "modes": [
-            "摸头低落",
-            "趴着"
+            "不满",
+            "摇头",
+            "赌气"
           ]
         },
         {
           "from": -10,
-          "to": -4,
+          "to": -2,
           "modes": [
             "生气",
-            "生气",
-            "摸头低落",
-            "摸头低落",
-            "趴着",
-            "宕机",
+            "赌气",
             "炸毛"
           ]
         }
@@ -998,6 +1003,20 @@
           "interrupt": true
         },
         {
+          "type": "animation.set",
+          "modes": [
+            "轻轻摇头",
+            "不满"
+          ],
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
           "type": "thinking.set",
           "policy": "hold",
           "pool": {
@@ -1572,6 +1591,81 @@
           }
         },
         {
+          "type": "animation.set",
+          "modes": [
+            "不满",
+            "摇头"
+          ],
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.vars.mood]",
+                  ">=",
+                  -1
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "赌气",
+            "生气"
+          ],
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.vars.mood]",
+                  "==",
+                  -2
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "炸毛",
+            "生气"
+          ],
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.vars.mood]",
+                  "<=",
+                  -3
+                ]
+              }
+            ]
+          }
+        },
+        {
           "type": "thinking.set",
           "policy": "hold",
           "pool": {
@@ -1647,13 +1741,48 @@
         {
           "type": "animation.set",
           "modes": [
+            "气消了"
+          ],
+          "conditions": {
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.vars.mood]",
+                  "<=",
+                  0
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
             "高兴"
           ],
           "conditions": {
-            "compare": [
-              "[self.snapped]",
-              "==",
-              false
+            "all": [
+              {
+                "compare": [
+                  "[self.snapped]",
+                  "==",
+                  false
+                ]
+              },
+              {
+                "compare": [
+                  "[self.vars.mood]",
+                  ">",
+                  0
+                ]
+              }
             ]
           }
         },
@@ -1837,7 +1966,8 @@
         {
           "type": "animation.set",
           "modes": [
-            "趴着"
+            "趴着",
+            "短暂趴下"
           ],
           "interrupt": true
         },
@@ -1949,7 +2079,9 @@
             "炸毛",
             "摇头",
             "趴着",
-            "宕机"
+            "宕机",
+            "打瞌睡",
+            "点头惊醒"
           ],
           "conditions": {
             "compare": [
@@ -1968,7 +2100,9 @@
             "趴着",
             "走路",
             "扒鱼",
-            "宕机"
+            "宕机",
+            "打瞌睡",
+            "点头惊醒"
           ],
           "conditions": {
             "compare": [
@@ -2136,7 +2270,15 @@
             "走路",
             "蠕动",
             "翻滚",
-            "高兴"
+            "高兴",
+            "打瞌睡",
+            "点头惊醒",
+            "趴着睡",
+            "睡觉",
+            "醒来",
+            "不满",
+            "赌气",
+            "气消了"
           ],
           "interrupt": true
         },
@@ -2294,7 +2436,8 @@
         {
           "type": "animation.set",
           "modes": [
-            "高兴"
+            "高兴",
+            "抬头回应"
           ],
           "interrupt": true,
           "conditions": {
@@ -2353,9 +2496,32 @@
         {
           "type": "animation.set",
           "modes": [
+            "赌气",
+            "不满",
             "宕机"
           ],
-          "interrupt": true
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              false
+            ]
+          }
+        },
+        {
+          "type": "animation.set",
+          "modes": [
+            "宕机-探头"
+          ],
+          "interrupt": true,
+          "conditions": {
+            "compare": [
+              "[self.snapped]",
+              "==",
+              true
+            ]
+          }
         },
         {
           "type": "thinking.set",
@@ -2634,7 +2800,9 @@
     "探头",
     "角色展示",
     "基础姿势",
-    "鼠标交互"
+    "鼠标交互",
+    "睡眠与休息",
+    "情绪"
   ],
   "modes": {
     "待机": {
@@ -4400,6 +4568,551 @@
       ],
       "type": "skeletal",
       "rig": "skeletal/baisu.cp3d.json"
+    },
+    "打瞌睡": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "睡眠与休息"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 630,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·2",
+          "delay": 240,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 1150,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·4",
+          "delay": 300,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 460,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        }
+      ]
+    },
+    "点头惊醒": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "睡眠与休息"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 450,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 850,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 420,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "round",
+            "right": "round",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "round",
+            "right": "round",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 110,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 720,
+          "verticalAlign": "top"
+        }
+      ]
+    },
+    "趴着睡": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "睡眠与休息"
+      ],
+      "keyframes": [
+        {
+          "pose": "蠕动·1",
+          "delay": 450,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "蠕动·1",
+          "delay": 11200,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "蠕动·1",
+          "delay": 350,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        }
+      ]
+    },
+    "睡觉": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "睡眠与休息"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 700,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·2",
+          "delay": 380,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 8200,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·4",
+          "delay": 460,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 750,
+          "verticalAlign": "top"
+        }
+      ]
+    },
+    "醒来": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "睡眠与休息"
+      ],
+      "keyframes": [
+        {
+          "pose": "蠕动·1",
+          "delay": 420,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 240,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 350,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 125,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 720,
+          "verticalAlign": "top"
+        }
+      ]
+    },
+    "不满": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "情绪"
+      ],
+      "keyframes": [
+        {
+          "pose": "摇头·1",
+          "delay": 280,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摇头·2",
+          "delay": 330,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 980,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        }
+      ]
+    },
+    "赌气": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "情绪"
+      ],
+      "keyframes": [
+        {
+          "pose": "摇头·2",
+          "delay": 260,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "angry",
+            "right": "angry",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "angry",
+            "right": "angry",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 1350,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 420,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        }
+      ]
+    },
+    "气消了": {
+      "type": "skeletal",
+      "rig": "skeletal/baisu.cp3d.json",
+      "loopMode": "off",
+      "groups": [
+        "情绪"
+      ],
+      "keyframes": [
+        {
+          "pose": "idle",
+          "delay": 320,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "half",
+            "right": "half",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·3",
+          "delay": 540,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "摸摸头·4",
+          "delay": 210,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "closed",
+            "right": "closed",
+            "transition": "cut"
+          }
+        },
+        {
+          "pose": "idle",
+          "delay": 1060,
+          "verticalAlign": "top",
+          "eyes": {
+            "left": "smile",
+            "right": "smile",
+            "transition": "cut"
+          },
+          "defaultEyes": {
+            "left": "smile",
+            "right": "smile",
+            "transition": "cut"
+          }
+        }
+      ]
     }
   },
   "thinkingGroups": [

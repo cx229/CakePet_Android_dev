@@ -35,9 +35,78 @@ internal object PresetUpgrade {
             if(order!=null)for(i in order.length()-1 downTo 0)if(order.optString(i)==id)order.remove(i)
         }
     }
+    private val dailyClips=listOf("打瞌睡","点头惊醒","趴着睡","睡觉","醒来","不满","赌气","气消了")
+    private val dailyBindings=listOf("f009","f017","f021","f023","f024","f040","f_role_encounter","f_food_unreachable")
+
+    // Rebuild only the changed portions of the shipped preset for exact comparisons.
+    private fun priorDailyBindings(stock:JSONObject):JSONObject {
+        val old=JSONObject(stock.getJSONObject("functions").toString())
+        if(stock.optInt("dailyEdition")!=1)return old
+        fun actions(id:String)=old.getJSONObject(id).getJSONArray("actions")
+        fun trim(id:String,index:Int,count:Int) {
+            val names=actions(id).getJSONObject(index).getJSONArray("modes")
+            while(names.length()>count)names.remove(names.length()-1)
+        }
+        actions("f009").remove(1)
+        trim("f017",0,1)
+        repeat(3){ actions("f021").remove(3) }
+        actions("f023").apply {
+            remove(2)
+            getJSONObject(2).put("conditions",getJSONObject(1).get("conditions"))
+        }
+        trim("f024",0,5);trim("f024",1,7);trim("f040",0,9)
+        trim("f_role_encounter",0,1)
+        actions("f_food_unreachable").apply {
+            remove(2)
+            getJSONObject(1).put("modes",JSONArray().put("宕机")).remove("conditions")
+        }
+        return old
+    }
+    private fun priorDailyMood(stock:JSONObject):JSONObject {
+        val mood=JSONObject(stock.getJSONObject("variables").getJSONObject("mood").toString())
+        if(stock.optInt("dailyEdition")!=1)return mood
+        mood.getJSONObject("idleRhythm").apply {
+            for(k in listOf("settleModes","completeRestModes","quietModes"))remove(k)
+            put("restModes",JSONArray().put("香箱睡").put("趴着睡").put("盘成一团"))
+            put("wakeModes",JSONArray().put("醒来").put("伸懒腰"))
+        }
+        val bands=mood.getJSONArray("idlePools")
+        bands.getJSONObject(2).put("from",-3).put("modes",JSONArray().put("摸头低落").put("趴着"))
+        bands.getJSONObject(3).put("to",-4).put("modes",JSONArray(listOf("生气","生气","摸头低落","摸头低落","趴着","宕机","炸毛")))
+        return mood
+    }
+    internal fun upgradeDaily(doc:JSONObject,stock:JSONObject):Boolean {
+        if(doc.has("dailyEdition")||stock.optInt("dailyEdition")!=1||doc.optString("id")!="baisu-rig"||
+           doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return false
+        val modes=doc.optJSONObject("modes")?:return false
+        val functions=doc.optJSONObject("functions")?:return false
+        val groups=doc.optJSONArray("modeGroups")?:return false
+        val presets=stock.getJSONObject("modes")
+        for(name in dailyClips)if(!modes.has(name)) {
+            val mode=presets.getJSONObject(name)
+            modes.put(name,mode)
+            val group=mode.getJSONArray("groups").getString(0)
+            if((0 until groups.length()).none { groups.optString(it)==group })groups.put(group)
+        }
+        val before=priorDailyBindings(stock)
+        val defaults=stock.getJSONObject("functions")
+        for(id in dailyBindings)if(same(functions.opt(id),before.opt(id))) {
+            val entry=defaults.getJSONObject(id)
+            val refs=ActionTree.leaves(entry.optJSONArray("actions")).flatMap { EngineRegistry.strings(it.optJSONArray("modes")) }
+            if(refs.all(modes::has))functions.put(id,entry)
+        }
+        val oldMood=priorDailyMood(stock)
+        doc.optJSONObject("variables")?.optJSONObject("mood")?.let { mood ->
+            for(key in listOf("idleRhythm","idlePools"))if(same(mood.opt(key),oldMood.opt(key)))
+                mood.put(key,stock.getJSONObject("variables").getJSONObject("mood").get(key))
+        }
+        doc.put("dailyEdition",1)
+        return true
+    }
+
     // Compare against the previous shipped values, never just names or IDs.
     private fun previousBindings(stock:JSONObject):JSONObject {
-        val old=JSONObject(stock.getJSONObject("functions").toString())
+        val old=priorDailyBindings(stock)
         if(!stock.has("feedbackEdition"))return old
         listOf("f_landscape_home","f_landscape_quiet").forEach { old.optJSONObject(it)?.remove("platform") }
         old.keys().asSequence().filter { it.startsWith("f_mouse_") }.toList().forEach { old.remove(it) }
@@ -59,7 +128,7 @@ internal object PresetUpgrade {
         return old
     }
     private fun previousMood(stock:JSONObject):JSONObject {
-        val mood=JSONObject(stock.getJSONObject("variables").getJSONObject("mood").toString())
+        val mood=priorDailyMood(stock)
         if(!stock.has("feedbackEdition"))return mood
         mood.getJSONObject("idleRhythm").put("steadyMs",JSONArray().put(16000).put(32000))
             .put("restAfterMs",90000).put("accentChance",.35)
@@ -153,10 +222,11 @@ internal object PresetUpgrade {
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
         val legacy=upgradeRig(ctx,folder,doc)
         fun finish(changed:Boolean):Boolean {
-            if((doc.has("idleEdition") && doc.has("feedbackEdition")) || doc.optString("id")!="baisu-rig")return changed
+            if((doc.has("idleEdition") && doc.has("feedbackEdition") && doc.has("dailyEdition")) || doc.optString("id")!="baisu-rig")return changed
             val fresh=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
             val idle=upgradeIdle(doc,fresh)
-            return upgradeFeedback(doc,fresh) || idle || changed
+            val feedback=upgradeFeedback(doc,fresh)
+            return upgradeDaily(doc,fresh) || feedback || idle || changed
         }
         if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return finish(legacy)
         val functions=doc.optJSONObject("functions") ?: return finish(legacy)
@@ -216,6 +286,7 @@ internal object PresetUpgrade {
                 .getJSONObject("r004").getJSONArray("selection").getJSONObject(0)
                 .put("functions",JSONArray().put("f020").put("f018").put("f016").put("f001"))
             val modes=baseline.getJSONObject("modes")
+            if(stock.has("dailyEdition")) dailyClips.forEach { modes.remove(it) }
             listOf("轻轻低头","轻轻摇头","抬头回应","短暂趴下").forEach { modes.remove(it) }
         }
         // PreviousRig contains only deltas from the original preset. Restore
