@@ -1613,7 +1613,8 @@ class PetService : Service() {
             if(gap>1f || !nearbyPairs.add(pair) || now<(nextEncounter[pair]?:0L))continue
             val first=a.greetingEnabled();val second=b.greetingEnabled()
             fun ready(v:PetView)=v.greetingReady() && now>=(nextGreeting[v]?:0L)
-            if(!first && !second || first && !ready(a) || second && !ready(b) || kotlin.random.Random.nextDouble()>=.25)continue
+            if(!first && !second || first && !ready(a) || second && !ready(b))continue
+            if(pair in nextEncounter && kotlin.random.Random.nextDouble()>=.5)continue
             nextEncounter[pair]=now+60000
             if(first){a.greet(b);nextGreeting[a]=now+5000}
             if(second){b.greet(a);nextGreeting[b]=now+5000}

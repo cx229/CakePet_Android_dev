@@ -196,7 +196,7 @@ internal object RoleSettingCapabilities {
     /** Creation is not a render event. Use the normal selector with only supported non-visual actions. */
     fun initialize(ctx: Context, instanceId: String) {
         val authored = MaterialFunctionSupport.read(ctx, instanceId) ?: return
-        val root = CompoundConditions.expandedRoot(authored)
+        val root = CompoundConditions.expandedRoot(FunctionSwitches.runtime(authored))
         if (!FunctionAvailability.isConfigured(root)) return
         val functions=root.optJSONObject("functions") ?: return
         val filtered=JSONObject()

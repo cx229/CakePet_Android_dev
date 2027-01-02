@@ -80,6 +80,7 @@ internal class PackDiagnostics(private val root: JSONObject, private val imagePr
     }
     fun function(fn:JSONObject, scope:String=fn.optString("scope","role")):Report {
         val report=Report()
+        if(!FunctionSwitches.local(fn))return report
         val registries = mutableMapOf(scope to registry(scope))
         fun registryFor(domain: String) = registries.getOrPut(domain) { registry(domain, FoodLifecycle.isLifecycle(fn) && domain == "role") }
         val prefix=fn.optString("name").ifBlank { "当前功能" }

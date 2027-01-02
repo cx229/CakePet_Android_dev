@@ -333,7 +333,7 @@ class PetView @JvmOverloads constructor(
     internal fun updateRoleQuery(objects: List<Map<String, Any?>>) { roleQueryObjects = objects }
 
     private fun configureProximity(authoredRoot: org.json.JSONObject) {
-        val root=CompoundConditions.expandedRoot(authoredRoot)
+        val root=CompoundConditions.expandedRoot(FunctionSwitches.runtime(authoredRoot))
         val ranges = mutableSetOf<ProximityRange>()
         fun visit(value: Any?) {
             when (value) {
@@ -347,7 +347,7 @@ class PetView @JvmOverloads constructor(
                 is org.json.JSONArray -> for (i in 0 until value.length()) visit(value.opt(i))
             }
         }
-        visit(root)
+        visit(root.opt("functions")); visit(root.opt("rules"))
         proximityRanges = ranges
         proximityInside.values.forEach { it.retainAll(ranges) }
     }
@@ -991,7 +991,7 @@ class PetView @JvmOverloads constructor(
         }
     }
     private fun configureGestures(authoredRoot: org.json.JSONObject) {
-        val root=CompoundConditions.expandedRoot(authoredRoot)
+        val root=CompoundConditions.expandedRoot(FunctionSwitches.runtime(authoredRoot))
         val taps=mutableSetOf<Int>(); holdThresholds.clear()
         unreachableThresholds.clear(); resetUnreachable()
         var releaseThreshold: Double? = null

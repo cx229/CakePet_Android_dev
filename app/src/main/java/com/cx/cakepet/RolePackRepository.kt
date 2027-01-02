@@ -56,7 +56,7 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
  * settings mapping walks the entire function tree once per path. */
 internal fun packFromManifest(skeleton: SpritePack, root: JSONObject, preview: Boolean = false): SpritePack {
     val base = skeleton.base
-    val functionConfig = root.takeIf(FunctionAvailability::isConfigured)
+    val functionConfig = root.takeIf(FunctionAvailability::isConfigured)?.let(FunctionSwitches::runtime)
     return skeleton.copy(
         id = if (root.has("id")) root.optString("id", base) else base,
         decodeTarget = if (root.has("decodeTarget")) root.optInt("decodeTarget", 0) else 0,
@@ -64,7 +64,7 @@ internal fun packFromManifest(skeleton: SpritePack, root: JSONObject, preview: B
         sourceRes = root.optInt("sourceRes", 1000).coerceAtLeast(1),
         name = if (root.has("name")) root.optString("name", "") else "",
         shortName = if (root.has("shortName")) root.optString("shortName", "") else "",
-        functions = if (preview && functionConfig != null) emptyMap() else parseFunctions(root),
+        functions = if (preview && functionConfig != null) emptyMap() else parseFunctions(functionConfig ?: root),
         thinking = PackThinking.parse(root),
         functionConfig = functionConfig
     )

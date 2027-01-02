@@ -155,7 +155,8 @@ internal object FunctionAvailability {
         }.toList()
     }
     private val legacyPaths=listOf("standby/pool","standby/static_pool","touch/roll","touch/jump_down","touch/lift_up/slow","touch/lift_up/left_medium","touch/lift_up/left_fast","touch/lift_up/right_medium","touch/lift_up/right_fast","snap/snap_head","snap/pool","snap/pat_head/pat_head","pat_head/pat_head","snap/feed/lure","feed/lure","snap/feed/lure_fail","feed/lure_fail","snap/feed/eat","feed/eat","feed/food","climb/leap/leap","climb/leap/landing","climb/forage/move","menu/preview","menu/summoned","menu/pool")
-    fun project(root: JSONObject): Map<List<String>, List<String>> {
+    fun project(root: JSONObject): Map<List<String>, List<String>> = projectLocal(FunctionSwitches.runtime(root))
+    private fun projectLocal(root: JSONObject): Map<List<String>, List<String>> {
         val functions=root.optJSONObject("functions") ?: return emptyMap()
         return legacyPaths.associate { path ->
             path.split("/") to related(root,listOf(path)).flatMap { id ->
@@ -164,7 +165,8 @@ internal object FunctionAvailability {
         }.filterValues { it.isNotEmpty() }
     }
     /** Menu items retain their authoring function ID even when modes are shared. */
-    fun menuActions(root: JSONObject): List<Pair<String,String>> {
+    fun menuActions(root: JSONObject): List<Pair<String,String>> = menuActionsLocal(FunctionSwitches.runtime(root))
+    private fun menuActionsLocal(root: JSONObject): List<Pair<String,String>> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         return related(root,listOf("menu/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
             ActionTree.leaves(functions.optJSONObject(id)?.optJSONArray("actions"))
@@ -179,6 +181,7 @@ internal object FunctionAvailability {
         val otherModes = linkedSetOf<String>()
         functions?.keys()?.forEach { id ->
             val fn = functions.optJSONObject(id) ?: return@forEach
+            if(!FunctionSwitches.local(fn))return@forEach
             fun addModes(actions: JSONArray?, target: MutableSet<String>) {
                 ActionTree.leaves(actions).filter { it.optString("type") == "animation.set" }
                     .forEach { target.addAll(EngineRegistry.strings(it.optJSONArray("modes"))) }
@@ -193,7 +196,8 @@ internal object FunctionAvailability {
             EngineRegistry.objects(modes.optJSONObject(id)?.let { RigModes.frames(id, it) }).filter { it.optString("res").isNotBlank() }
         }
     }
-    fun initialModes(root: JSONObject): List<String> {
+    fun initialModes(root: JSONObject): List<String> = initialModesLocal(FunctionSwitches.runtime(root))
+    private fun initialModesLocal(root: JSONObject): List<String> {
         val functions = root.optJSONObject("functions") ?: return emptyList()
         val normal = related(root,listOf("standby/pool")).filter { id -> functions.optJSONObject(id)?.let { FunctionSwitches.effective(root,it) } == true }.flatMap { id ->
             functions.optJSONObject(id)?.let { matchingModes(root,it,"standby/pool") }.orEmpty()

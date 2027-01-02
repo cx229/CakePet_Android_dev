@@ -36,6 +36,71 @@ internal object PresetUpgrade {
         }
     }
     // Compare against the previous shipped values, never just names or IDs.
+    private fun previousBindings(stock:JSONObject):JSONObject {
+        val old=JSONObject(stock.getJSONObject("functions").toString())
+        if(!stock.has("feedbackEdition"))return old
+        listOf("f_landscape_home","f_landscape_quiet").forEach { old.optJSONObject(it)?.remove("platform") }
+        old.keys().asSequence().filter { it.startsWith("f_mouse_") }.toList().forEach { old.remove(it) }
+        old.getJSONObject("f028").getJSONArray("actions").getJSONObject(0).apply {
+            remove("avoidCurrent");put("modes",JSONArray().put("摸摸头"))
+        }
+        val pat=old.getJSONObject("f019").put("name","摸摸头－复杂")
+        val actions=pat.getJSONArray("actions")
+        val choice=actions.getJSONObject(1)
+        actions.put(1,actions.get(2)).put(2,choice)
+        val branches=choice.getJSONArray("actions")
+        branches.getJSONObject(0).getJSONObject("conditions").getJSONArray("compare").put(2,4)
+        branches.getJSONObject(1).put("conditions",JSONObject().put("compare",JSONArray().put("[self.vars.mood]").put(">=").put(5)))
+        branches.getJSONObject(2).getJSONObject("conditions").getJSONArray("compare").put(2,-3)
+        val normal=branches.getJSONObject(3).getJSONArray("actions")
+        while(normal.length()>3)normal.remove(3)
+        old.put("f_pat_simple",JSONObject().put("name","摸摸头－简单").put("enabled",false)
+            .put("groups",pat.get("groups")).put("conditions",pat.get("conditions")).put("actions",normal))
+        return old
+    }
+    private fun previousMood(stock:JSONObject):JSONObject {
+        val mood=JSONObject(stock.getJSONObject("variables").getJSONObject("mood").toString())
+        if(!stock.has("feedbackEdition"))return mood
+        mood.getJSONObject("idleRhythm").put("steadyMs",JSONArray().put(16000).put(32000))
+            .put("restAfterMs",90000).put("accentChance",.35)
+        val pools=mood.getJSONArray("idlePools")
+        listOf(7 to 10,3 to 6,-6 to -3,-10 to -7).forEachIndexed { i,(lo,hi) ->
+            pools.getJSONObject(i).put("from",lo).put("to",hi)
+        }
+        return mood
+    }
+    private fun previousRule(old:JSONObject)=JSONObject().put("conditions",old.getJSONObject("f019").get("conditions"))
+        .put("selection",JSONArray().put(JSONObject().put("type","priority")
+            .put("functions",JSONArray().put("f_pat_simple").put("f019"))))
+
+    internal fun upgradeFeedback(doc:JSONObject,stock:JSONObject):Boolean {
+        if(doc.has("feedbackEdition")||stock.optInt("feedbackEdition")!=1||doc.optString("id")!="baisu-rig"||
+            doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return false
+        val functions=doc.optJSONObject("functions")?:return false
+        val rules=doc.optJSONObject("rules")?:return false
+        val prior=previousBindings(stock)
+        val source=stock.getJSONObject("functions")
+        fun untouched(id:String)=same(functions.opt(id),prior.opt(id))
+        if(untouched("f019")&&untouched("f_pat_window")&&untouched("f_pat_simple")&&
+            same(rules.opt("r_pat_choice"),previousRule(prior))&&
+            rules.keys().asSequence().none { it!="r_pat_choice"&&rules.opt(it).toString().contains("f_pat_simple") }) {
+            functions.put("f019",source.getJSONObject("f019"))
+            functions.remove("f_pat_simple");rules.remove("r_pat_choice")
+            doc.optJSONArray("functionOrder")?.let { order ->
+                for(i in order.length()-1 downTo 0)if(order.optString(i)=="f_pat_simple")order.remove(i)
+            }
+        }
+        for(id in listOf("f028","f_landscape_home","f_landscape_quiet"))
+            if(untouched(id))functions.put(id,source.get(id))
+        val oldMood=previousMood(stock)
+        doc.optJSONObject("variables")?.optJSONObject("mood")?.let { mood ->
+            for(k in listOf("idlePools","idleRhythm"))if(same(mood.opt(k),oldMood.opt(k)))
+                mood.put(k,stock.getJSONObject("variables").getJSONObject("mood").get(k))
+        }
+        doc.put("feedbackEdition",1)
+        return true
+    }
+
     private fun priorPat(source:JSONObject):JSONObject {
         val old=JSONObject(source.getJSONObject("f019").toString())
         old.remove("keepCurrentReaction")
@@ -62,15 +127,16 @@ internal object PresetUpgrade {
         val functions=doc.optJSONObject("functions")?:return false
         val modes=doc.optJSONObject("modes")?:return false
         val source=stock.getJSONObject("functions")
+        val prior=previousBindings(stock)
         val defaults=stock.getJSONObject("variables").getJSONObject("mood")
         doc.optJSONObject("variables")?.optJSONObject("mood")?.let { mood->
             if(!mood.has("idleRhythm")&&same(functions.opt("f001"),source.opt("f001"))&&
-                same(mood.opt("idlePools"),defaults.opt("idlePools")))
+                same(mood.opt("idlePools"),previousMood(stock).opt("idlePools")))
                 mood.put("idleRhythm",defaults.getJSONObject("idleRhythm"))
         }
-        val old=priorPat(source)
+        val old=priorPat(prior)
         if(!functions.has("f_pat_window")&&same(functions.opt("f019"),old)){
-            functions.put("f019",source.getJSONObject("f019"))
+            functions.put("f019",(if(functions.has("f_pat_simple")) prior else source).getJSONObject("f019"))
             functions.put("f_pat_window",source.getJSONObject("f_pat_window"))
             doc.optJSONArray("functionOrder")?.let { order->
                 if((0 until order.length()).none { order.optString(it)=="f_pat_window" })order.put("f_pat_window")
@@ -87,9 +153,10 @@ internal object PresetUpgrade {
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
         val legacy=upgradeRig(ctx,folder,doc)
         fun finish(changed:Boolean):Boolean {
-            if(doc.has("idleEdition") || doc.optString("id")!="baisu-rig")return changed
+            if((doc.has("idleEdition") && doc.has("feedbackEdition")) || doc.optString("id")!="baisu-rig")return changed
             val fresh=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
-            return upgradeIdle(doc,fresh) || changed
+            val idle=upgradeIdle(doc,fresh)
+            return upgradeFeedback(doc,fresh) || idle || changed
         }
         if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return finish(legacy)
         val functions=doc.optJSONObject("functions") ?: return finish(legacy)
@@ -134,10 +201,23 @@ internal object PresetUpgrade {
         }
         doc.put("modes",stock.getJSONObject("modes"))
         doc.put("functions",stock.getJSONObject("functions"))
+        if(stock.has("feedbackEdition")) {
+            for(k in listOf("rules","functionOrder","functionGroups","modeGroups","mousePresetVersion"))
+                doc.put(k,stock.opt(k))
+        }
         return true
     }
     internal fun match(doc:JSONObject,stock:JSONObject,previous:JSONObject,portrait:String):Boolean {
         val baseline=JSONObject(stock.toString())
+        if(stock.has("feedbackEdition")) {
+            val old=previousBindings(stock)
+            baseline.put("functions",old)
+            baseline.getJSONObject("rules").put("r_pat_choice",previousRule(old))
+                .getJSONObject("r004").getJSONArray("selection").getJSONObject(0)
+                .put("functions",JSONArray().put("f020").put("f018").put("f016").put("f001"))
+            val modes=baseline.getJSONObject("modes")
+            listOf("轻轻低头","轻轻摇头","抬头回应","短暂趴下").forEach { modes.remove(it) }
+        }
         // PreviousRig contains only deltas from the original preset. Restore
         // that reference before comparing an actual pre-rhythm installation.
         if(!doc.has("idleEdition") && stock.optInt("idleEdition")==1) {

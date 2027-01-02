@@ -82,7 +82,7 @@ internal class FunctionEngine(
     private var settingChain: Any? = null
 
     fun reload(authoredRoot: JSONObject) {
-        val root = CompoundConditions.expandedRoot(authoredRoot)
+        val root = CompoundConditions.expandedRoot(FunctionSwitches.runtime(authoredRoot))
         val previousTypes = variableTypes.toMap()
         val previousValues = userValues.toMap()
         val previousDefinitions = definitions.toMap()

@@ -5452,6 +5452,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                              folderCount: String? = null,
                              folderOpened: Boolean = false, disabledClick: (() -> Unit)? = null,
                              conditionFirst: Boolean = false,
+                             platform: String? = null,
                              issues: List<PackDiagnostics.Issue> = emptyList(),
                              click: () -> Unit): LinearLayout {
         val card = LinearLayout(this).apply {
@@ -5510,9 +5511,14 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun addTitle(row: LinearLayout, size: Float) {
             row.addView(text(title,size).apply { setPadding(0,0,0,0); maxLines=1; ellipsize=TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(-2,-2).apply { weight=0f })
-            if(issues.isNotEmpty()) {
+            if(issues.isNotEmpty() || platform!=null) {
                 (row.getChildAt(0) as? TextView)?.layoutParams=LinearLayout.LayoutParams(-2,-2,1f)
             }
+            if(platform!=null)row.addView(v2Text(FunctionSwitches.platforms[platform]?:"未知平台",10f).apply {
+                background=studioShape(getColor(R.color.cp_bg),px(4))
+                setTextColor(getColor(R.color.cp_title))
+                setPadding(px(5),px(2),px(5),px(2))
+            },LinearLayout.LayoutParams(-2,-2).apply { leftMargin=px(4) })
             disabledClick?.let { action ->
                 row.addView(v2Text("禁用",10f).apply {
                     setTextColor(android.graphics.Color.WHITE)
@@ -6767,7 +6773,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val card = functionItem(children, fn.optString("name", key),
                     conditionText, 1, description = "行为：" + v2FunctionSummary(fn), conditionFirst=true,
                     disabledClick=if(!FunctionSwitches.ownEnabled(fn)) ({ v2ToggleFunction(key) }) else null,
-                    issues=reports[key].orEmpty()) { v2FunctionEditor(key) }
+                    platform=FunctionSwitches.target(fn),issues=reports[key].orEmpty()) { v2FunctionEditor(key) }
                 (card.getChildAt(0) as? LinearLayout)?.let { labels ->
                     for(i in 1 until labels.childCount) (labels.getChildAt(i) as? TextView)?.apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END }
                 }
@@ -6909,7 +6915,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
         if(members.isEmpty()) container.addView(v2Text("暂无关联功能，可在素材包中创建。",12f))
         members.forEach { (key,fn) ->
             val card = functionItem(container,fn.optString("name",key),if (foodOnly) "食物功能" else fn.optJSONObject("conditions")?.let(::v2ConditionLabel).orEmpty(),0,
-                description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel),issues=diagnostics().function(fn).all) {
+                description=v2Actions(fn).joinToString(" · ",transform=::v2ActionLabel),platform=FunctionSwitches.target(fn),issues=diagnostics().function(fn).all) {
                 if(linkedReadOnly) v2ReadonlyFunction(key) else linkedConsent { v2FunctionEditor(key) }
             }
             if (foodOnly && !linkedReadOnly) card.addView(v2Text("⋮",23f).apply {
@@ -6987,6 +6993,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 popup.show()
             }
         }
+        var platform=FunctionSwitches.target(fn)
         var enabled=FunctionSwitches.ownEnabled(fn)
         val status=v2Text("",11f)
         val inherited=v2Text("",10f).apply { setTextColor(getColor(R.color.cp_danger)) }
@@ -7009,7 +7016,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             val groupCard=v2Section()
-            fun redrawGroups() { groupCard.removeAllViews(); groupCard.addView(v2Header("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) { v2ChooseGroups(groups) { groups=it; redrawGroups(); redrawStatus(groups) } }) }
+            fun redrawGroups() {
+                groupCard.removeAllViews()
+                groupCard.addView(v2Header("所属分组",groups.joinToString(" · ").ifBlank { "未分组" }) {
+                    v2ChooseGroups(groups) { groups=it; redrawGroups(); redrawStatus(groups) }
+                })
+                val platforms=FunctionSwitches.platforms
+                groupCard.addView(v2Header("适用平台",platforms[platform]?:"未知平台") {
+                    optionsDialog("适用平台",platforms.values.toList()) { index ->
+                        platform=platforms.keys.elementAt(index)
+                        redrawGroups()
+                    }
+                })
+            }
             redrawGroups(); v2AddSection(form,groupCard)
             val scope = { currentScope }
             fun pendingRules() = ruleDrafts.getOrPut(currentScope) { linkedMapOf() }
@@ -7146,6 +7165,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 }
             }
             val collapsedActions=mutableSetOf<JSONObject>()
+            EngineRegistry.objects(fn.optJSONArray("actions")).forEach { parent ->
+                EngineRegistry.objects(parent.optJSONArray("actions")).filterTo(collapsedActions) { ActionTree.isGroup(it) }
+            }
             val flowStyle=StudioStyle(this)
             val flowArt=StudioArt(this,id,draft)
             val flowDoc=root
@@ -7423,7 +7445,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 val title = name.trim(); require(title.isNotBlank()) { "请输入功能名称" }
                 if (key == null || currentScope != originalScope) require(fn.optJSONObject("conditions")?.optJSONArray("all")?.length() != 0) { "请至少添加一个条件" }
                 fn.put("name",title).put("scope",scope()).put("probability",if (scope() == "food") 1.0 else probability)
-                    .put("groups", v2Array(groups)).put("enabled",enabled)
+                    .put("groups", v2Array(groups)).put("enabled",enabled).put("platform",platform)
                 // Keep abnormal references editable; the diagnostics show their exact locations.
                 if (RoleSettingCapabilities.hasInitialization(fn.optJSONObject("conditions")?.let(::v2ExpandedCondition))) require(ActionTree.leaves(fn.optJSONArray("actions")).all { it.optString("type") in RoleSettingCapabilities.initializationActions }) { "实例初始化仅支持修改角色设置和大小" }
                 if (key == null || currentScope != originalScope) {
