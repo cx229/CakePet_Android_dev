@@ -13,26 +13,21 @@ internal sealed partial class CatSurface
     {
         var state=g.Save();
         g.SetClip(skin,CombineMode.Intersect);
-        PointF M(float x,float y)=>At(10,x,y);
-        using var bib=new GraphicsPath();
-        bib.AddBezier(M(-232,-21),M(-70,58),M(-60,-55),M(0,-55));
-        bib.AddBezier(M(0,-55),M(60,-55),M(70,58),M(232,-21));
-        bib.AddLine(M(232,140),M(-232,140));bib.CloseFigure();
-        g.FillPath(Brushes.White,bib);
         using var detail=Stroke(FeatherInk,5);
-        for(int j=6;j<=7;j++)
+        if(look.InnerEar=="robin")for(int j=6;j<=7;j++)
         {
             PointF E(float x,float y)=>At(j,j==6?x:-x,y);
             using var inner=new GraphicsPath();
             inner.AddBezier(E(-35,15),E(-30,-12),E(-20,-59),E(-7,-50));
             inner.AddBezier(E(-7,-50),E(5,-42),E(21,-18),E(28,-2));
             inner.AddBezier(E(28,-2),E(3,-6),E(-11,2),E(-35,15));
-            using var blush=new LinearGradientBrush(E(0,-55),E(0,19),Color.White,Color.FromArgb(249,211,229));
+            using var blush=new LinearGradientBrush(E(0,-55),E(0,19),look.EarMain,look.EarSecond);
             g.FillPath(blush,inner);
             g.DrawBezier(detail,E(-7,-48),E(0,-42),E(16,-22),E(26,-5));
             g.DrawLine(detail,E(5,-10),E(10,-4));
             g.DrawLine(detail,E(-6,-6),E(-2,-1));
         }
+        if(!look.CheekGems){g.Restore(state);return;}
         // The three stones stay on one cheek even when the lid is closed.
         using var gold=new SolidBrush(Color.FromArgb(247,185,102));
         using var pink=new SolidBrush(Color.FromArgb(255,207,217));
@@ -54,14 +49,15 @@ internal sealed partial class CatSurface
         g.ScaleTransform(1,open);
         using var rim=new GraphicsPath();
         rim.AddEllipse(-46,-49,92,98);
-        var top=look.Gradient?look.IrisTop:look.Pupil;
-        var bottom=look.Iris;
-        Color BlendIris(float t)=>Color.FromArgb((int)(top.R+(bottom.R-top.R)*t),(int)(top.G+(bottom.G-top.G)*t),(int)(top.B+(bottom.B-top.B)*t));
+        Color MixIris(float f){
+            var a=look.Gradient?look.IrisTop:look.Pupil;var b=look.Iris;
+            return Color.FromArgb((int)(a.R+(b.R-a.R)*f),(int)(a.G+(b.G-a.G)*f),(int)(a.B+(b.B-a.B)*f));
+        }
         using var blue=new LinearGradientBrush(new PointF(0,-52),new PointF(0,52),
             look.Gradient?look.IrisTop:look.Pupil,look.Iris)
         {
             // Keep the upper iris blue. Reserve mint for the reflected light below.
-            InterpolationColors=new ColorBlend {Positions=[0,.38f,.72f,1],Colors=[top,BlendIris(.12f),BlendIris(.45f),bottom]}
+            InterpolationColors=new ColorBlend {Positions=[0,.38f,.72f,1],Colors=[MixIris(0),MixIris(.12f),MixIris(.45f),MixIris(1)]}
         };
         g.FillPath(blue,rim);
         var clip=g.Save();
@@ -107,8 +103,8 @@ internal sealed partial class CatSurface
     {
         // Keep the open end visible between the ears when held near the top edge.
         float clearance=pose.Has("outing")?0:16*(1-Math.Clamp(pose.Hang+pose.Dizzy,0,1));
-        var center=V(At(5,0,-208+19*pose.Hang-clearance));
-        var axis=Vector2.TransformNormal(new Vector2(1,-.17f),bones[5]);
+        var center=V(Crown(0,-208+19*pose.Hang-clearance));
+        var axis=Vector2.TransformNormal(new Vector2(1,-.17f),CrownFrame());
         var normal=new Vector2(-axis.Y,axis.X);
         float spread=1-.17f*pose.Hang;
         var bounds=Vector2.Abs(axis)*(81*spread)+Vector2.Abs(normal)*25+new Vector2(9);
@@ -141,6 +137,18 @@ internal sealed partial class CatSurface
             return;
         }
 
+        if(BackVisible)
+        {
+            // Fold towards the pelvis. Use the dorsal tangent on both passes,
+            // even when the head is below the chest or buried in the flank.
+            var frame=BackFrame();
+            float lift=pose.CurledUp?90:pose.RestStyle=="sprawl"?56:84;
+            float reachBack=pose.CurledUp?145:126;
+            var mount=Vector2.Transform(new Vector2(foreground?12:35,foreground?-lift:-lift-19),frame);
+            var tip=Vector2.TransformNormal(foreground?new Vector2(-reachBack,-33):new Vector2(-95,-104),frame);
+            Feather(P(mount),tip,foreground?.74f:.58f,1,foreground?-1:1);
+            return;
+        }
         float side=Math.Clamp(Math.Max(pose.Side,Math.Max(Air,pose.Flat)),0,1);
         float peek=Math.Clamp(pose.Peek,0,1),roll=Math.Clamp(pose.Dizzy,0,1);
         float turn=Math.Max(side,roll);

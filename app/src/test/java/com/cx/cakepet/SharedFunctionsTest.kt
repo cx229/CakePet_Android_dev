@@ -6,7 +6,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharedFunctionsTest {
-    private fun pack()=JSONObject(File("src/main/assets/baishu-rig/modes.jsonc").readText())
+    // Exercise the original Android 1.21 defaults and migration as installed.
+    private fun pack()=java.util.zip.GZIPInputStream(File("src/main/assets/legacy-121.gz").inputStream()).bufferedReader().use{JSONObject(it.readText())}
 
     @Test fun platformBeforeEvaluation() {
         val doc=pack()

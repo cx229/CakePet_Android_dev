@@ -1,5 +1,4 @@
 using System.Drawing;
-
 using System.Numerics;
 using CakePet.Core;
 
@@ -31,25 +30,26 @@ internal sealed partial class CatSurface
             g.DrawBezier(ink,Q(dx+w-75,y+8),Q(dx+w-16,y+6),Q(dx+w,y+2),Q(dx+w-9,y-23));
             if(k%2==1)g.DrawBezier(ink,Q(-49+dx,y+7),Q(-25+dx,y+12),Q(8+dx,y+12),Q(64+dx,y+8));
         }
-        if(look.Wolf||look.Visor)WolfAccessories();
-        if(look.Coffee||look.Shades)CoffeeAccessories();
+        if(look.WolfLock||look.Whiskers=="wolf"||look.Visor)WolfAccessories();
+        if(look.Whiskers=="coffee"||look.Shades)CoffeeAccessories();
         if(look.CrownHorns)CrownHorns();
         else if(look.DragonHorns)DragonHorns();
-        if(look.CloudEarring)CloudEarring();
-        if(look.RubyDrop)RubyDrop();
-        if(look.RangerHat)RangerHat();
-        if(look.NightFlower)NightFlower();
+        if(look.SilkHat)SilkHat();
+        else if(look.RangerHat)RangerHat();
         if(look.MoonHook)MoonHook();
+        if(look.NightFlower)NightFlower();
         if(look.IceFlower)IceFlower();
+        if(look.RubyDrop)RubyDrop();
+        if(look.CloudEarring)CloudEarring();
         if(look.FireflyClip)FireflyClip();
         if(look.EarTag)
             EarTag(Offset(center,146,-88),Matrix3x2.CreateRotation(.18f*sign));
-        if(look.Yuan)
+        if(look.Blush||look.Mole)
         {
             using var blush=new SolidBrush(look.Mark);
             using var mole=new SolidBrush(look.Pupil);
-            for(int j=-1;j<=1;j+=2)g.FillEllipse(blush,Box(Q(113*j,50),43,21));
-            g.FillEllipse(mole,Box(Offset(center,144+sign*12,39),6,6));
+            if(look.Blush)for(int j=-1;j<=1;j+=2)g.FillEllipse(blush,Box(Q(113*j,50),43,21));
+            if(look.Mole)g.FillEllipse(mole,Box(Offset(center,144+sign*12,39),6,6));
             using var cord=Stroke(Color.FromArgb(220,48,35),10);
             g.DrawBezier(cord,Q(-77,120),Q(-45,129),Q(35,133),Q(67,121));
             Bell(Q(-12,141),Vector2.UnitY,1);
@@ -127,13 +127,23 @@ internal sealed partial class CatSurface
         g.DrawLine(edge,231,-6,238,9);
     }
 
-    private void Fish(PointF point,float degrees,float scale)
+    private void DrawSolidFood(PointF point,float degrees,float scale)
     {
         var state=g.Save();
         g.TranslateTransform(point.X,point.Y);g.RotateTransform(degrees);g.ScaleTransform(scale,scale);
         if(foodPicture!=null&&DrawPicture(foodPicture)){g.Restore(state);return;}
-        if(look.Food=="不死途"){Banana();g.Restore(state);return;}
-        if(look.Food=="焦糖糕"){NightFish(degrees);g.Restore(state);return;}
+        if(look.Food=="焦糖糕")
+        {
+            NightFish(degrees);
+            g.Restore(state);
+            return;
+        }
+        if(look.Food=="不死途")
+        {
+            Banana();
+            g.Restore(state);
+            return;
+        }
         if(look.Food is "糯米团" or "咖啡喵")
         {
             BandedFish(scale,degrees);
@@ -269,7 +279,7 @@ internal sealed partial class CatSurface
                 if(look.Food is "狼咪" or "冰糕"){Handheld(head,-12,1.35f);break;}
                 if(look.MilkTea){BubbleTea(new PointF(500,500-TeaHeight/2),1);break;}
                 if(look.FishArt is {} fishArt)Original(fishArt,false,true);
-                else Fish(head,look.Food=="不死途"?8:42,1);
+                else DrawSolidFood(head,look.Food=="不死途"?8:42,1);
                 break;
             case "wind": Original("Wind.roll-"+(1+(int)MathF.Round(t*6)%6),true);break;
             case "wait":
@@ -341,7 +351,7 @@ internal sealed partial class CatSurface
                 const float angleIn=126;
                 float rad=angleIn*MathF.PI/180;
                 float reach=240*scale-8;
-                Fish(Offset(head,startX*(1-t)-reach*MathF.Cos(rad)*t,
+                DrawSolidFood(Offset(head,startX*(1-t)-reach*MathF.Cos(rad)*t,
                     (-320-193*pose.Peek)*(1-t)-reach*MathF.Sin(rad)*t),angleIn,scale);
                 if(pose.Mouth>=.2f&&bite>0)
                 {
@@ -362,7 +372,7 @@ internal sealed partial class CatSurface
                 float angle=-99-14*t;
                 float size=.51f;
                 float axis=angle*MathF.PI/180;
-                Fish(Offset(head,-204*size*MathF.Cos(axis),-204*size*MathF.Sin(axis)),angle,size);
+                DrawSolidFood(Offset(head,-204*size*MathF.Cos(axis),-204*size*MathF.Sin(axis)),angle,size);
                 break;
             case "roll":
                 for(int j=0;j<3;j++)

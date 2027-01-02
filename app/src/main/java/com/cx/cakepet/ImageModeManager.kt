@@ -35,7 +35,8 @@ data class SpritePack(
     val thinking: PackThinking = PackThinking(),
     val version: String = "",
     val functionConfig: JSONObject? = null,
-    val sourceRes: Int = 1000
+    val sourceRes: Int = 1000,
+    val runtimeManifest: JSONObject? = null
 )
 
 
@@ -91,6 +92,7 @@ class ImageModeManager(
         val durationMax: Long? = null,
         val finishCycle: Boolean = true,
         val nextModeName: String? = null,
+        val smooth:Boolean,
         val sampleEvery: Int = 1
     ) {
         val loop: Boolean get() = loopMode != "off"
@@ -192,8 +194,8 @@ class ImageModeManager(
      */
     private fun loadModesFromJson(path: String, refresh: Boolean = false, parsed: JSONObject? = null,
                                   raw: String? = null) {
-        val text = raw ?: openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
-        val root = parsed ?: parseJsonc(text).also(PackSpace::normalize)
+        val text = raw ?: currentPack.runtimeManifest?.toString() ?: openPackStream(path)?.bufferedReader()?.use { it.readText() } ?: return
+        val root = parsed ?: currentPack.runtimeManifest ?: parseJsonc(text).also(PackSpace::normalize)
         // 包级元数据：全部来自 modes.jsonc 根节点（覆盖 currentPack/Skeleton 默认值，实现资产与程序解耦）。
         val decodeTarget = if (root.has("decodeTarget")) root.optInt("decodeTarget", currentPack.decodeTarget) else currentPack.decodeTarget
         val anchorRes = if (root.has("anchorRes")) root.optInt("anchorRes", currentPack.anchorRes) else currentPack.anchorRes
@@ -248,7 +250,7 @@ class ImageModeManager(
                         f.optString("transform", "none"), duration.toInt().coerceIn(1, 400)))
                 }
                 if (frames.isNotEmpty()) registerMode(ImageModeDef(name, frames, loopMode, durationMin,
-                    durationMax, finishCycle, nextModeName, when (m.optString("motion")) {
+                    durationMax, finishCycle, nextModeName, m.optString("movement")=="smooth", when (m.optString("motion")) {
                         "idle", "sit", "sleep" -> 4
                         "roll", "run", "" -> 1
                         else -> 2
@@ -419,6 +421,15 @@ class ImageModeManager(
             previewMotionY += def.frames[frameIndex].dy
         }
         val isInfiniteLoop: Boolean get() = def.loopMode == "infinite"
+        internal val smooth get()=def.smooth
+        private var smoothX=0
+        private var smoothY=0
+        internal val pendingMotion get()=smoothX!=0 || smoothY!=0
+        internal fun takeMotion():Pair<Int,Int>{
+            val v=smoothX to smoothY
+            smoothX=0;smoothY=0
+            return v
+        }
         val currentDx: Int get() = def.frames[frameIndex].dx
         val currentDy: Int get() = def.frames[frameIndex].dy
         // Movement capability must not depend on the animation's loop policy.
@@ -476,14 +487,14 @@ class ImageModeManager(
 
         // Capture values on the UI thread. A worker must never read a moving cursor.
         private fun renderer(pack: RigPack, key: RigFrames.Key?, player: Long, x: Double, facing: Int,
-                             flight: Float, overlay: Boolean): () -> Bitmap? {
+                             flight: Float, overlay: Boolean,gazeX:Float=0f,gazeY:Float=0f): () -> Bitmap? {
             if (key != null) return { pack.sample(key, ::transformBitmap) }
             val res = currentResName
             val transform = currentTransform
             val age = elapsed
             val duration = frameDelay
             val now = android.os.SystemClock.uptimeMillis()
-            return { pack.render(res, player, age, duration, x, facing, flight, now, overlay)
+            return { pack.render(res, player, age, duration, x, facing, flight, now, overlay,gazeX,gazeY)
                 ?.let { transformBitmap(it, transform) } }
         }
 
@@ -513,16 +524,16 @@ class ImageModeManager(
 
         internal fun requestBitmap(queue: RigPlayback, player: Long = rigPlayer, x: Double = 0.0,
                                    facing: Int = 1, flight: Float = -1f, overlay: Boolean = false,
-                                   show: (Bitmap) -> Unit) {
+                                   gazeX:Float=0f,gazeY:Float=0f,show: (Bitmap) -> Unit) {
             if (!skeletal) {
                 queue.cancel()
                 currentBitmap()?.let(show)
                 return
             }
             val pack = drawingPack() ?: return
-            val key = key(pack, flight, overlay)
+            val key = if(gazeX==0f && gazeY==0f)key(pack, flight, overlay) else null
             val mode = def
-            queue.request(key, renderer(pack, key, player, x, facing, flight, overlay)) { bitmap ->
+            queue.request(key, renderer(pack, key, player, x, facing, flight, overlay,gazeX,gazeY)) { bitmap ->
                 if (def === mode && drawingPack() === pack && skeletal) show(bitmap)
             }
         }
@@ -593,6 +604,12 @@ class ImageModeManager(
             while (remaining > 0 && !isEnded && guard++ < 256) {
                 val span = minOf(remaining, (frameDelay - elapsed).coerceAtLeast(1L))
                 remaining -= span
+                if(def.smooth && def.hasMotion){
+                    // Difference of cumulative displacement preserves the final pixel at any frame rate.
+                    fun part(delta:Int,t:Long)=(delta*t.toDouble()/frameDelay).toInt()
+                    smoothX+=part(currentDx,elapsed+span)-part(currentDx,elapsed)
+                    smoothY+=part(currentDy,elapsed+span)-part(currentDy,elapsed)
+                }
                 elapsed += span
                 timeElapsed += span
                 if (def.loop && def.durationMin != null && allowModeSwitch &&

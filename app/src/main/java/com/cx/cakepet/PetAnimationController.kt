@@ -96,7 +96,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
         val queue = renderQueue ?: RigPlayback().also { renderQueue = it }
         cursor.requestPicture(queue) { if (clip === cursor) show(it) }
     }
-    internal fun requestBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f, show: (Bitmap?) -> Unit) {
+    internal fun requestBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f,gazeX:Float=0f,gazeY:Float=0f,show: (Bitmap?) -> Unit) {
         val cursor = clip
         if (cursor == null || !cursor.skeletal) {
             cancelRendering()
@@ -104,7 +104,7 @@ class PetAnimationController(private val assets: ImageModeManager) {
             return
         }
         val queue = renderQueue ?: RigPlayback().also { renderQueue = it }
-        cursor.requestBitmap(queue, player, x, facing, flight) { if (clip === cursor) show(it) }
+        cursor.requestBitmap(queue, player, x, facing, flight,gazeX=if(mealContext==null)gazeX else 0f,gazeY=if(mealContext==null)gazeY else 0f) { if (clip === cursor) show(it) }
     }
     val skeletal get() = clip?.skeletal == true
     fun currentBitmap(x: Double = 0.0, facing: Int = 1, flight: Float = -1f): Bitmap? =
@@ -165,10 +165,14 @@ class PetAnimationController(private val assets: ImageModeManager) {
         next?.let { setMode(it) }
     }
     /** Frame impulse is consumed once for initial frame, every advance and loop wrap. */
+    fun hasPendingMotion()=clip?.pendingMotion==true
     fun consumeFrameDisplacement(): Pair<Int, Int>? {
-        if (!frameMotionPending || frozenDisplay) return null
-        frameMotionPending = false
-        return curDx() to curDy()
+        val c=clip ?: return null
+        if(frozenDisplay || (!frameMotionPending && !c.pendingMotion))return null
+        val impulse=frameMotionPending && !c.smooth
+        frameMotionPending=false
+        val (dx,dy)=c.takeMotion()
+        return if(impulse)(curDx()+dx) to (curDy()+dy) else dx to dy
     }
     fun leavesOf(vararg path: String): List<String> = assets.leavesOf(*path)
     fun modeOf(vararg path: String): String? = assets.modeOf(*path)?.also {

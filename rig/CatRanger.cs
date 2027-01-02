@@ -14,10 +14,9 @@ internal sealed partial class CatSurface
         // edges keep their pitch as the mouth opens and closes.
         var bridge=(bones[8].Translation+bones[9].Translation)*.5f;
         PointF M(float x,float y)=>P(bridge+Vector2.TransformNormal(new Vector2(x,y),bones[5]));
-        g.FillPolygon(frost,new[]{M(-345,167),M(-6,-31),M(6,-31),M(345,167),M(345,300),M(-345,300)});
-        using var lining=new SolidBrush(Color.FromArgb(202,80,96));
-        using var shade=new SolidBrush(Color.FromArgb(158,156,175));
-        for(int j=6;j<=7;j++)
+        using var lining=new SolidBrush(look.EarSecond);
+        using var shade=new SolidBrush(look.EarMain);
+        if(look.InnerEar=="ranger")for(int j=6;j<=7;j++)
         {
             PointF E(float x,float y)=>At(j,j==6?x:-x,y);
             g.FillPolygon(frost,new[]{E(-53,-92),E(17,-100),E(34,-17),E(-51,-15)});
@@ -31,6 +30,7 @@ internal sealed partial class CatSurface
             ear.CloseFigure();
             g.FillPath(j==7?lining:shade,ear);
         }
+        if(look.Forehead!="brows"){g.Restore(state);return;}
         // Paint the brow marks in head space, independent of blink and eye size.
         // The eyes rise 42 units when tracking a meal. Let the brow follow
         // only partway so it clears the tilted brim.
@@ -90,8 +90,8 @@ internal sealed partial class CatSurface
     {
         // A single skull attachment. Keep both ears visible and tuck the brim
         // inwards when the pet rolls up beside its tail.
-        float tuck=pose.Dizzy;
-        PointF H(float x,float y)=>At(5,x*(1-.26f*tuck)-7,-122+10*tuck+(y-.095f*x)*(1-.36f*tuck));
+        float tuck=pose.CurledUp?1:pose.Dizzy;
+        PointF H(float x,float y)=>Crown(x*(1-.26f*tuck)-7,-122+10*tuck+(y-.095f*x)*(1-.36f*tuck));
         using var edge=Stroke(Color.FromArgb(39,33,52),8);
         using var band=new SolidBrush(Color.FromArgb(46,40,59));
         using var silver=new SolidBrush(Color.FromArgb(211,210,225));

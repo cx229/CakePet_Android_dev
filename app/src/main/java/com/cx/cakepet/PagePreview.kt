@@ -25,7 +25,7 @@ internal data class PageManifest(val root: JSONObject, val raw: String? = null, 
 }
 
 internal data class PageVersion(val id: String, val base: String, val source: RoleSource,
-                                val revision: Long = RolePackEditing.revision(id)) {
+                                val revision: Long = RolePackEditing.revision(id), val instance:String?=null) {
     fun current() = revision == RolePackEditing.revision(id)
 }
 
@@ -48,7 +48,7 @@ internal object PageMaterials {
         val root = parseJsonc(raw)
         RolePackMigration.migrate(root)
         PackSpace.normalize(root)
-        return PageManifest(root, raw)
+        return if(key.instance!=null)PageManifest(RoleLook130.project(ctx,key.instance,key.base,root)) else PageManifest(root, raw)
     }
 
     internal suspend fun manager(ctx: Context, key: PageVersion, prepared: PageManifest?) =
@@ -130,7 +130,7 @@ internal class PagePreview(private val owner: AppCompatActivity, private val ima
             image.contentDescription = "角色预览 · 空白"
             return
         }
-        val next = PageVersion(role.id, role.rootPath, role.source)
+        val next = PageVersion(role.id, role.rootPath, role.source,instance=identity.takeIf {manifest==null})
         if (instance != identity || version != next) clear()
         instance = identity
         version = next

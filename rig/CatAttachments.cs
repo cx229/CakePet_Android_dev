@@ -1,6 +1,4 @@
 using System.Drawing;
-
-
 using System.IO;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -11,12 +9,34 @@ namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface
 {
+    // Rest poses author the ear bases independently of the muzzle. Keep the
+    // ordinary head coordinate system, but register its brow on that ear line.
+    private Matrix3x2 CrownFrame()
+    {
+        if(!pose.CurledUp&&pose.RestStyle!="loaf")return bones[5];
+        var a=bones[6].Translation;var b=bones[7].Translation;
+        var x=Unit(b-a)*MathF.Sqrt(MathF.Abs(bones[5].GetDeterminant()));
+        var y=new Vector2(-x.Y,x.X);
+        var origin=(a+b)*.5f+y*(pose.RestStyle=="deepCoil"?57:100);
+        return new(x.X,x.Y,y.X,y.Y,origin.X,origin.Y);
+    }
+    private PointF Crown(float x,float y)=>P(Vector2.Transform(new Vector2(x,y),CrownFrame()));
+
+    private bool BackVisible=>pose.FoldedRest||pose.Reclining||pose.LongStretch||
+        pose.IsProneNap||pose.RestStyle is "sprawl" or "prone";
+    private Matrix3x2 BackFrame()
+    {
+        if(!BackVisible)return bones[2];
+        var spine=bones[2].Translation;
+        var x=Unit(bones[3].Translation-bones[1].Translation);
+        return new(x.X,x.Y,-x.Y,x.X,spine.X,spine.Y);
+    }
     private Matrix3x2 Mount(string name)=>name switch
     {
-        "头顶"=>Matrix3x2.CreateTranslation(0,-153)*bones[5],
+        "头顶"=>Matrix3x2.CreateTranslation(0,-153)*CrownFrame(),
         "头"=>bones[5],"左耳"=>bones[6],"右耳"=>bones[7],
         "嘴巴"=>bones[10],"脖子"=>Collar(),"左前爪"=>bones[13],
-        "右前爪"=>bones[16],"尾尖"=>bones[29],"重心"=>bones[0],
+        "右前爪"=>bones[16],"尾尖"=>bones[29],"重心"=>bones[0],"背部"=>BackFrame(),
         _=>Matrix3x2.CreateTranslation(500,500)
     };
 
@@ -52,14 +72,12 @@ internal sealed partial class CatSurface
                 field.ValueKind==JsonValueKind.String?field.GetString()!:fallback;
             float Value(string key,float fallback=0)=>item.TryGetProperty(key,out var field)&&
                 field.ValueKind==JsonValueKind.Number&&field.TryGetSingle(out float n)&&float.IsFinite(n)?n:fallback;
-            if(item.TryGetProperty("hidden",out var hidden)&&hidden.ValueKind==JsonValueKind.True)continue;
-            int depth=Math.Sign(Value("z",1));
-            // Default collars pass under the cheek. An explicit layer wins.
-            if(!item.TryGetProperty("z",out _)&&Text("mount")=="脖子")depth=0;
+            // Leave explicit depths alone, including legacy attachments.
+            string mount=Text("mount","头顶");
+            int depth=Math.Sign(Value("z",mount switch {"背部"=>-1,"脖子"=>0,_=>1}));
             if(depth!=plane)continue;
             var scope=Text("mode");
             if(scope!=""&&scope!=pose.Mode)continue;
-            string mount=Text("mount","头顶");
             if(!pose.HasBody&&(mount!="场景"||scope==""))continue;
             long elapsed=pose.Elapsed-(long)Math.Clamp(Value("start"),0,3600000);
             if(elapsed<0||Value("duration")>0&&elapsed>=Value("duration"))continue;
@@ -71,15 +89,10 @@ internal sealed partial class CatSurface
             {
                 using var local=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
                 g.MultiplyTransform(local,MatrixOrder.Prepend);
-                if(geometry!=null){
-                    using var anchor=g.Transform;
-                    geometry(100+count-1,anchor.Elements,0,0);
-                }
                 g.TranslateTransform(Math.Clamp(Value("x"),-1500,1500),Math.Clamp(Value("y"),-1500,1500));
                 g.RotateTransform(Value("angle")%360);
-                if(item.TryGetProperty("mirror",out var mirror)&&mirror.ValueKind==JsonValueKind.True)g.ScaleTransform(-1,1);
-                elapsed=(long)(elapsed*Math.Clamp(Value("speed",100),10,300)/100.0);
                 float width=Math.Clamp(Value("width",120),5,1500);
+                float height=width;
                 string clip=Text("clip");
                 if(clip!=""&&pack.Modes.TryGetValue(clip,out var mode)&&mode.Frames.Count>0)
                 {
@@ -87,19 +100,32 @@ internal sealed partial class CatSurface
                     // attaching the parent package's wearables to the child.
                     long length=0;
                     foreach(var frame in mode.Frames)length+=Math.Max(1,frame.Delay.Min);
-                    long pos=item.TryGetProperty("loop",out var loop)&&loop.ValueKind==JsonValueKind.False?
-                        Math.Min(length-1,elapsed):elapsed%length;
+                    long pos=(long)(elapsed*(double)Math.Clamp(Value("speed",100),10,300)/100)%length;
                     foreach(var frame in mode.Frames)
                     {
                         if((pos-=Math.Max(1,frame.Delay.Min))>=0)continue;
                         if(SkeletalRigAsset.IsAsset(frame.Resource))
                             DrawChild(pack,frame,width,form);
-                        else DrawPicture(pack,frame.Resource,width,elapsed);
+                        else height=DrawPicture(pack,frame.Resource,width,elapsed);
                         break;
                     }
                 }
-                else if(Text("res") is {Length:>0} res)DrawPicture(pack,res,width,elapsed);
-                else if(Text("kind")=="bell")Bell(width);
+                else if(Text("res") is {Length:>0} res)height=DrawPicture(pack,res,width,elapsed);
+                else if(Text("kind")=="bell")
+                {
+                    if(geometry!=null)
+                    {
+                        using var placement=g.Transform;
+                        geometry(count-1,placement.Elements,width,width);
+                    }
+                    Bell(width);continue;
+                }
+                else continue;
+                if(geometry!=null)
+                {
+                    using var placement=g.Transform;
+                    geometry(count-1,placement.Elements,width,height);
+                }
             }
             catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or
                 ArgumentException or ExternalException or OutOfMemoryException or NotSupportedException)
@@ -125,6 +151,6 @@ internal sealed partial class CatSurface
 
     private void DrawChild(RolePackage pack,Frame frame,float width,JsonElement form)
         =>g.Picture("#"+frame.Mode,width,frame.Index,0,0,true);
-    private void DrawPicture(RolePackage pack,string resource,float width,long elapsed)
-        =>g.Picture(resource,width,elapsed,0,0,true);
+    private float DrawPicture(RolePackage pack,string resource,float width,long elapsed)
+        {g.Picture(resource,width,elapsed,0,0,true);return width;}
 }

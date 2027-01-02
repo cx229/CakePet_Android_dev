@@ -756,7 +756,7 @@ class PetService : Service() {
     /** 解析指定角色的精灵包：FILES 上传包按 rootPath 走私有存储；预装按 packId 走映射。 */
     private fun resolveCurrentSpritePack(rt: RoleRuntime): SpritePack {
         val d = rt.descriptor
-        return if (d != null && d.source == RoleSource.FILES) buildSpritePackForRole(this, d)
+        return if (d != null && d.source == RoleSource.FILES) buildSpritePackForRole(this, d, rt.roleId)
         else spritePackFor(rt.spritePackId)
     }
 
@@ -926,6 +926,8 @@ class PetService : Service() {
                             "inActivityRange" to (x >= area.left && x <= area.right && y >= area.top && y <= area.bottom))
                     })
                 }
+                val socialNow=android.os.SystemClock.elapsedRealtime()
+                for((peer,_,_) in roleFacts)peer.view.invite(socialNow)
                 greetPairs(roleFacts.map { it.first.view },android.os.SystemClock.elapsedRealtime())
                 for (inst in playing.toList()) inst.view.dispatchRoleProximity()
                 // 自动觅食驱动（攀岩走壁子开关）：在动画推进前计算每只宠物的觅食状态，
@@ -1594,7 +1596,7 @@ class PetService : Service() {
     private fun modeAssetsForRole(roleId: String): ImageModeManager =
         modeAssetManagers.getOrPut(roleId) {
             val d = descriptorForRole(roleId)
-            val pack = if (d != null) buildSpritePackForRole(this, d)
+            val pack = if (d != null) buildSpritePackForRole(this, d, roleId)
                        else buildSpritePack(this, ConfigDefaults.DEFAULT_SPRITE_PACK)
             ImageModeManager(this, pack)
         }
@@ -1961,7 +1963,7 @@ class PetService : Service() {
                     "multiply" -> old.scale * value.coerceAtLeast(0f)
                     "subtract" -> old.scale - value.coerceAtLeast(0f)
                     "set" -> value
-                    "reset" -> ConfigDefaults.SCALE
+                    "reset" -> bounds?.default ?: ConfigDefaults.SCALE
                     else -> old.scale
                 }.coerceIn(low, high.coerceAtLeast(low))
                 old.copy(scale = next)
@@ -4417,7 +4419,7 @@ class PetService : Service() {
 
     /** 按包 id 取该角色的 SpritePack（ASSETS 预装 / FILES 上传包均支持）。 */
     fun spritePackForRole(roleId: String): SpritePack =
-        descriptorForRole(roleId)?.let { buildSpritePackForRole(this, it) }
+        descriptorForRole(roleId)?.let { buildSpritePackForRole(this, it, roleId) }
             ?: buildSpritePack(this, ConfigDefaults.DEFAULT_SPRITE_PACK)
 
     /**
@@ -4672,6 +4674,7 @@ class PetService : Service() {
             val rt = engines[id] ?: return@forEach
             val changed = rt.descriptor?.id != templateId
             rt.descriptor = RoleRegistry.byId(templateId) ?: return@forEach
+            modeAssetManagers.remove(id)
             val pack = resolveCurrentSpritePack(rt)
             pets.filter { it.roleId == id }.forEach { it.view.applySpritePack(pack, refresh = true) }
             reloadFishBitmap(id)

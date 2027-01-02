@@ -139,6 +139,14 @@ public sealed partial class CatPose
     public float Gaze=>shape[2];
     public float Mouth=>shape[3];
     public float Chew {get;private set;}
+    // A clip may reuse the same mouth key at different stages of a drink.
+    public int SwallowStep {get;private set;}
+    internal CatPose WithSwallow(int step)
+    {
+        var sample=(CatPose)MemberwiseClone();
+        sample.SwallowStep=step;
+        return sample;
+    }
     public string? MealArt {get;private set;}
     public FoodPicture? MealPicture {get;private set;}
     public CatPose WithMeal(string art,FoodPicture? picture=null)
@@ -283,6 +291,44 @@ public sealed partial class CatPose
         }
         return result;
     }
+    public CatPose Press(float weight)
+    {
+        var p=TargetCopy();
+        p.local[5].Y+=29*weight;p.local[3].Y+=7*weight;
+        p.local[6].Z-=8*weight;p.local[7].Z+=8*weight;
+        p.shape[0]=Math.Max(Blink,.65f*weight);
+        return p;
+    }
+    internal CatPose Pivot(float side)
+    {
+        var p=TargetCopy();
+        float front=1-side;
+        // Bring the spine through centre and gather the paws before swapping the far side.
+        for(int i=1;i<=5;i++){p.local[i].X*=side;p.local[i].Z*=side;}
+        p.local[5].Y+=front*(18-62*Side);
+        p.local[10].X*=side;
+        void Pair(int a,int b,float spread){
+            float y=(local[a].Y+local[b].Y)*.5f;
+            p.local[a]=Vector3.Lerp(local[a],new(-spread,y,0),front);
+            p.local[b]=Vector3.Lerp(local[b],new(spread,y,0),front);
+        }
+        Pair(6,7,120);Pair(8,9,77);
+        for(int i=11;i<=13;i++){Pair(i,i+3,i==11?64:0);Pair(i+6,i+9,i==11?103:0);}
+        p.shape[8]*=side;p.shape[13]*=side;p.shape[5]*=side;
+        p.local[23].X*=side;
+        for(int i=23;i<=29;i++){
+            var angle=i==23?-90f:0f;
+            p.local[i].Z=angle+side*MathF.IEEERemainder(local[i].Z-angle,360);
+        }
+        return p;
+    }
+    internal CatPose EnterFrom(CatPose previous,float amount)
+    {
+        var key=Blend(previous,this,amount);
+        var p=(CatPose)MemberwiseClone();
+        p.local=key.local;p.shape=key.shape;
+        return p;
+    }
     internal static CatPose Blend(CatPose a,CatPose b,float t)
     {
         if(t<=0)return a;
@@ -292,6 +338,7 @@ public sealed partial class CatPose
         if(a.HasBody!=b.HasBody)return b;
         var pose=new CatPose{Layers=CatLayer.Blend(a.Layers,b.Layers,ease),HasBody=b.HasBody,Mode=b.Mode};
         if(!b.HasBody)return pose;
+        pose.SwallowStep=b.SwallowStep;
         pose.Chew=a.Chew+(b.Chew-a.Chew)*ease;
         for(int i=0;i<Count;i++)
         {
@@ -315,7 +362,24 @@ public sealed partial class CatPose
 // Owned by a single live pet or preview. Never put blended samples in shared caches.
 public sealed class CatTransition
 {
-    private CatPose? from,goal,current;
+    private CatPose? from,goal,current,entry,lastPose;
+    private long entryStart,turnStamp=-1;
+    private float heading;
+    public bool Turning {get;private set;}
+    public CatPose Turn(CatPose pose,int requested,long now,out int facing)
+    {
+        if(turnStamp<0||now<turnStamp||now-turnStamp>500||!pose.HasBody||pose.Hang>.1f||
+            pose.Reach>.1f||pose.Dizzy>.1f||pose.Peek>.1f||pose.Has("outing")||pose.Has("feed"))
+            heading=requested;
+        else{
+            float delta=(now-turnStamp)/135f;
+            heading+=Math.Clamp(requested-heading,-delta,delta);
+        }
+        turnStamp=now;Turning=heading!=requested;
+        facing=heading<0?-1:1;
+        float x=Math.Abs(heading);
+        return Turning?pose.Pivot(x*x*(3-2*x)):pose;
+    }
     private string? mode;
     private long started,modeStart;
     private int span;
@@ -323,7 +387,7 @@ public sealed class CatTransition
     private CatPose? eyeKey;
     private EyeExpression? lastEyes,priorEyes;
     private HeadGesture gesture,previousGesture;
-    public bool Moving=>gesture!=default||mode is "摸头低落" or "摸头低落-探头" or "高兴-探头" or "吸引落空" or "吸引落空-探头"
+    public bool Moving=>entry!=null||Turning||eyeKey?.Comic!=null||gesture!=default||mode is "摸头低落" or "摸头低落-探头" or "高兴-探头" or "吸引落空" or "吸引落空-探头"
         ||eyeKey?.HasEyeCues==true||eyeKey?.Eyes!=null||BodyMoving;
     private bool BodyMoving=>goal?.Driven==true?motor.Active||from!=null:goal!=current;
     private long lastTime=-1;
@@ -370,6 +434,14 @@ public sealed class CatTransition
     }
     public CatPose? Sample(CatPose? next,string id,int duration,long frameAge,long now,bool timed=false,long? modeAge=null)
     {
+        if(next==null||!next.HasBody||next.Has("outing")||next.Has("roll")||next.Reach>.25f||
+            id is "探头中" or "落地" or "扒鱼" or "跳起"){
+            lastPose=entry=null;
+        }else if(mode!=id){
+            // Carry the displayed skeleton across motor/keyframe changes, even across short keys.
+            entry=lastPose!=null&&goal?.Drive!=next.Drive?lastPose:null;
+            entryStart=now;
+        }
         if(mode!=id||current==null)
         {
             modeStart=now-frameAge;
@@ -393,6 +465,12 @@ public sealed class CatTransition
             if(timed||variant)pose=pose.Timed(id,timed?now-modeStart:0);
             var display=next.SampleEyes(pose,frameAge,duration,priorEyes);
             lastEyes=display.Eyes;
+            display=display.Perform(next.Comic,modeAge??(now-modeStart));
+            if(entry!=null){
+                float t=Math.Clamp((now-entryStart)/190f,0,1);
+                if(t>=1)entry=null;else display=display.EnterFrom(entry,t);
+            }
+            lastPose=display.HasBody&&!display.Has("roll")&&display.Reach<.25f?display:null;
             return display;
         }
         if(next is {Driven:true})
@@ -417,6 +495,7 @@ public sealed class CatTransition
         // cross-fade here would drag a seated body through the ledge or
         // interpolate between an inverted limb and a grounded one.
         if(next==null||current==null||current.Has("outing")||next.HasBody!=current.HasBody||!next.HasBody||
+            (next.Comic?.Gesture=="boxNap"&&next.Reach>.3f)||
             (id=="探头中"&&mode!=id)||
             (id=="扒鱼"&&(mode!=id||next.Has("recoil")||current.Has("recoil"))))
         {

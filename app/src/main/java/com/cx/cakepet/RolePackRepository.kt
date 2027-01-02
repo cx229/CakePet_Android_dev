@@ -37,7 +37,7 @@ fun buildSpritePack(ctx: android.content.Context, packId: Int): SpritePack {
 }
 
 /** 读取某包 modes.jsonc 的「包级元数据」并覆盖到 Skeleton；解析失败回退 Skeleton（默认 0/false/默认图）。 */
-fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource): SpritePack {
+fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource, instance:String?=null): SpritePack {
     val skeleton = SpritePack(
         id = base, base = base, source = source,
         resolve = { "$base/$it" }, configPath = "$base/modes.jsonc"
@@ -49,7 +49,9 @@ fun loadPackMeta(ctx: android.content.Context, base: String, source: RoleSource)
         }
     } catch (_: Exception) { return skeleton }
     val root = try { parseJsonc(raw).also { RolePackMigration.migrate(it); PackSpace.normalize(it) } } catch (_: Exception) { return skeleton }
-    return packFromManifest(skeleton, root)
+    if(instance==null)return packFromManifest(skeleton,root)
+    val resolved=RoleLook130.project(ctx,instance,base,root)
+    return packFromManifest(skeleton,resolved).copy(runtimeManifest=resolved)
 }
 
 /** Modern previews dispatch authored events directly. Building every legacy
@@ -125,8 +127,8 @@ private fun parseStringArray(root: JSONObject, field: String): List<String> {
  * 按角色描述符构建精灵包：FILES（用户上传）直接用 rootPath 走私有存储；
  * ASSETS（预装）走包 id 映射 [PRESET_PACKS]。
  */
-fun buildSpritePackForRole(ctx: android.content.Context, role: RoleDescriptor): SpritePack =
-    if (role.source == RoleSource.FILES) loadPackMeta(ctx, role.rootPath, RoleSource.FILES)
+fun buildSpritePackForRole(ctx: android.content.Context, role: RoleDescriptor, instance:String?=null): SpritePack =
+    if (role.source == RoleSource.FILES) loadPackMeta(ctx, role.rootPath, RoleSource.FILES, instance)
     else buildSpritePack(ctx, role.packId)
 
 /**

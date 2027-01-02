@@ -92,7 +92,7 @@ internal class LookSelection {
         }
     }
 }
-private fun JSONObject.child(key:String) = optJSONObject(key) ?: JSONObject().also { put(key,it) }
+
 private fun JSONObject.list(key:String) = optJSONArray(key) ?: JSONArray().also { put(key,it) }
 private fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
 private fun JSONObject.cloneJson() = JSONObject(toString())
@@ -101,7 +101,7 @@ internal class LookStudio(
     private val host: RolePackEditorActivity,
     private val packId: String,
     private val dir: File,
-    private val pictures:Map<String,File>,
+    private val pictures:MutableMap<String,File>,
     private val read: () -> JSONObject,
     private val update: (JSONObject) -> Unit,
     private val references:(String)->List<String>,
@@ -660,8 +660,95 @@ internal class LookStudio(
         }
     }
     private val library by lazy { host.getSharedPreferences("studio-"+packId,0) }
+    private fun borrow(){
+        if(staged || sampling){note("请先结束试穿");return}
+        host.lifecycleScope.launch {
+            val sources=withContext(Dispatchers.IO){RoleStore.getUserRoles(host).filter{it.id!=packId}}
+            val names=palettes.ids()
+            ui.sheet("从素材包借用"){dialog,_,list->
+                val search=EditText(host).apply{hint="搜索素材包或预装形象";setSingleLine()}
+                list.addView(search)
+                val result=box(true)
+                list.addView(result)
+                fun show(query:String){
+                    result.removeAllViews()
+                    fun choice(name:String,dir:File?,load:()->JSONObject){
+                        if(!name.contains(query,true))return
+                        result.addView(ui.chip(name){
+                            dialog.dismiss()
+                            host.lifecycleScope.launch {
+                                val source=withContext(Dispatchers.IO){runCatching(load).getOrNull()}
+                                if(source?.optJSONObject("appearance")==null){note("此素材包没有可借用的骨骼形象");return@launch}
+                                borrowPart(name,dir,source)
+                            }
+                        },-1,px(46))
+                    }
+                    for(s in sources){
+                        val directory=RolePackEditing.dir(host,s.rootPath)
+                        choice(s.displayName,directory){parseJsonc(File(directory,"modes.jsonc").readText())}
+                    }
+                    for(n in names)choice("预装 · "+n,null){JSONObject().also{RigPresets.apply(host,it,n)}}
+                }
+                search.doAfterTextChanged{show(it.toString().trim())}
+                show("")
+            }
+        }
+    }
+    private fun borrowPart(name:String,directory:File?,source:JSONObject){
+        val other=source.obj("appearance")
+        val eyeKeys=listOf("eyes","irisColor","pupilColor","gradientEyes","irisTop","eyeStyle","eyeFill","eyeRimColor","eyeLineColor","eyeAccentColor","highlightColor")
+        val wearKeys="bow earTag visor shades scarf bell stars dragonHorns crownHorns cloudEarring tasselCollar goldGuard fireflyClip goldRibbon nightFlower moonHook petalCollar iceFlower starPatch rubyDrop starCollar brassRing songHalo featherWings starCape rangerHat crescentCollar jadeBeads windCharm knotCharm silkHat trailScarf wrapPaw wrapTail wrapColor".split(" ")
+        val custom=EngineRegistry.objects(other.optJSONArray("attachments"))+EngineRegistry.objects(source.optJSONArray("wardrobe"))
+        val foods=FoodArt.selected(source).ifEmpty { listOf(FoodArt.defaultArt(source)) }.filter{it in FoodArt.stock || FoodArt.image(source,it)!=null}
+        val choices=mutableListOf<Pair<String,()->Unit>>()
+        fun borrowFields(title:String,keys:List<String>){
+            if(keys.none(other::has))return
+            choices.add(title to {
+                edit { root->selection.patches(root).forEach{patch->
+                    val copy=other.deep()
+                    for(k in keys)if(copy.has(k))patch.put(k,copy.get(k)) else if(keys===eyeKeys)patch.remove(k)
+                    patch.child("borrowedFrom").put(title,name)
+                }}
+            })
+        }
+        borrowFields("眼睛与配色",eyeKeys)
+        borrowFields("预装装扮",wearKeys)
+        fun copyFile(path:String,done:(String)->Unit){
+            if(directory==null||path.isBlank()){note("没有找到图片");return}
+            host.lifecycleScope.launch{
+                val temp=withContext(Dispatchers.IO){runCatching{
+                    val file=File(directory,path).canonicalFile
+                    require(file.toPath().startsWith(directory.canonicalFile.toPath()) && file.isFile &&
+                        file.extension.equals("png",true) && file.length() in 1L..16777216L)
+                    File.createTempFile("look-",".png",host.cacheDir).also{file.copyTo(it,true)}
+                }.getOrNull()}
+                if(temp==null){note("图片不可用");return@launch}
+                val key="look-"+UUID.randomUUID()+".png"
+                pictures[key]=temp
+                done(key)
+            }
+        }
+        for((i,prop) in custom.withIndex())choices.add("挂件 · "+prop.optString("mount","装饰")+" "+(i+1) to {
+            fun install(path:String?){
+                if((form.optJSONArray("attachments")?.length() ?: 0)>=24){note("最多 24 个挂件");return}
+                val item=prop.deep().put("uid",UUID.randomUUID().toString()).put("borrowedFrom",name)
+                if(path!=null)item.put("res",path)
+                edit {it.child("appearance").list("attachments").put(item)}
+            }
+            if(prop.has("res"))copyFile(prop.optString("res"),::install) else install(null)
+        })
+        for(id in foods)choices.add("食物 · "+FoodArt.label(host,source,id) to {
+            if(id in FoodArt.stock)edit {root->
+                val data=root.child("appearance")
+                val all=(FoodArt.selected(root).ifEmpty{listOf(FoodArt.defaultArt(root))}+id).distinct()
+                data.put("foodChoices",JSONArray(all)).put("foodChoice",id)
+            } else copyFile(FoodArt.image(source,id)?.optString("res").orEmpty(),::addFood)
+        })
+        if(choices.isEmpty())note("没有可借用的部件")
+        else pick(name+" · 挂件与食物用于整个形象",choices.map{it.first}){choices[it].second()}
+    }
     private fun lookMenu(){
-        pick("形象选项",listOf("保存为新形象",if(baseOnly)"退出基础对照" else "查看基础形象",if(enabled)"停用骨骼动画" else "启用骨骼动画")){i->
+        pick("形象选项",listOf("保存为新形象",if(baseOnly)"退出基础对照" else "查看基础形象",if(enabled)"停用骨骼动画" else "启用骨骼动画","从素材包借用")){i->
             when(i) {
                 0->{
                     val input=EditText(host).apply{hint="形象名称";setSingleLine()}
@@ -675,6 +762,7 @@ internal class LookStudio(
                         }.setNegativeButton("取消",null).show()
                 }
                 1->{baseOnly=!baseOnly;changed()}
+                3->borrow()
                 else->{
                     if(enabled && rawImages().isEmpty()){note("请先添加图片动画作为备用");return@pick}
                     edit {it.child("appearance").put("skeletonEnabled",!enabled)}
@@ -896,7 +984,7 @@ internal class LookStudio(
         val copy=modes.shallow()
         for(name in changedModes())copy.put(name,modes.getJSONObject(name).deep())
         if(tab==2)doc.optJSONArray("wardrobe")?.let {next.put("wardrobe",JSONArray(it.toString()))}
-        if(tab==4)doc.optJSONArray("foodImages")?.let {next.put("foodImages",JSONArray(it.toString()))}
+        doc.optJSONArray("foodImages")?.let {next.put("foodImages",JSONArray(it.toString()))}
         return next.put("modes",copy)
     }
     private val defaults=linkedMapOf<String,()->Unit>()
@@ -1076,6 +1164,28 @@ internal class LookStudio(
                 }}
             }
         })
+        heading("耳朵、面纹与四肢","单选外形，装扮可以叠加",open=false)
+        fun choice(name:String,key:String,values:String,titles:String){
+            val codes=values.split(" ")
+            val options=titles.split(" ")
+            val index=codes.indexOf(current.optString(key)).coerceAtLeast(0)
+            details.addView(button(name+" · "+options[index]+"  ▾"){
+                pick(name,options){n->
+                    if(n==0)edit{r->selection.patches(r).forEach{it.remove(key)}}
+                    else field(key,codes[n])
+                }
+            },-1,px(42))
+        }
+        choice("脸部轮廓","faceContour"," normal round","跟随皮套 常规 圆润")
+        choice("脸颊毛","cheekFur"," smooth wolf trailblazer robin ranger mint","跟随皮套 平滑 狼咪 开拓者 歌羽 牛仔 薄荷")
+        choice("下巴","chinStyle"," none oval arc wide point wave","跟随皮套 无 椭圆 圆弧 加宽 尖角 波浪")
+        choice("胡须","whiskers"," none wolf coffee caramel xiao wanderer","跟随皮套 无 狼咪 咖啡 焦糖 魈 流浪者")
+        choice("额纹","forehead"," none gem zigzag brows","跟随皮套 无 宝石 折线 眉纹")
+        choice("内耳","innerEar"," plain pink wolf coffee firefly mint robin ranger trailblazer xiao wanderer","跟随皮套 素色 粉色 狼咪 咖啡 萤光 薄荷 歌羽 牛仔 开拓者 魈 流浪者")
+        choice("胸前花纹","chestStyle"," none oval","跟随皮套 无 椭圆")
+        choice("爪部花纹","pawStyle"," none tint sock","跟随皮套 无 着色 短袜")
+        choice("尾尖","tipStyle"," pale short angular","跟随皮套 浅色 短尾尖 折角")
+        swatches(mapOf("innerEarColor" to "内耳主色","innerEarAccentColor" to "内耳点缀","pawColor" to "爪部","chestColor" to "胸口"))
         val pattern=current.optString("pattern","plain")
         val style=current.optString("stripeStyle",if(base=="wolf")"fine" else "wide")
         val items=listOf("plain","tabby","tabby","spots","mask")
@@ -1105,6 +1215,12 @@ internal class LookStudio(
         val style=current.optString("eyeStyle",current.optString("faceStyle"))
         val keys=listOf("","yuan","nuomi","yue","snow","wolf","coffee","firefly","bicolor","song","ranger","crimson","marchStar","amber","indigo","storybook","ring","stelle","caelus")
         val names=listOf("圆眼","弯弯眼","红边眼","双红边眼","水光眼","平顶眼","椭圆眼","萤光眼","双色半睁眼","歌羽眼","暮红眼","绯夜眼","冰晶星瞳","魈 · 琥珀眼","流浪者 · 靛蓝眼","童话猫 · 圆眼","克猫猫 · 环眼","星 · 金瞳","穹 · 金瞳")
+        heading("嘴型","跟随动作或独立指定",open=false)
+        ui.grid(details,listOf("auto" to "自动","hidden" to "隐藏","smile" to "微笑").map{(k,label)->
+            ui.chip(label,current.optString("mouthStyle")==k){field("mouthStyle",k)}
+        },3)
+        swatches(mapOf("mouthColor" to "嘴部颜色"))
+        restore("嘴型",listOf("mouthStyle","mouthColor"))
         heading("基础眼型",names[keys.indexOf(style).coerceAtLeast(0)],open=false)
         ui.grid(details,names.mapIndexed {i,name->
             sampleTile(name,"eye"+i,keys[i]==style,true,trialChange={it.put("eyeStyle",keys[i]).put("visor",false).put("shades",false).put("starPatch",false)}){field("eyeStyle",keys[i])}
@@ -1323,6 +1439,17 @@ internal class LookStudio(
         adjust("x","水平位置",-32,32,0);adjust("y","垂直位置",-36,36,0)
         adjust("tears","泪光",0,100);adjust("shine","高光",0,150)
         group=null
+        details.addView(button("交换左右眼"){
+            edit {root->sel.owners(root).forEach {owner->
+                val data=sel.eyeOwner(owner).child("eyes")
+                val l=data.optString("left",leftType)
+                val r=data.optString("right",if(data.optBoolean("independent"))rightType else l)
+                val lv=data.optJSONObject("leftValues") ?: leftValues
+                val rv=data.optJSONObject("rightValues") ?: rightValues
+                data.put("independent",true).put("left",r).put("right",l)
+                    .put("leftValues",rv.cloneJson()).put("rightValues",lv.cloneJson())
+            }}
+        },-1,px(42))
         row(details,button(if(split)"复制双眼" else "复制表情"){copied=eye.cloneJson();note("已复制表情")},button(if(split)"粘贴双眼" else "粘贴表情"){
             val data=copied ?: return@button note("请先复制表情")
             edit { root->sel.owners(root).forEach { owner->sel.eyeOwner(owner).put("eyes",data.cloneJson()) } }
@@ -1407,7 +1534,7 @@ internal class LookStudio(
             mapOf("bell" to "红绳铃铛","bow" to "蝴蝶结","goldRibbon" to "金色领结","tasselCollar" to "流苏项圈","scarf" to "围巾","petalCollar" to "红花翻领","starCollar" to "星形项圈","starCape" to "星形披肩","crescentCollar" to "红月领饰",
                 "jadeBeads" to "降魔珠链","windCharm" to "青绿项圈","knotCharm" to "红绳金羽","trailScarf" to "开拓者围巾"),
             emptyMap(),mapOf("pads" to "肉垫","goldGuard" to "护手","wrapPaw" to "绷带"),
-            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("brushTail" to "蓬松尾型","glowTail" to "萤光尾纹","cloudTail" to "云纹尾巴","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
+            mapOf("jadeScales" to "龙鳞","featherWings" to "羽翼"),mapOf("jadeStreak" to "青玉尾纹","indigoTail" to "靛紫渐变","brushTail" to "蓬松尾型","glowTail" to "萤光尾纹","cloudTail" to "云纹尾巴","whiteTip" to "白色尾尖","lilacTail" to "淡紫尾纹","brassRing" to "黄铜尾环","seafoamTail" to "薄荷尾纹","jadeTail" to "青尾","wrapTail" to "绷带","stars" to "星星"),emptyMap()
         )[category]
         val custom=customOutfit||switches.isEmpty()
         val sources=box()

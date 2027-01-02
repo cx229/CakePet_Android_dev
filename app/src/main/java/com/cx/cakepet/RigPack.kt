@@ -119,7 +119,7 @@ internal class RigPack(
 
     private fun request(op: Int, name: String): ByteBuffer {
         val bytes = name.toByteArray()
-        return buffer(16 + bytes.size + if (op == 1 || op == 7) 0 else 48)
+        return buffer(16 + bytes.size + if (op == 1 || op == 7) 0 else if(op==2)56 else 48)
             .putLong(id).putInt(op).putInt(bytes.size).put(bytes)
     }
 
@@ -140,9 +140,9 @@ internal class RigPack(
 
     fun render(res: String, player: Long = nextId(), age: Long = 0, delay: Long = 120,
                x: Double = 0.0, facing: Int = 1, flight: Float = -1f,
-               now: Long = SystemClock.uptimeMillis(), overlay: Boolean = false): Bitmap? =
+               now: Long = SystemClock.uptimeMillis(), overlay: Boolean = false, gazeX:Float=0f, gazeY:Float=0f): Bitmap? =
         runCatching { draw(RigModes.name(res), RigModes.index(res), player, age, delay, x,
-            facing, flight, now, if (overlay) 3 else 2) }
+            facing, flight, now, if (overlay) 3 else 2,gazeX=gazeX,gazeY=gazeY) }
             .onFailure { Log.e("CakeRig", "绘制失败 $res", it) }.getOrNull()
 
     fun inspect(res:String, points:MutableMap<Int,FloatArray>, player:Long=nextId(),
@@ -151,10 +151,11 @@ internal class RigPack(
             SystemClock.uptimeMillis(),(if(overlay)9 else 8)+(if(still)2 else 0),points)
 
     private fun draw(name: String, frame: Int, player: Long, age: Long, delay: Long, x: Double,
-                     facing: Int, flight: Float, now: Long, op: Int, points:MutableMap<Int,FloatArray>?=null): Bitmap? {
+                     facing: Int, flight: Float, now: Long, op: Int, points:MutableMap<Int,FloatArray>?=null,gazeX:Float=0f,gazeY:Float=0f): Bitmap? {
         renders.incrementAndGet()
         val input = request(op, name).putLong(player).putInt(frame).putInt(age.toInt())
             .putInt(delay.toInt()).putLong(now).putDouble(x).putInt(facing).putFloat(flight).putInt(side)
+        if(op==2)input.putFloat(gazeX).putFloat(gazeY)
         val out = if (op == 4) nested.get()!! else scratch.get()!!
         val length = call(input, out)
         if (length <= 0) return null

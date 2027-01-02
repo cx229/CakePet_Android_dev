@@ -30,7 +30,7 @@ public readonly record struct CatLayer(string Kind,string Mount,float Phase,int 
             "wait"=>"左耳","pat"=>"头顶","feed" or "catch"=>"嘴巴","joy" or "shake"=>"头",
             "roll"=>"重心",_=>"场景"},time,1)];
     }
-    public static readonly string[] Mounts=["头顶","头","左耳","右耳","嘴巴","脖子","左前爪","右前爪","尾尖","重心","场景"];
+    public static readonly string[] Mounts=["头顶","头","左耳","右耳","嘴巴","脖子","左前爪","右前爪","尾尖","重心","场景","背部"];
     internal static CatLayer[] Blend(CatLayer[] a,CatLayer[] b,float u)
     {
         if(b.Length==0||a.Length==0)return b;

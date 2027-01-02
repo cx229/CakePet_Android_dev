@@ -1,6 +1,5 @@
 using System.Drawing;
 
-
 namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface
@@ -31,7 +30,7 @@ internal sealed partial class CatSurface
         using var edge=Stroke(look.Line,7);
         for(int side=-1;side<=1;side+=2)
         {
-            PointF H(float x,float y)=>At(5,side*(56+x)+pose.Yaw*16,y-109+pose.HeadPitch*7);
+            PointF H(float x,float y)=>Crown(side*(56+x)+pose.Yaw*16,y-109+pose.HeadPitch*7);
             using var horn=new GraphicsPath();
             horn.AddBezier(H(-4,3),H(-12,-3),H(-26,-24),H(-18,-32));
             horn.AddBezier(H(-18,-32),H(-14,-36),H(-8,-28),H(-4,-25));

@@ -79,9 +79,30 @@ class PetView @JvmOverloads constructor(
         automaticForageAllowed() && forageActive && !flying &&
         canTriggerInteraction() && configuredVisible && movementTarget == null
 
-    internal fun isFoodRefreshSuppressed() = configuredEngine?.isRestricted("food.refreshSuppress") == true
+    internal fun isFoodRefreshSuppressed() = configuredEngine?.isRestricted("food.refreshSuppress") == true ||
+        imageManager.functionConfig?.optJSONObject("_settings")?.optBoolean("autoFeed",true)==false
     private fun isAutoForageSuppressed() = configuredEngine?.isRestricted("food.forageSuppress") == true
-    private fun automaticForageAllowed() = autoForage && !isAutoForageSuppressed() && !useStaticPool && !physics.isSnapped
+    private var fullUntil=0L
+    private var decideFoodAt=0L
+    private var hungry=true
+    private var lastHuntFlight=0L
+    private var landingGoal:Pair<Float,Float>?=null
+    private var nextCompany=0L
+    private var nextResponse=0L
+    private var travelDeadline=0L
+    private var inviteAfter=0L
+    private fun interest(key:String,fallback:Double)=imageManager.functionConfig?.optJSONObject("_params")?.optDouble(key,fallback) ?: fallback
+    private fun autoInterest():Boolean {
+        if(foodQueryObjects.isEmpty() || configuredForageTarget!=null || foodQueryObjects.any{it["held"]==true})return true
+        val clock=SystemClock.elapsedRealtime()
+        if(clock<fullUntil)return false
+        if(clock>=decideFoodAt){
+            decideFoodAt=clock+3500
+            hungry=kotlin.random.Random.nextDouble()<interest("appetite",1.0)
+        }
+        return hungry
+    }
+    private fun automaticForageAllowed() = autoForage && autoInterest() && !isAutoForageSuppressed() && !useStaticPool && !physics.isSnapped
     private fun atForageGravityEdge(): Boolean = when(gravityDir) {
         1 -> physics.x <= physics.minX+4f
         2 -> physics.x >= physics.maxX-4f
@@ -150,7 +171,29 @@ class PetView @JvmOverloads constructor(
         val x=(food["x"] as Number).toFloat()
         val y=(food["y"] as Number).toFloat()
         if(displayRect().contains(x,y)) return false
+        val plan=imageManager.functionConfig?.optJSONObject("_settings")
+        val policy=plan?.optString("forageStrategy","free") ?: "free"
+        val now=SystemClock.elapsedRealtime()
+        if(plan!=null && policy!="free"){
+            val unit=interactionRect().width().coerceAtLeast(1f)
+            val distance=kotlin.math.hypot(x-physics.x,y-physics.y)
+            if(distance < unit*plan.optDouble("forageMinDistance",1.0) ||
+                now-lastHuntFlight<1000*plan.optDouble("forageLeapInterval",3.0))return false
+            if(policy=="far" && foodRouteDistance(x,y)<3*unit)return false
+            val nearby=roleQueryObjects.count { fact ->
+                val v=fact["object"] as? PetView
+                val goal=v?.landingGoal
+                goal!=null && v.forageFlight && v.flying &&
+                    kotlin.math.hypot(goal.first-x,goal.second-y)<=unit*plan.optDouble("forageLandingRange",1.0)
+            }
+            if(nearby>0 && (policy=="avoid" || nearby>=plan.optInt("forageLandingLimit",2) ||
+                kotlin.random.Random.nextDouble()>.35)){
+                forageLeapApproved=false
+                return false
+            }
+        }
         startLeapFlight("", x to y, forForage = true)
+        if(forageFlight && flying){landingGoal=x to y;lastHuntFlight=now}
         return forageFlight && flying
     }
 
@@ -355,6 +398,50 @@ class PetView @JvmOverloads constructor(
     internal fun greetingEnabled()=configuredEngine?.canGreet()==true
     internal fun greetingReady()=configuredVisible && canTriggerInteraction() && !hasEngineReaction() &&
         !imageManager.isPlayingForced() && !forageActive && !isFoodLureAnimation()
+    private fun partner(event:String,other:PetView,action:String="",position:String=""){
+        val facts=roleQueryObjects.firstOrNull{it["object"]===other} ?: return
+        val data=mutableMapOf<String,Any?>("role" to facts,"action" to action,"position" to position)
+        facts.forEach { (k,v)->data["role.$k"]=v }
+        dispatchFunctionEvent(event,data)
+    }
+    private fun joined(kind:String)=imageManager.functionConfig?.optJSONObject("functions")?.let { f ->
+        f.keys().asSequence().any { val entry=f.optJSONObject(it)
+            entry?.optString("invitation")==kind && entry.optBoolean("enabled",true) }
+    }==true
+    internal fun invite(now:Long){
+        if(now<inviteAfter || now<nextCompany || roleQueryObjects.isEmpty())return
+        inviteAfter=now+kotlin.random.Random.nextLong(6000,12000)
+        if(!greetingReady() || movementTarget!=null || physics.isSnapped ||
+            kotlin.random.Random.nextDouble()>=interest("company",0.0))return
+        val walk=kotlin.random.Random.nextDouble()<interest("parade",.45)
+        val kind=if(walk)"walk" else "meet"
+        if(!joined(kind))return
+        val others=roleQueryObjects.mapNotNull{ f->
+            val v=f["object"] as? PetView ?: return@mapNotNull null
+            val gap=(f["distance"] as? Number)?.toDouble() ?: return@mapNotNull null
+            v.takeIf{now>=v.nextCompany && v.joined(kind) && v.greetingReady() && !v.physics.isSnapped &&
+                v.movementTarget==null && f["inActivityRange"]==true &&
+                gap<=minOf(interest("companyRange",3.0),v.interest("companyRange",3.0))}
+        }.take(2)
+        if(others.isEmpty())return
+        val event=if(walk)"role.stroll" else "role.meet"
+        fun PetView.rest(){nextCompany=now+(interest("companyRest",30.0)*1000).toLong()}
+        rest();partner(event,others.first(),position="lead")
+        var leader=this
+        for(v in others){
+            v.rest();v.partner(event,leader,position="join")
+            if(walk)leader=v
+        }
+    }
+    private fun notifyPartners(action:String){
+        val now=SystemClock.elapsedRealtime()
+        for(f in roleQueryObjects){
+            val v=f["object"] as? PetView ?: continue
+            if(now<v.nextResponse || !v.greetingReady() || v.movementTarget!=null)continue
+            v.nextResponse=now+1300
+            v.partner("role.observed",this,action)
+        }
+    }
     internal fun greet(other:PetView) {
         val facts=roleQueryObjects.firstOrNull { it["object"]===other } ?: return
         val data=mutableMapOf<String,Any?>("pairedGreeting" to true,"role" to facts,"range" to 1.0,"unit" to "rw")
@@ -430,7 +517,7 @@ class PetView @JvmOverloads constructor(
         movementDistanceUnit=distanceUnit; movementSpeedUnit=speedUnit
     }
 
-    private fun stopTargetMovement() { movementTarget = null; movementPosition=null; lastMovementTarget=null }
+    private fun stopTargetMovement() { travelDeadline=0; movementTarget = null; movementPosition=null; lastMovementTarget=null }
     private fun finishTargetMovement(reached:Boolean,target:Map<String,Any?>?) {
         val obj=target ?: lastMovementTarget
         stopTargetMovement()
@@ -459,6 +546,7 @@ class PetView @JvmOverloads constructor(
     private fun updateTargetMovement(dt: Float) {
         targetMovedThisTick = false
         val identity = movementTarget ?: return
+        if(travelDeadline>0 && SystemClock.elapsedRealtime()>=travelDeadline){finishTargetMovement(false,null);return}
         val target = if(movementSource=="position") positionTarget() else (if (movementSource == "role") roleQueryObjects else foodQueryObjects).firstOrNull { it["object"] === identity }
         if (target == null || !configuredVisible || !canTriggerInteraction() || physics.isSnapped || useStaticPool || target["inActivityRange"] != true) {
             finishTargetMovement(false,target); return
@@ -577,6 +665,13 @@ class PetView @JvmOverloads constructor(
     }
     internal fun dispatchFunctionEvent(event: String, payload: Map<String, Any?> = emptyMap()) {
         configuredEngine?.dispatch(event, payload)
+        when(event){
+            "food.consumed"->{
+                fullUntil=SystemClock.elapsedRealtime()+(interest("satiety",0.0)*1000).toLong()
+                notifyPartners(event)
+            }
+            "input.dragStart","physics.rollEntered","physics.leapLanded","physics.throwEnded","input.tap"->notifyPartners(event)
+        }
     }
 
     internal fun executeTargetActions(event: String, payload: Map<String, Any?>, actions: org.json.JSONArray, sameMaterial: Boolean) {
@@ -594,6 +689,8 @@ class PetView @JvmOverloads constructor(
             val registry = EngineRegistry()
             registry.event("role.instanceCreated"); registry.event("config.changed")
             registry.event("input.clicks")
+            registry.event("input.tap")
+            registry.event("role.observed");registry.event("role.meet");registry.event("role.stroll")
             registry.event("input.holdReached")
             registry.event("input.holdReleased")
             registry.event("time.minute")
@@ -665,7 +762,10 @@ class PetView @JvmOverloads constructor(
                 val t = liveTarget(c.value(a.opt("target"))) ?: return@action
                 faceTarget((t["relativeX"] as Number).toFloat(), (t["relativeY"] as Number).toFloat())
             }
-            registry.action("movement.approach") { a,c -> startTargetMovement(c.value(a.opt("target")), false, c.number(a.opt("distance")) ?: 0.5, c.number(a.opt("speed")) ?: 1.0,a.optString("distanceUnit","rw"),a.optString("speedUnit","rw/s")) }
+            registry.action("movement.approach") { a,c ->
+                val limit=a.optLong("durationMs",0).coerceIn(0,60000)
+                travelDeadline=if(limit>0)SystemClock.elapsedRealtime()+limit else 0
+                startTargetMovement(c.value(a.opt("target")), false, c.number(a.opt("distance")) ?: 0.5, c.number(a.opt("speed")) ?: 1.0,a.optString("distanceUnit","rw"),a.optString("speedUnit","rw/s")) }
             registry.action("movement.retreat") { a,c -> startTargetMovement(c.value(a.opt("target")), true, c.number(a.opt("distance")) ?: 2.0, c.number(a.opt("speed")) ?: 1.0,a.optString("distanceUnit","rw"),a.optString("speedUnit","rw/s")) }
             registry.action("movement.targetStop") { _,_ -> stopTargetMovement() }
             registry.action("physics.leapTo") { a,c ->
@@ -986,6 +1086,7 @@ class PetView @JvmOverloads constructor(
         if(seconds>=longReleaseThreshold || holdThresholds.any { seconds>=it }) {
             cancelTapSequence(); dispatchFunctionEvent("input.holdReleased",mapOf("seconds" to seconds))
         } else {
+            if(tapCount==0)dispatchFunctionEvent("input.tap")
             tapCount++
             if(tapCount>=maxTapCount) flushTaps() else postDelayed(finishTaps,android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
         }
@@ -1827,7 +1928,7 @@ class PetView @JvmOverloads constructor(
                 flightSampleMs = 0L
                 syncCurrentBitmap()
             }
-            if (changed) {
+            if (changed || imageManager.hasPendingMotion()) {
                 // 帧偏移位移（对齐 PC anchor_pos += offset）：扒鱼这类一次性位移模式
                 // 每帧切换时把当前帧的 dx/dy 累加到物理坐标，实现单循环帧驱动位移。
                 // 镜像支持：图片资源朝右，flipX=true 时显示朝左，位移方向也需反向
@@ -1999,6 +2100,31 @@ class PetView @JvmOverloads constructor(
     }
 
     /** Snapshot the current frame and its geometry before publishing it. */
+    private var gazeX=0f
+    private var gazeY=0f
+    private var gazeTime=0L
+    private fun foodGaze(){
+        if(!forageActive && gazeX==0f && gazeY==0f)return
+        var x=0f
+        var y=0f
+        if(forageActive && imageManager.skeletal){
+            val box=displayRect()
+            val dx=forageTargetX-box.centerX()
+            val dy=forageTargetY-box.centerY()
+            val scale=maxOf(1f,kotlin.math.hypot(dx,dy),maxOf(box.width(),box.height())*.85f)
+            val angle=Math.toRadians(stateRotation.toDouble())
+            val c=kotlin.math.cos(angle).toFloat()
+            val s=kotlin.math.sin(angle).toFloat()
+            x=(dx*c+dy*s)*(if(stateFlip)-16f else 16f)/scale
+            y=(dy*c-dx*s)*13f/scale
+        }
+        val now=android.os.SystemClock.uptimeMillis()
+        val blend=1f-kotlin.math.exp(-(now-gazeTime).coerceIn(1,120)/105f)
+        gazeTime=now
+        gazeX+=(x-gazeX)*blend
+        gazeY+=(y-gazeY)*blend
+        if(!forageActive && kotlin.math.abs(gazeX)+kotlin.math.abs(gazeY)<.25f){gazeX=0f;gazeY=0f}
+    }
     private fun syncCurrentBitmap(notifyPosition: Boolean = true) {
         val oldSize = getBaseBitmapSize()
         val oldAnchor = getBaseAnchorScaled()
@@ -2007,9 +2133,10 @@ class PetView @JvmOverloads constructor(
         if (needsVisibleFrame) {
             imageManager.cancelRendering()
         } else {
+            foodGaze()
             imageManager.requestBitmap(physics.x.toDouble(), if (stateFlip) -1 else 1,
                 if (flying && leapTargetInited) kotlin.math.hypot(leapTargetX - physics.x, leapTargetY - physics.y) /
-                    kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f) { currentBitmap = it }
+                    kotlin.math.hypot(physics.vx, physics.vy).coerceAtLeast(1f) else -1f,gazeX,gazeY) { currentBitmap = it }
         }
         lastFrameW = fw
         lastFrameH = fh

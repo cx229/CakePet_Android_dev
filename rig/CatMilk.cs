@@ -1,6 +1,5 @@
 using System.Drawing;
 
-
 namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface

@@ -40,11 +40,18 @@ internal class IdleRhythm(private val random:Random=Random.Default) {
             phase=Phase.HOLD
         }
         if(phase==Phase.REST){
+            if(random.nextDouble()<plan.optDouble("againChance",0.0)){
+                valid("restModes").filter{it!=lastRest}.randomOrNull(random)?.let {lastRest=it;return Pick(it)}
+            }
             quiet=0
             if(!fullCycle)valid("wakeModes").randomOrNull(random)?.let { return Pick(it).also { phase=Phase.WAKE } }
         }
         if(phase==Phase.HOLD){
             if(!edge&&!wall&&mood > -7&&quiet>=plan.optLong("restAfterMs",90000L).coerceIn(1000,3600000)){
+                if(random.nextDouble()>=plan.optDouble("sleepChance",1.0)){
+                    quiet=0
+                    return Pick("静坐".takeIf(playable) ?: modes.first(),duration())
+                }
                 phase=Phase.REST
                 val rest=valid("restModes")
                 fullCycle=false
@@ -77,6 +84,11 @@ internal class IdleRhythm(private val random:Random=Random.Default) {
                 }
                 val quietModes=valid("quietModes")
                 if(!edge&&!wall&&mood==0.0&&quietModes.isNotEmpty()&&random.nextDouble()<0.4)choices=quietModes
+                val walks=valid("walkModes")
+                if(!edge && mood>=0 && plan.has("walkChance")){
+                    val prefer=random.nextDouble()<plan.optDouble("walkChance",.46)
+                    choices=choices.filter{(it in walks)==prefer}.ifEmpty { choices }
+                }
                 choices.filter { it!=lastAccent }.randomOrNull(random)?.let {
                     phase=Phase.ACCENT;lastAccent=it
                     return Pick(it)

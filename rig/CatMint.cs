@@ -89,7 +89,7 @@ internal sealed partial class CatSurface
         using var ruby=new SolidBrush(Color.FromArgb(197,9,67));
         using var facet=new SolidBrush(Color.FromArgb(255,101,141));
         g.DrawLine(metal,hook,Q(0,16));
-        g.FillEllipse(new SolidBrush(Color.Cornsilk),Box(hook,5,5));
+        g.FillEllipse(Brushes.Cornsilk,Box(hook,5,5));
         var stone=new[]{Q(0,10),Q(16,30),Q(0,61),Q(-16,30)};
         g.FillPolygon(ruby,stone);g.DrawPolygon(rim,stone);
         g.FillPolygon(facet,new[]{Q(0,18),Q(0,36),Q(-9,30)});

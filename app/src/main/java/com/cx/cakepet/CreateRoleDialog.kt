@@ -143,7 +143,47 @@ class CreateRoleDialog : DialogFragment(R.layout.dialog_create_role) {
         grid.scrollToPosition(if (key != null && next != null) items.indexOf(next) + 1 else 0)
     }
 
+    private var chosenProfile:String?=null
+    private var profileJob:Job?=null
     private fun choose(source: Source?) {
+        profileJob?.cancel()
+        chosenProfile=null
+        val button=label(R.id.create_profile)
+        button.visibility=View.GONE
+        if(!adding && source!=null){
+            val app=requireContext().applicationContext
+            profileJob=viewLifecycleOwner.lifecycleScope.launch{
+                val b=withContext(Dispatchers.IO){
+                    runCatching {
+                        val descriptor=source.pack
+                        val manifest=openPackResource(app,descriptor?.rootPath?:"baishu-rig",descriptor?.source?:RoleSource.ASSETS,"modes.jsonc")
+                        val doc=parseJsonc(requireNotNull(manifest).bufferedReader().use{it.readText()})
+                        Behavior130(doc,PortableRole.read(doc.obj("recommendedSettings")))
+                    }.getOrNull()
+                } ?: return@launch
+                if(b.choices.isEmpty())return@launch
+                val recommended=b.doc.obj("recommendedSettings").optString("ProfileId").takeIf{it in b.choices}
+                fun select(key:String,accept:Boolean=false){
+                    chosenProfile=if(accept)"recommended:"+key else key
+                    button.text=(if(accept)"推荐玩法  ·  " else "玩法  ·  ")+b.profiles.obj(key).optString("name",key)+"  ▾"
+                }
+                select(b.id,recommended!=null)
+                button.visibility=View.VISIBLE
+                button.setOnClickListener{
+                    val ui=StudioStyle(requireContext())
+                    ui.sheet("选择玩法"){dialog,_,list->
+                        if(recommended!=null)list.addView(ui.chip("采用作者推荐的玩法和设置",chosenProfile?.startsWith("recommended:")==true){
+                            select(recommended,true);dialog.dismiss()
+                        },-1,ui.dp(46))
+                        for(k in b.choices){
+                            val profile=b.profiles.obj(k)
+                            list.addView(ui.chip(profile.optString("name",k),k==chosenProfile){select(k);dialog.dismiss()},-1,ui.dp(46))
+                            list.addView(ui.label(profile.optString("note"),12,false,ui.subtle),-1,-2)
+                        }
+                    }
+                }
+            }
+        }
         val old = selected
         selected = source
         label(R.id.create_selection).text = source?.let { "已选 · ${it.name}" } ?: "请先添加素材包"
@@ -168,6 +208,7 @@ class CreateRoleDialog : DialogFragment(R.layout.dialog_create_role) {
 
     private fun submit() {
         val choice = selected ?: return
+        val selectedProfile=chosenProfile
         val typed = name.text.toString().trim()
         val abbr = short.text.toString().trim()
         if (adding) {
@@ -189,6 +230,15 @@ class CreateRoleDialog : DialogFragment(R.layout.dialog_create_role) {
                 val id = "inst_" + UUID.randomUUID().toString().replace("-", "")
                 try {
                     RoleStore.addHomeRole(app, HomeRoleInstance(id, pack.id, typed, abbr))
+                    Behavior130.load(app,id)?.let { (base,b) ->
+                        if(b.choices.isNotEmpty()){
+                            val state=if(selectedProfile?.startsWith("recommended:")==true)PortableRole.read(b.doc.obj("recommendedSettings"))
+                                else b.state.put("selected",selectedProfile ?: b.id)
+                            val profile=Behavior130(b.doc,state)
+                            kotlinx.coroutines.runBlocking{GameplayPanel.activate(app,id,profile)}
+                            Behavior130.store(app,id,base,state,refresh=false)
+                        }
+                    }
                 } catch (e: Exception) {
                     RoleStore.removeHomeRole(app, id)
                     throw e

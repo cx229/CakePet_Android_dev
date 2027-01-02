@@ -1,5 +1,4 @@
 using System.Drawing;
-
 using System.Text.Json;
 
 namespace CakePet.Windows.CursorRig;
@@ -79,7 +78,7 @@ internal sealed partial class CatSurface
         arm.AddBezier(Q(-4,44),Q(50,48),Q(49,-34),Q(48,-149));
         g.FillPath(fur,arm);
         if(look.TintedPaws)MintTip(arm,Q(0,16));
-        if(look.Wolf)WolfSock(arm,Q,1);
+        if(look.Socks)WolfSock(arm,Q,1);
         if(joint==13&&look.GoldGuard)GoldGuard(arm,Q,1,-39);
         else if(joint==13&&look.WrapPaw)Wrap(arm,(x,y)=>Q(x,y-41),1);
         Pads(joint,arm,paw,1);

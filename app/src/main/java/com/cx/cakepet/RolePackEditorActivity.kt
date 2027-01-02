@@ -1102,6 +1102,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
             pageManifest = loaded.second
             root = loaded.second.root
             importReport = loaded.third
+            if(intent.getBooleanExtra("initial_appearance",false))intent.getStringExtra("source_instance_id")?.let { role ->
+                RoleLook130.apply(root,Behavior130.read(applicationContext,role,id).obj("look"))
+                pageManifest=PageManifest(root)
+            }
             openInitialPage()
         }
     }
@@ -1890,6 +1894,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(18),px(8),px(18),px(16))}
             val dialog=com.google.android.material.bottomsheet.BottomSheetDialog(this)
             body.addView(ui.label("保存形象",18,true),-1,px(48))
+            if(role!=null)body.addView(ui.chip("仅保存到当前角色",true){dialog.dismiss();publishLook(null,true)},-1,px(47))
             body.addView(ui.chip("覆盖当前素材包",true){dialog.dismiss();publishLook(null)},-1,px(47))
             body.addView(ui.label(usage,12,false,ui.subtle),-1,px(36))
             body.addView(ui.chip("另存为新素材包"){
@@ -1909,6 +1914,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
         }
         val destinations=linkedMapOf<String,()->Unit>("功能" to {functions()},"动画" to {modes()},
             "图片" to {images()},"碎碎念" to {thinkingResources()},"基本信息" to {info()})
+        if(role!=null)destinations["玩法方案"]={
+            GameplayPanel(this,role).open()
+        }
         if(role!=null)destinations["角色设置"]={startActivity(Intent(this,SettingsActivity::class.java).putExtra("role_id",role))}
         val menu=ui.icon("more","功能、动画与角色设置"){
             optionsDialog("角色与素材包",destinations.keys.toList()){index->
@@ -1916,8 +1924,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
                 if(savingLook)return@optionsDialog
                 val open=destinations.getValue(name)
                 if(pendingLook){saveOptions();return@optionsDialog}
-                if(name=="角色设置"||role==null)open() else
-                    showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){open()}
+                if(name=="角色设置"||name=="玩法方案"||role==null)open() else
+                    showConfirmDialog(title="编辑共享素材",bodyHtml="修改会应用到使用此素材包的角色。",positiveText="继续"){
+                        root=RolePackEditing.prepareEditable(draft,id,root.optString("name"),persist=false)
+                        pageManifest=null
+                        open()
+                    }
             }
         }
         if(!cat){
@@ -1953,7 +1965,7 @@ open class RolePackEditorActivity : AppCompatActivity() {
             .also { it.attach(panel,publish,menu) }
     }
 
-    private fun publishLook(name: String?) {
+    private fun publishLook(name: String?,personal:Boolean=false) {
         if (savingLook) return
         val source = RoleRegistry.byId(id) ?: return
         val instance = intent.getStringExtra("source_instance_id")
@@ -1965,7 +1977,19 @@ open class RolePackEditorActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 check(lookRevision == RolePackEditing.revision(id)) { "素材包已更新，请重新打开形象" }
-                if (name == null) {
+                if(personal && instance!=null){
+                    val state=Behavior130.read(applicationContext,instance,id)
+                    val changes=withContext(Dispatchers.IO){
+                        val original=parseJsonc(File(draft,"modes.jsonc").readText())
+                        files.forEach { (path,file)->
+                            require(path.matches(Regex("look-[a-f0-9-]+[.]png")))
+                            val target=File(draft,path)
+                            if(!target.exists())file.copyTo(target)
+                        }
+                        RoleLook130.delta(original,snapshot)
+                    }
+                    Behavior130.store(applicationContext,instance,id,state.put("look",changes))
+                } else if (name == null) {
                     val tx=ResourceEdits(draft)
                     try {
                         files.forEach { (path,file) ->
@@ -1975,6 +1999,10 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         }
                         RolePackEditing.commit(this@RolePackEditorActivity, id, draft, snapshot, resourcesChanged = true)
                         tx.finish()
+                        if(instance!=null){
+                            val state=Behavior130.read(applicationContext,instance,id)
+                            if(state.remove("look")!=null)Behavior130.store(applicationContext,instance,id,state)
+                        }
                     } catch (e:Exception) { tx.rollback();throw e }
                 } else {
                     val app = applicationContext
@@ -1996,6 +2024,9 @@ open class RolePackEditorActivity : AppCompatActivity() {
                         finish()
                         return@launch
                     }
+                    val retained=Behavior130.read(app,instance,id)
+                    retained.remove("look")
+                    Behavior130.store(app,instance,next,retained,refresh=false)
                     id = next
                     intent.putExtra("role_id", next)
                     draft = RolePackEditing.dir(app, next)
@@ -3510,6 +3541,16 @@ open class RolePackEditorActivity : AppCompatActivity() {
             helpers()
             panel.addView(line,-1,-2)
         } else { playbackButton=null;frameSlider=null }
+        if(!linkedReadOnly)panel.addView(StudioStyle(this).chip(if(RigModes.skeletal(m))"漫画表现 · 睡姿 · 位移" else "位移方式"){
+            StudioStyle(this).comicPanel(m){cue,travel->
+                change{doc->
+                    val mode=doc.getJSONObject("modes").getJSONObject(key)
+                    mode.put("movement",travel.takeIf{it.isNotBlank()})
+                    mode.put("comic",cue.takeIf{it.length()>0})
+                }
+                showMode(key)
+            }
+        },-1,px(41))
         // The preview is moved into the RecyclerView header later in this method.
         // Start only after its final attachment; a tick during reparenting would
         // otherwise return early and leave an empty preview until manual replay.
@@ -6711,6 +6752,12 @@ open class RolePackEditorActivity : AppCompatActivity() {
         val previousScroll=if(screen=="functions") scroll.scrollY else 0
         section("功能", "functions")
         val functionStyle=StudioStyle(this)
+        if(!linkedMode)panel.addView(functionStyle.chip("玩法方案与设置页  ›",true){
+            Creator130(functionStyle,root){ data ->
+                change { it.put("version","1.30").put("behavior",data.getJSONObject("behavior")).put("functions",data.getJSONObject("functions")) }
+                v2Functions()
+            }.open()
+        },-1,px(46))
         val query=EditText(this).apply{
             contentDescription="搜索功能";hint="搜索功能、条件或动画";setSingleLine();textSize=14f
             background=studioShape(functionStyle.card,px(16),functionStyle.edge,px(1))

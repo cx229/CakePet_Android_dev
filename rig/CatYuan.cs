@@ -1,5 +1,4 @@
 using System.Drawing;
-
 using System.Numerics;
 
 namespace CakePet.Windows.CursorRig;
@@ -18,8 +17,8 @@ internal sealed partial class CatSurface
         {
             int sign=eye==8?-1:1;
             PointF L(float x,float y)=>At(eye,sign*x,y);
-            g.FillEllipse(blush,Box(L(35,42),37,35));
-            if(eye==9)g.FillEllipse(spot,Box(L(60,21),5.4f,5.4f));
+            if(look.Blush)g.FillEllipse(blush,Box(L(35,42),37,35));
+            if(look.Mole&&eye==9)g.FillEllipse(spot,Box(L(60,21),5.4f,5.4f));
         }
         g.Restore(state);
     }

@@ -9,8 +9,8 @@ internal sealed partial class CatSurface
     {
         var state=g.Save();
         g.SetClip(skin,CombineMode.Intersect);
-        using var inside=new SolidBrush(look.Mark);
-        using var edge=Stroke(look.Line,5);
+        using var inside=new SolidBrush(look.EarMain);
+        using var edge=Stroke(look.EarSecond,5);
         for(int j=6;j<=7;j++)
         {
             PointF E(float x,float y)=>At(j,j==6?x:-x,y);
@@ -72,7 +72,7 @@ internal sealed partial class CatSurface
 
     private void TrailScarf(List<PointF> rim)
     {
-        float show=1-Math.Clamp(pose.Flat+pose.Peek+pose.Dizzy,0,1);
+        float show=1-Math.Clamp(pose.Flat+pose.Peek+pose.Dizzy+pose.RestAmount/.62f,0,1);
         if(show<.03f)return;
         var center=V(rim[80]);
         var right=Unit(V(rim[76])-V(rim[84]));

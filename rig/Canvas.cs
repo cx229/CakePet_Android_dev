@@ -23,7 +23,7 @@ internal sealed class Pen(Color c,float width):Brush(c)
 }
 internal static class Brushes
 {
-    public static readonly Brush White=new(Color.White),Black=new(Color.Black),
+    public static readonly Brush Azure=new(Color.Azure),Cornsilk=new(Color.Cornsilk),White=new(Color.White),Black=new(Color.Black),
         HotPink=new(Color.HotPink),Gold=new(Color.Gold),SaddleBrown=new(Color.SaddleBrown),LemonChiffon=new(Color.LemonChiffon);
 }
 internal sealed class ColorBlend {public float[] Positions=[];public Color[] Colors=[];}
@@ -84,6 +84,11 @@ internal sealed class GraphicsPath(FillMode fill=FillMode.Alternate):Disposable
         }
     }
     public void AddEllipse(float x,float y,float w,float h){CloseFigure();AddArc(x,y,w,h,0,360);CloseFigure();}
+    public void AddRoundedRectangle(RectangleF r,SizeF radius){
+        float w=2*radius.Width,h=2*radius.Height;
+        AddArc(r.Left,r.Top,w,h,180,90);AddArc(r.Right-w,r.Top,w,h,270,90);
+        AddArc(r.Right-w,r.Bottom-h,w,h,0,90);AddArc(r.Left,r.Bottom-h,w,h,90,90);CloseFigure();
+    }
     public void AddEllipse(RectangleF r)=>AddEllipse(r.X,r.Y,r.Width,r.Height);
     public void Transform(Matrix m){
         for(int i=0;i<Nodes.Count;i++){
@@ -143,6 +148,18 @@ internal sealed class Graphics:Disposable
         }
         W.Write((int)p.Fill);W.Write(p.Nodes.Count);
         foreach(var n in p.Nodes){W.Write(n.Op);Pt(n.P);}
+    }
+    public void SetClip(RectangleF r,CombineMode mode){
+        using var p=new GraphicsPath();p.AddPolygon([new(r.Left,r.Top),new(r.Right,r.Top),new(r.Right,r.Bottom),new(r.Left,r.Bottom)]);SetClip(p,mode);
+    }
+    public void DrawRectangle(Pen b,float x,float y,float w,float h)=>FillRectangle(b,x,y,w,h);
+    public void DrawCurve(Pen b,PointF[] q){
+        using var p=new GraphicsPath();
+        PointF T(int i,float sign){
+            var a=q[Math.Max(i-1,0)];var c=q[Math.Min(i+1,q.Length-1)];
+            return new(q[i].X+(c.X-a.X)*sign/6,q[i].Y+(c.Y-a.Y)*sign/6);
+        }
+        for(int i=1;i<q.Length;i++)p.AddBezier(q[i-1],T(i-1,1),T(i,-1),q[i]);DrawPath(b,p);
     }
     public void SetClip(GraphicsPath p,CombineMode mode)=>Shape(p,null,mode==CombineMode.Intersect?4:5);
     public void FillPath(Brush b,GraphicsPath p)=>Shape(p,b);

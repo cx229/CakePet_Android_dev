@@ -6,17 +6,17 @@ internal sealed partial class CatSurface
 {
     // The neck is the origin. Both feed modes share the jaw mount, including
     // its vertical displacement when the cat looks up from the ledge.
-    private void DrinkPotion(PointF jaw,float phase,int swallow=0)
+    private void DrinkPotion(PointF jaw,float phase,bool swallow=false)
     {
         float approach=Math.Clamp(phase/.75f,0,1);
         float lift=Math.Clamp((phase-.55f)/.45f,0,1);
         var lip=Offset(jaw,Math.Min(264,839-jaw.X)*(1-approach),(-371-177*pose.Peek)*(1-approach));
         float angle=-12-77*lift;
         float fill=1-.25f*lift;
-        if(swallow>0)
+        if(swallow)
         {
-            angle=-94-6*swallow;
-            fill=swallow switch {1=>.52f,2=>.29f,_=>0};
+            angle=-94-6*pose.SwallowStep;
+            fill=pose.SwallowStep switch {1=>.52f,2=>.29f,_=>0};
         }
         Potion(lip,angle,.86f,fill);
     }
@@ -67,8 +67,8 @@ internal sealed partial class CatSurface
                 new(43,194),new(37,176),new(22,171),new(37,165)});
             g.FillEllipse(Brushes.White,7,181,10,10);
         }
-        g.FillRectangle(new SolidBrush(Color.Azure),-34,-4,68,17);
-        g.DrawPolygon(outline,[new(-34,-4),new(34,-4),new(34,13),new(-34,13)]);
+        g.FillRectangle(Brushes.Azure,-34,-4,68,17);
+        g.DrawRectangle(outline,-34,-4,68,17);
         g.Restore(state);
     }
 }

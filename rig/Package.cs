@@ -106,7 +106,7 @@ public sealed class RolePackage
                             var model=Models[res];var data=model.GetProperty("poses").GetProperty(pose);
                             if(CatPose.IsCat(model)){
                                 if(!keys.TryGetValue((res,pose),out var key))keys[(res,pose)]=key=CatPose.Read(data);
-                                frame.Cat=key.SetTrack(m,f,Appearance,wardrobe);
+                                frame.Cat=key.SetTrack(m,f,Appearance,wardrobe).WithComic(ComicTrack.Read(m));
                             }
                         }
                         frames.Add(frame);
@@ -125,6 +125,7 @@ public sealed class RolePackage
         if(!Modes.TryGetValue(mode,out var clip))return 0;
         if(SkeletalMotion.FromResource(clip.Frames[0].Resource)!=null)return 5;
         if(clip.Frames.All(f=>f.Cat==null))return 1;
+        if(clip.Frames.Any(f=>f.Cat?.Comic!=null))return 3;
         if(clip.Frames.Count==1&&clip.Frames[0].Cat?.Has("outing")==true)return 1;
         if(mode is "高兴-探头" or "摸头低落" or "摸头低落-探头" or "吸引落空" or "吸引落空-探头" ||
            clip.Frames.Any(f=>f.Cat is {} p&&(p.HasEyeCues||CatTemplates.NeedsClock(p.FrameLook,mode))))return 3;
@@ -165,7 +166,7 @@ public sealed class RolePackage
     }
 
     readonly Dictionary<long,CatTransition> players=new();
-    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false,Action<int,float[],float,float>? geometry=null,bool still=false)
+    public bool Render(long player,string mode,int index,int age,int duration,long now,double x,int facing,float flight,int side,bool overlay,bool child,bool sampled=false,Action<int,float[],float,float>? geometry=null,bool still=false,float gazeX=0,float gazeY=0)
     {
         if(!Modes.TryGetValue(mode,out var clip)||(uint)index>=clip.Frames.Count)return false;
         var f=clip.Frames[index];
@@ -188,6 +189,15 @@ public sealed class RolePackage
             if(flight>=0 && pose.Reach>.3f){
                 var landing=Math.Clamp(1-flight/.14f,0,1);
                 pose=pose.Flight(Math.Clamp(1-pose.Elapsed/215f,0,1)*(1-landing),landing);
+            }
+            if((gazeX!=0||gazeY!=0)&&!pose.Asleep&&!pose.HasEyeCues&&!pose.Has("outing")){
+                var spec=pose.Eyes??new EyeExpression("auto","auto","auto",1,1,1,0,0,0,0,1,1,1);
+                if(spec.Left is ("auto" or "normal" or "half")&&spec.Right is ("auto" or "normal" or "half")&&
+                   spec.X==0&&spec.Y==0&&spec.RightSettings is not {X:not 0} and not {Y:not 0}){
+                    var right=spec.RightSettings;
+                    pose=pose.WithEyes(spec with{X=gazeX,Y=gazeY,RightSettings=right==null?null:right with{X=gazeX,Y=gazeY}},
+                        pose.PreviousEyes,pose.EyeProgress);
+                }
             }
             CatSurface.Draw(pose,Appearance,side,1,overlay,child?null:this,geometry:geometry);
         }else if(SkeletalMotion.FromResource(f.Resource) is {} motion){

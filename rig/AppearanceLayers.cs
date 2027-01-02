@@ -38,7 +38,7 @@ public static class AppearanceLayers
                 {
                     var source=wardrobe?.OfType<JsonObject>().FirstOrDefault(a=>a["uid"]?.ToString()==id);
                     if(source==null)continue;
-                    found=source.DeepClone().AsObject();found["hidden"]=true;items.Add(found);
+                    found=source.DeepClone().AsObject();found["hidden"]=true;items.Add((JsonNode)found);
                 }
                 foreach(var (field,val) in delta)
                     if(field is "hidden" or "x" or "y" or "angle" or "width" or "mount" or "follow" or "z" or "start" or "duration" or "speed" or "loop" or "opacity" or "mirror")

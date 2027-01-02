@@ -1,5 +1,4 @@
 using System.Drawing;
-
 using System.Numerics;
 
 namespace CakePet.Windows.CursorRig;
@@ -17,7 +16,7 @@ internal sealed partial class CatSurface
         using var band=Stroke(Color.FromArgb(185,158,118),5);
         for(int sign=-1;sign<=1;sign+=2)
         {
-            PointF H(float x,float y)=>At(5,sign*(61+x)+18*pose.Yaw,y-92+pose.HeadPitch*6);
+            PointF H(float x,float y)=>Crown(sign*(61+x)+18*pose.Yaw,y-92+pose.HeadPitch*6);
             using var horn=new GraphicsPath();
             horn.AddBezier(H(-15,2),H(-24,-18),H(1,-31),H(-11,-67));
             horn.AddLine(H(-11,-67),H(1,-61));
@@ -181,8 +180,6 @@ internal sealed partial class CatSurface
         // shared edges to avoid two translucent seams across a moving tail.
         if(begin<50)
         {
-
-
             Span<int> opacity=stackalloc int[]{255,255,220,123,32,0};
             var band=new PointF[22];
             for(int link=begin/10;link<5;link++)
@@ -206,7 +203,6 @@ internal sealed partial class CatSurface
                     Color.FromArgb(opacity[link+1],look.Fur));
                 g.FillPolygon(tint,band);
             }
-
         }
     }
 }

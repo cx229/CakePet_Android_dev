@@ -10,8 +10,9 @@ internal sealed partial class CatSurface
         var state=g.Save();
         g.SetClip(skin,CombineMode.Intersect);
         using var mark=new SolidBrush(look.Mark);
-        using var earInk=Stroke(look.Xiao?look.Line:Color.FromArgb(219,157,163),4);
-        for(int j=6;j<=7;j++)
+        using var earFill=new SolidBrush(look.EarMain);
+        using var earInk=Stroke(look.EarSecond,4);
+        if(look.InnerEar is "xiao" or "wanderer")for(int j=6;j<=7;j++)
         {
             PointF E(float x,float y)=>At(j,j==6?x:-x,y);
             using var inner=new GraphicsPath();
@@ -20,15 +21,18 @@ internal sealed partial class CatSurface
             inner.AddLine(E(31,-8),E(6,-9));
             inner.AddLine(E(6,-9),E(10,1));
             inner.CloseFigure();
-            g.FillPath(mark,inner);
-            if(look.Wanderer)g.DrawBezier(earInk,E(-29,-25),E(-16,-24),E(-6,-17),E(2,-10));
+            g.FillPath(earFill,inner);
+            if(look.InnerEar=="wanderer")g.DrawBezier(earInk,E(-29,-25),E(-16,-24),E(-6,-17),E(2,-10));
         }
         var bridge=(bones[8].Translation+bones[9].Translation)*.5f;
         PointF M(float x,float y)=>P(bridge+Vector2.TransformNormal(new Vector2(x,y),bones[5]));
-        if(look.Xiao)
+        if(look.Forehead=="gem")
         {
             using var gem=new SolidBrush(Color.FromArgb(201,181,248));
             g.FillPolygon(gem,new[]{M(0,-115),M(15,-87),M(0,-58),M(-15,-87)});
+        }
+        if(look.Whiskers=="xiao")
+        {
             using var gleam=Stroke(look.Mark,5);
             for(int s=-1;s<=1;s+=2)
             {
@@ -36,12 +40,15 @@ internal sealed partial class CatSurface
                 g.DrawLine(gleam,M(141*s,78),M(170*s,78));
             }
         }
-        else
+        else if(look.Whiskers=="wanderer")
         {
             using var whisker=Stroke(look.Mark,4);
             for(int side=-1;side<=1;side+=2)
                 for(int k=-1;k<=1;k++)
                     g.DrawLine(whisker,M(135*side,60+9*k),M(171*side,57+13*k));
+        }
+        if(look.Forehead=="zigzag")
+        {
             using var edge=Stroke(look.Line,6);
             g.DrawLines(edge,new[]{M(-40,-117),M(-50,-61),M(0,-94),M(50,-61),M(40,-117)});
         }
@@ -50,7 +57,7 @@ internal sealed partial class CatSurface
 
     private void JadeCurl()
     {
-        PointF Q(float x,float y)=>At(5,x,-116+y*(1-.32f*pose.Dizzy));
+        PointF Q(float x,float y)=>Crown(x,-116+y*(1-.32f*pose.Dizzy));
         using var tuft=new GraphicsPath();
         tuft.AddBezier(Q(-8,1),Q(-45,-77),Q(39,-112),Q(72,-78));
         tuft.AddBezier(Q(72,-78),Q(26,-68),Q(5,-38),Q(9,1));
@@ -126,8 +133,8 @@ internal sealed partial class CatSurface
 
     private void SilkHat()
     {
-        float tuck=pose.Dizzy;
-        PointF H(float x,float y)=>At(5,x-14+.08f*y,-120-.08f*x+y*(1-.33f*tuck));
+        float tuck=pose.CurledUp?1:pose.Dizzy;
+        PointF H(float x,float y)=>Crown(x-14+.08f*y,-120-.08f*x+y*(1-.33f*tuck));
         using var edge=Stroke(Color.FromArgb(27,25,38),7);
         using var silk=new SolidBrush(Color.FromArgb(10,9,15));
         using var top=new GraphicsPath();
@@ -203,5 +210,33 @@ internal sealed partial class CatSurface
             g.FillPolygon(rose,new[]{Q(0,16),Q(13,33),Q(0,62)});
         }
         g.Restore(state);
+    }
+
+    private void TravelerTail(List<PointF> a,List<PointF> b,PointF[] shell)
+    {
+        var save=g.Save();
+        using var clip=new GraphicsPath();
+        clip.AddPolygon(shell);
+        g.SetClip(clip,CombineMode.Intersect);
+        if(look.JadeStreak)
+        {
+            var under=new List<PointF>(b);
+            for(int k=b.Count-1;k>=0;k--)
+                under.Add(Mix(b[k],a[k],.32f*MathF.Sin(MathF.PI*k/(b.Count-1))));
+            using var jade=new SolidBrush(look.Mark);
+            g.FillPolygon(jade,under.ToArray());
+        }
+        else
+        {
+            var start=Mix(a[Math.Max(0,a.Count-28)],b[Math.Max(0,b.Count-28)],.5f);
+            var tip=Mix(a[^1],b[^1],.5f);
+            if(Vector2.DistanceSquared(V(start),V(tip))>1)
+            {
+                using var shadow=new LinearGradientBrush(start,tip,Color.Transparent,look.StripeTip);
+                var section=a.TakeLast(28).Concat(shell.Skip(a.Count).Take(shell.Length-a.Count-b.Count)).Concat(b.TakeLast(28).Reverse());
+                g.FillPolygon(shadow,section.ToArray());
+            }
+        }
+        g.Restore(save);
     }
 }

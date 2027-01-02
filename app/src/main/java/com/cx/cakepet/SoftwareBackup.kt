@@ -330,6 +330,13 @@ object SoftwareBackup {
                     "Unrecognized misc data stays in the ZIP; import does not apply it.\n" +
                     "Device and permission diagnostics are never restored.\n").toByteArray())
                 json("registries.json", registry)
+                val behavior=JSONObject()
+                for(inst in RoleStore.getHomeRoles(ctx)){
+                    val base=inst.templateId
+                    behavior.put(inst.instanceId,JSONObject().put("base",base)
+                        .put("state",Behavior130.read(ctx,inst.instanceId,base)))
+                }
+                json("role-behavior.json",behavior)
                 json("role-config.json", config)
                 json("role-bounds.json", bounds)
                 json("user-habits.json", UserHabits.load(ctx))
@@ -431,6 +438,8 @@ object SoftwareBackup {
             fun section(name: String): JSONObject =
                 runCatching { JSONObject(File(staged, name).readText()) }.getOrElse { JSONObject() }
             val registry = section("registries.json")
+            val restoredProfiles=section("role-behavior.json")
+            val priorProfiles=mutableMapOf<Pair<String,String>,JSONObject>()
             val restoredConfigs = section("role-config.json")
             val restoredBounds = section("role-bounds.json")
             val restoredHabits = section("user-habits.json")
@@ -518,6 +527,16 @@ object SoftwareBackup {
                     if (id !in activeIds)
                         skippedCount += restoredBounds.optJSONObject(id)?.length() ?: 0
                 }
+                for(inst in RoleStore.getHomeRoles(ctx)){
+                    val base=inst.templateId
+                    val id=inst.instanceId
+                    val record=restoredProfiles.optJSONObject(id) ?: continue
+                    if(record.optString("base")!=base)continue
+                    val state=record.optJSONObject("state") ?: continue
+                    priorProfiles[id to base]=Behavior130.read(ctx,id,base)
+                    Behavior130.store(ctx,id,base,state,refresh=false)
+                    settingsCount++
+                }
                 // Revision-based preview caches must notice imported pack files.
                 RolePackEditing.invalidateImported(RoleStore.getUserRoles(ctx).map { it.id })
                 previousDir.deleteRecursively()
@@ -539,6 +558,7 @@ object SoftwareBackup {
                                 oldConfigs.second.optJSONObject(id) ?: JSONObject(), replace = true)
                         }
                     }
+                    for((key,state) in priorProfiles)Behavior130.store(ctx,key.first,key.second,state,refresh=false)
                     UserHabits.save(ctx, oldHabits)
                     restoreAppSettings(ctx, oldApp)
                 }

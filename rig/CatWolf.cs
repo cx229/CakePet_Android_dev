@@ -1,12 +1,10 @@
 using System.Drawing;
-
 using System.Numerics;
 
 namespace CakePet.Windows.CursorRig;
 
 internal sealed partial class CatSurface
 {
-    private static readonly Color WolfCream=Color.FromArgb(242,234,249);
 
     // Sculpt the actual cheek edge, keeping the ink and fill on the same rim.
     private void ShapedCheeks(List<PointF> rim,ReadOnlySpan<float> profile)
@@ -24,23 +22,10 @@ internal sealed partial class CatSurface
     {
         var state=g.Save();
         g.SetClip(skin,CombineMode.Intersect);
-        using var cream=new SolidBrush(WolfCream);
-        // Only the crest follows the gaze. Close the upper half-ellipse
-        // below the lowest chin so the face outline defines its bottom.
-        var eyes=(pose.Joint(8)+pose.Joint(9))*.5f;
-        const float baseY=160;
-        float top=Math.Min(baseY-1,eyes.Y-6-36*Math.Clamp(pose.Gaze,0,1));
-        var head=bones[5];
-        using var skull=new Matrix(head.M11,head.M12,head.M21,head.M22,head.M31,head.M32);
-        using var muzzle=new GraphicsPath();
-        muzzle.AddArc(eyes.X-108,top,216,2*(baseY-top),180,180);
-        muzzle.CloseFigure();
-        muzzle.Transform(skull);
-        g.FillPath(cream,muzzle);
         for(int ear=6;ear<=7;ear++)
         {
             PointF E(float x,float y)=>At(ear,ear==6?-x:x,y);
-            using var shade=new SolidBrush(ear==6?Color.FromArgb(161,143,185):Color.FromArgb(117,138,193));
+            using var shade=new SolidBrush(ear==6?look.EarMain:look.EarSecond);
             g.FillPolygon(shade,new[]{E(2,-75),E(59,30),E(6,3)});
         }
         g.Restore(state);
@@ -58,6 +43,15 @@ internal sealed partial class CatSurface
         }
         else
         {
+            if(BackVisible)
+            {
+                var frame=BackFrame();
+                PointF D(float x,float y)=>P(Vector2.Transform(new Vector2(x,y),frame));
+                using var bars=Stroke(look.Mark,21);
+                for(int i=-1;i<=1;i++)g.DrawBezier(bars,D(i*56,-175),D(i*56,-133),D(i*56+25,-78),D(i*56+12,-46));
+                g.Restore(state);
+                return;
+            }
             // Shoulder bars curve over the back. Keep the belly unmarked.
             float side=Math.Clamp(pose.Side+pose.Peek+pose.Hang+pose.Dizzy,0,1);
             using var stripe=Stroke(Fade(look.Mark,side),21);
@@ -78,7 +72,7 @@ internal sealed partial class CatSurface
     {
         PointF H(float x,float y)=>At(5,x,y);
         using var whisker=Stroke(look.Line,5);
-        if(look.Wolf)foreach(int s in new[]{-1,1})
+        if(look.Whiskers=="wolf")foreach(int s in new[]{-1,1})
             g.DrawBezier(whisker,H(176*s,44),H(193*s,43),H(210*s,46),H(229*s,54));
 
         // Leave extra room above both eyelids on upward gaze.
@@ -113,7 +107,12 @@ internal sealed partial class CatSurface
             g.DrawPath(edge,lens);
             g.Restore(state);
         }
-        if(!look.Wolf)return;
+        if(look.WolfLock)BlueEarLock();
+    }
+
+    private void BlueEarLock()
+    {
+        PointF H(float x,float y)=>At(5,x,y);
         // Blue lock by the left temple. Follow the ear as it folds.
         var basePoint=Mix(At(6,-40,37),H(-157,-65),.5f);
         PointF T(float x,float y)=>P(V(basePoint)+Vector2.TransformNormal(new Vector2(x,y),bones[6]));
@@ -182,10 +181,10 @@ internal sealed partial class CatSurface
     {
         var state=g.Save();
         g.SetClip(pawShape,CombineMode.Intersect);
-        using var tip=new SolidBrush(Fade(look.FineStripes?look.StripeTip:WolfCream,amount));
+        using var tip=new SolidBrush(Fade(look.PawColor,amount));
         float top=seated?-75:-8;
         g.FillPolygon(tip,new[]{q(-70,top),q(70,top),q(70,70),q(-70,70)});
-        if(look.FineStripes)
+        if(look.PawStyle=="striped")
         {
             using var band=Stroke(Fade(look.Mark,amount),13);
             for(int i=0;i<2;i++)g.DrawLine(band,q(-22,top-20-i*24),q(20,top-16-i*24));

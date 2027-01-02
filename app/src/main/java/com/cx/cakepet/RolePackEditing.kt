@@ -274,7 +274,7 @@ object RolePackEditing {
         // Refresh the running instance independently of animation availability.
         PetService.instance?.refreshMaterialPack(id)
     }
-    fun export(ctx: Context, role: RoleDescriptor, uri: Uri) {
+    fun export(ctx: Context, role: RoleDescriptor, uri: Uri,instance:String?=null,personal:Boolean=false,recommend:Boolean=false) {
         ctx.contentResolver.openOutputStream(uri)?.use { stream ->
             ZipOutputStream(stream).use { zip ->
                 if (role.source == RoleSource.ASSETS) zipAssets(ctx, role.rootPath, "", zip)
@@ -286,7 +286,15 @@ object RolePackEditing {
                     val migration=RolePackMigration.migrate(normalized)
                     if(normalized.optString("version").isBlank()) normalized.put("version",RolePackageContract.VERSION)
                     RolePackNormalizer.normalize(normalized)
-                    normalized.put("id", role.id)
+                    normalized.put("id", if(instance==null)role.id else newId())
+                    if(instance!=null){
+                        val state=Behavior130.read(ctx,instance,role.rootPath)
+                        if(personal)RoleLook130.apply(normalized,state.obj("look"))
+                        normalized.put("name",RoleStore.resolveDisplayName(ctx,instance))
+                        normalized.put("shortName",RoleStore.resolveShortName(ctx,instance))
+                        normalized.remove("recommendedSettings")
+                        if(recommend)normalized.put("recommendedSettings",PortableRole.write(Behavior130(normalized,state),PetConfig.forRole(ctx,instance).getBlocking()))
+                    }
                     if (normalized.optString("name").isBlank()) normalized.put("name", role.displayName)
                     if (normalized.optString("shortName").isBlank()) normalized.put("shortName", role.shortName.ifBlank { role.displayName })
                     if (normalized.optJSONArray("authors") == null) normalized.put("authors", JSONArray().put("未知"))
@@ -306,8 +314,9 @@ object RolePackEditing {
                         zip.putNextEntry(ZipEntry(folder.relativeTo(root).invariantSeparatorsPath + "/"))
                         zip.closeEntry()
                     }
+                    val referenced=normalized.toString()
                     if (root.isDirectory) root.walkTopDown().filter {
-                        it.isFile && it != config &&
+                        it.isFile && it != config && (!it.name.startsWith("look-") || it.name in referenced) &&
                         it.name != RolePackNormalizer.ORIGINAL_FILE &&
                         it.name != RolePackNormalizer.REPORT_FILE && it.name != RolePackNormalizer.PRE_120_FILE
                     }.forEach { file ->

@@ -1,6 +1,4 @@
 using System.Drawing;
-
-
 using System.Numerics;
 using System.Text.Json;
 using CakePet.Core;
@@ -29,7 +27,7 @@ internal sealed partial class CatSurface
     private static RectangleF Box(PointF point,float rx,float ry)=>new(point.X-rx,point.Y-ry,rx*2,ry*2);
     private static PointF Offset(PointF p,float x,float y)=>new(p.X+x,p.Y+y);
 
-    private CatSurface(Graphics g,Pen line,CatPose pose,JsonElement form,CatLook look,SolidBrush fur)
+    private CatSurface(Graphics g,Pen line,CatPose pose,JsonElement form,CatLook look,SolidBrush fur,int facing)
     {
         this.g=g;this.line=line;this.pose=pose;this.look=look;this.fur=fur;
         float Size(string name)=>form.ValueKind==JsonValueKind.Object && form.TryGetProperty(name,out var value)
@@ -121,7 +119,20 @@ internal sealed partial class CatSurface
                 }
             }
         }
+        if(pose.CurledUp)
+        {
+            // The eye pair no longer defines the screen axis in profile.
+            bones[9]=Matrix3x2.CreateScale(.84f,1)*Matrix3x2.CreateRotation(-.68f)*bones[9];
+            if(pose.RestStyle=="coil")bones[6]=Matrix3x2.CreateScale(.72f)*bones[6];
+        }
+        if(pose.RestStyle=="loaf")
+        {
+            bones[9]=Matrix3x2.CreateScale(.62f,1)*bones[9];
+            bones[7]=Matrix3x2.CreateScale(.86f)*bones[7];
+        }
         FitTailMotion();
+        SideTail(Size("tailLength"));
+        RestTail(Size("tailLength"));
     }
 
     private void FitTailMotion()
@@ -179,7 +190,7 @@ internal sealed partial class CatSurface
         bones[index].Translation=Vector2.Clamp(end,new Vector2(60),new Vector2(940));
     }
 
-    public static byte[] Draw(CatPose pose,JsonElement form,int side,int facing,bool overlay=false,RolePackage? pack=null,bool tailOnly=false,Action<int,float[],float,float>? geometry=null,bool useTrack=true)
+    public static unsafe byte[] Draw(CatPose pose,JsonElement form,int side,int facing,bool overlay=false,RolePackage? pack=null,bool tailOnly=false,Action<int,float[],float,float>? geometry=null,bool useTrack=true)
     {
         if(useTrack&&pose.FrameLook.ValueKind==JsonValueKind.Object)form=pose.FrameLook;
         {
@@ -187,9 +198,9 @@ internal sealed partial class CatSurface
             var look=CatLook.Read(form);
             var original=pose;
             if(pose.MealArt is {} art)look=look with { Food=art };
-            // The tug prop for Yuan and Firefly is always the white fish. Leave the saved
+            // The tug prop for these presets is always the white fish. Leave the saved
             // meal preference alone for the food icon and both feed modes.
-            if((look.Still is "元咪" or "萤绒绒"||look.Food=="萤绒绒")&&(pose.Mode=="扒鱼"||pose.Has("catch")||pose.Has("pull")||pose.Has("recoil")))
+            if((look.Still is "元咪" or "萤绒绒" or "薄荷猫" or "谐乐小喵" or "不死途"||look.Food is "萤绒绒" or "薄荷猫" or "谐乐小喵" or "不死途")&&(pose.Mode=="扒鱼"||pose.Has("catch")||pose.Has("pull")||pose.Has("recoil")))
                 look=look with { Food="白酥" };
             CatPose? First(string id)=>pack!=null&&pack.Modes.TryGetValue(id,out var mode)&&mode.Frames.Count>0
                 ?pack.CatAt(mode.Frames[0]):null;
@@ -218,7 +229,7 @@ internal sealed partial class CatSurface
             using var view=new Matrix(facing<0?-scale:scale,0,0,scale,facing<0?side:0,0);
             graphics.Transform=view;
             if(drop>0)graphics.TranslateTransform(0,drop);
-            var cat=new CatSurface(graphics,pen,pose.WithEyes(original.Eyes,original.PreviousEyes,original.EyeProgress),form,look,fur){foodPicture=original.MealPicture??pack?.Picture(look.Food)};
+            var cat=new CatSurface(graphics,pen,pose.WithEyes(original.Eyes,original.PreviousEyes,original.EyeProgress),form,look,fur,facing){foodPicture=original.MealPicture??pack?.Picture(look.Food)};
             cat.geometry=geometry;
             if(geometry!=null && pose.HasBody)
             {
@@ -228,31 +239,50 @@ internal sealed partial class CatSurface
                     geometry(i,[b.M11,b.M12,b.M21,b.M22,b.M31,b.M32],0,0);
                 }
             }
+            bool carton=pose.Comic?.Gesture=="boxNap"&&pose.HasBody;
+            var scene=carton?graphics.Save():null;
+            if(carton)
+            {
+                if(!tailOnly)cat.DrawCarton(false);
+                var (x,y,size)=cat.CartonPlacement();
+                graphics.TranslateTransform(x,y);
+                graphics.ScaleTransform(size,size);
+            }
             if(tailOnly)
             {
                 if(pose.HasBody)cat.Body(true);
                 if(overlay&&pose.HasBody)cat.Overlay(true);
                 return [];
             }
-            using var pawMask=(look.TrailScarf||look.TravelerPendant||look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.PetalCollar||look.StarCollar||look.CrescentCollar||look.StarCape||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
+            using var pawMask=(look.TrailScarf||look.TravelerPendant||look.Bell||look.Bow||look.GoldRibbon||look.TasselCollar||look.StarCollar||look.CrescentCollar||look.PetalCollar||look.StarCape||look.Scarf)&&pose.Hang>0 ? new GraphicsPath(FillMode.Winding) : null;
             cat.collarPawMask=pawMask;
             cat.Layers(form,pack,-1);
             if(pose.HasBody)
             {
                 if(look.FeatherWings)cat.FeatherWings(false);
+                // Tuck the halo behind the curled tail, but keep it in front of the outing box.
+                if(look.SongHalo&&!pose.Has("outing")&&!pose.CurledUp)cat.SongHalo();
                 if(pose.Has("outing"))cat.Outing(form);else cat.Body();
-                if(look.SongHalo&&!pose.Has("outing"))cat.SongHalo();
                 if(look.FeatherWings)cat.FeatherWings(true);
-                if(look.SongHalo&&pose.Has("outing"))cat.SongHalo();
-                if(look.Scarf)cat.CoffeeScarf();
+                if(look.SongHalo&&(pose.Has("outing")||pose.CurledUp))cat.SongHalo();
+                if(look.Scarf&&pose.RestAmount<.65f)cat.CoffeeScarf();
                 cat.Layers(form,pack,0);
                 if(!pose.Has("shake"))cat.Head();
                 cat.Forelimbs();
+                if(pose.Reclining)cat.SideArm();
+                if(pose.CurledUp&&pose.RestAmount>.76f)cat.Tail(true);
                 if(pose.Sip>0)cat.SipTea(cat.At(10),pose.Sip,true);
             }
             cat.Layers(form,pack,1);
             if(pose.HasBody&&pose.Has("outing"))cat.OutingSign();
-            if(overlay&&pose.HasBody)cat.Overlay();
+            if(scene!=null)
+            {
+                if(overlay)cat.Overlay();
+                graphics.Restore(scene);
+                cat.DrawCarton(true);
+            }
+            cat.Comics(original,scale,facing,drop);
+            if(!carton&&overlay&&pose.HasBody)cat.Overlay();
         }
         return [];
     }
@@ -294,6 +324,17 @@ internal sealed partial class CatSurface
         float side=pose.Side,peek=pose.Peek,hang=pose.Hang,flat=pose.Flat,leap=pose.Reach,curl=pose.Dizzy;
         float upright=Math.Max(0,1-side-peek-hang-curl);
         if(peek<=0)Tail(false);
+        if(pose.FoldedRest)
+        {
+            if(!tailOnly)FoldedSkin();
+            if(pose.RestStyle=="loaf"||tailOnly&&pose.CurledUp)Tail(true);
+            return;
+        }
+        if(pose.Reclining||pose.LongStretch)
+        {
+            if(!tailOnly){if(pose.LongStretch)StretchSkin();else SideSkin();}
+            return;
+        }
         if(pose.Landing>=0){if(!tailOnly)LandingBody(pose.Landing);return;}
 
         // The spine carries the back. The free edges are weighted to the
@@ -347,6 +388,7 @@ internal sealed partial class CatSurface
         if(curl>0)Fit(c.Points,Coil(),curl);
         bool pulling=pose.Has("pull")||pose.Has("catch")||pose.Has("recoil");
         if(pulling)Fit(c.Points,PullBody(pose.Has("recoil")),1);
+        RestOutline(c.Points);
         if(tailOnly)
         {
             if(peek<=0&&pose.TailFront>.01f)Tail(true,c.Points);
@@ -411,9 +453,10 @@ internal sealed partial class CatSurface
             bodyClip.AddPolygon(c.Points.ToArray());
             g.SetClip(bodyClip,CombineMode.Intersect);
         }
-        Paws(upright,hang,curl);
+        Paws(upright*(1-pose.RestAmount),hang,curl);
         g.Restore(pawState);
-        if(peek<=0&&pose.TailFront>.01f)Tail(true,c.Points);
+        SleepingPaws();
+        if((!pose.CurledUp||pose.RestAmount<=.76f)&&peek<=0&&pose.TailFront>.01f)Tail(true,c.Points);
     }
 
     private PointF OffsetRoot(PointF p,float x,float y)=>P(V(p)+Vector2.TransformNormal(new Vector2(x,y),bones[0]));
@@ -439,8 +482,27 @@ internal sealed partial class CatSurface
 
     private void Tail(bool front,List<PointF>? body=null)
     {
-        // A partial ribbon exposes an open cross-section when it passes the hip.
-        // Change depth once, as a whole, while the root is inside the haunch.
+        // Both passes sample exactly the same ribbon during a sweep. The
+        // occlusion boundary moves out from the root after the paws clear.
+        if(pose.SideCurl>0)
+        {
+            float depth=Math.Clamp((pose.SideCurl-.54f)/.4f,0,1);
+            if(!front&&depth<=0||front&&depth>=1)return;
+            if(!front){TailRibbon(false,0,null,true);return;}
+            var saved=g.Save();
+            try
+            {
+                if(depth>0)
+                {
+                    var root=bones[23].Translation;
+                    float plane=root.X-125+depth*(pose.Comic?.Side==1?810:315);
+                    g.SetClip(new RectangleF(plane,-200,1500,1400),CombineMode.Intersect);
+                }
+                TailRibbon(true,5,body,true);
+            }
+            finally {g.Restore(saved);}
+            return;
+        }
         float layer=pose.Procedural?.68f:.92f;
         if(!front && pose.TailFront>=layer)return;
         int begin=front?Math.Clamp((int)(59-54*pose.TailFront),5,56):0;
@@ -449,6 +511,11 @@ internal sealed partial class CatSurface
             if(pose.TailFront<layer)return;
             begin=5;
         }
+        TailRibbon(front,begin,body,false);
+    }
+
+    private void TailRibbon(bool front,int begin,List<PointF>? body,bool sweep)
+    {
         var edgeA=new List<PointF>();var edgeB=new List<PointF>();
         const int last=CatPose.TailSteps;
         Span<Vector2> nodes=stackalloc Vector2[last+1];
@@ -474,9 +541,10 @@ internal sealed partial class CatSurface
             // Sink the open cross-section into the pelvis, including authored
             // crawl keys. Fade the correction before the second tail link.
             float tuck=Math.Max(.54f,Math.Clamp(pose.TailFront*4,0,1));
-            for(int n=0;n<7;n++)
+            int hidden=sweep?2:7;
+            for(int n=0;n<hidden;n++)
             {
-                float u=1-n/7f;
+                float u=1-n/(float)hidden;
                 nodes[n]=Vector2.Lerp(nodes[n],bones[1].Translation,tuck*u*u);
             }
         }
@@ -562,8 +630,9 @@ internal sealed partial class CatSurface
         }
         var shell=edgeA.Concat(cap.Points).Concat(edgeB.AsEnumerable().Reverse()).ToArray();
         g.FillPolygon(fur,shell);
-        if(look.WhiteTip)PaleTailMark(edgeA,edgeB,cap.Points,begin);
-        else if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front);
+        if(look.JadeStreak||look.IndigoTail)TravelerTail(edgeA,edgeB,shell);
+        else if(look.WhiteTip)PaleTailMark(edgeA,edgeB,cap.Points,begin);
+        else if(look.CloudTail)CloudTail(edgeA,edgeB,cap.Points,begin,shell,front||sweep);
         else if(look.LilacTail)LilacTail(edgeA,edgeB,cap.Points,begin,shell);
         else if(look.SeafoamTail)SeafoamTail(edgeA,edgeB,cap.Points,begin);
         else if(look.JadeTail||look.GlowTail)MintTail(edgeA,edgeB,shell);
@@ -582,7 +651,21 @@ internal sealed partial class CatSurface
             }
         }
         if(look.BrassRing)BrassRing(edgeA,edgeB,begin);
-        if(front && (pose.Procedural||pose.TailFront>.85f) && edgeA.Count>16)
+        if(front&&(pose.CurledUp||pose.RestStyle=="loaf"))
+        {
+            // Continue the outside of the haunch down into the tail.
+            var start=pose.CurledUp?B(1,-149,-32):B(1,-151,1);
+            var tangent=Unit(V(edgeA[6])-V(edgeA[4]));
+            var handle=P(V(edgeA[5])-tangent*31);
+            using var join=new GraphicsPath();
+            join.AddBezier(start,OffsetRoot(start,-5,34),handle,edgeA[5]);
+            join.AddLine(edgeB[5],B(1,-87,-27));
+            g.FillPath(fur,join);
+            g.DrawBezier(stroke,start,OffsetRoot(start,-5,34),handle,edgeA[5]);
+            Trace(edgeA,stroke,5,edgeA.Count-1);
+            Trace(edgeB,ink,7,edgeB.Count-1);
+        }
+        else if(front && (sweep||pose.Procedural||pose.TailFront>.85f) && edgeA.Count>16)
         {
             var root=B(23,-26,8-16*seat);
             // Join the actual haunch, carrying its tangent into the ribbon.
@@ -619,6 +702,7 @@ internal sealed partial class CatSurface
             Trace(edgeA,stroke,0,edgeA.Count-1);
             Trace(edgeB,stroke,0,edgeB.Count-1);
         }
+        if(look.BrushTail){Trace(cap.Points,stroke,0,cap.Points.Count-1);return;}
         Trace(cap.Points,stroke,0,4);Dot(cap.Points[6],4.5f);
         Trace(cap.Points,stroke,8,12);Dot(cap.Points[14],4);Trace(cap.Points,stroke,16,20);
         Dot(cap.Points[7],4);
@@ -650,9 +734,10 @@ internal sealed partial class CatSurface
 
     private void Head()
     {
+        if(pose.CurledUp){CurledHead();return;}
         // One weighted face cage. Ear bases also follow the temple so moving
         // an ear preserves the cheek and the short bridge above the eyes.
-        float yaw=pose.Yaw,side=pose.Side,down=pose.Flat,raised=pose.Hang;
+        float yaw=pose.Yaw,side=pose.Side,down=Math.Max(pose.Flat,pose.RestAmount),raised=pose.Hang;
         PointF H(float x,float y)=>At(5,x,y);
         PointF E(int ear,float x,float y,float weight)=>Mix(H((ear==6?-123:123)+x,-119+y),At(ear,x,y),weight);
         var l=Mix(H(-24,-130),E(6,91,-12,1),.35f);
@@ -663,18 +748,42 @@ internal sealed partial class CatSurface
         var chinL=H(-152,114-12*side+9*down);
         var c=new Contour(l);
         c.To(H(-10,-132+10*pose.HeadPitch),H(10,-131+10*pose.HeadPitch),r);
-        c.To(E(7,-28,-81,1),E(7,11,-102,1),edgeR);
+        // Both ear profiles keep the same 20 samples and ear roots. The rest
+        // of the head, expressions and attachment anchors keep their indices.
+        if(look.WolfEars)
+        {
+            var peak=E(7,25,-107,1);
+            c.To(E(7,-48,-58,1),E(7,0,-99,1),peak,10);
+            c.To(E(7,38,-96,1),E(7,58,-15,1),edgeR,10);
+        }
+        else c.To(E(7,-28,-81,1),E(7,11,-102,1),edgeR);
         c.To(H(213,3),H(229+9*yaw,80),chinR);
         c.To(H(111,143+down*3),H(65,148),H(0,148));
         c.To(H(-63,148),H(-111,143-12*side),chinL);
         c.To(H(-229,76-20*side),H(-213,-3),edgeL);
-        c.To(E(6,-11,-102,1),E(6,25,-94,1),l);
+        if(look.WolfEars)
+        {
+            var peak=E(6,-25,-107,1);
+            c.To(E(6,-58,-15,1),E(6,-38,-96,1),peak,10);
+            c.To(E(6,0,-99,1),E(6,48,-58,1),l,10);
+        }
+        else c.To(E(6,-11,-102,1),E(6,25,-94,1),l);
 
+        if(pose.RestStyle=="loaf")
+        {
+            // A narrower far temple and a fuller near cheek on the lowered head.
+            var jaw=new Contour(edgeR);
+            jaw.To(H(191,-6),H(194,73),H(158,115));
+            jaw.To(H(132,147),H(96,153),H(53,153));
+            jaw.To(H(-28,153),H(-118,147),H(-161,109));
+            jaw.To(H(-204,70),H(-199,-3),edgeL);
+            for(int i=1;i<80;i++)c.Points[40+i]=jaw.Points[i];
+        }
         // Keep the existing point topology for ear ink, fur and folded poses.
         float fit=1-Math.Clamp(raised+down+pose.Reach+pose.Dizzy+pose.Peek,0,1);
         float turn=Math.Clamp(side,0,1);
         float prone=pose.Has("pull")||pose.Has("catch")?0:down;
-        bool roundCheeks=look.Coffee&&pose.Fur<=.25f;
+        bool roundCheeks=look.RoundFace&&pose.Fur<=.25f;
         if(roundCheeks)CoffeeCheeks(c.Points,prone);
         else if(fit>0)
         {
@@ -709,8 +818,18 @@ internal sealed partial class CatSurface
             jaw.To(H(102,150),H(58,150),H(0,150));
             jaw.To(H(-61,150),H(-110,150),H(-153,150));
             jaw.To(H(-205,110),H(-209,-3),edgeL);
-            float contact=roundCheeks?.55f*prone:prone;
+            float contact=(roundCheeks?.55f:1)*prone*(pose.IsProneNap?1:1-.66f*pose.RestAmount);
             for(int k=1;k<80;k++)c.Points[40+k]=Mix(c.Points[40+k],jaw.Points[k],contact);
+        }
+        if(pose.Reclining)
+        {
+            // Compress the weight-bearing cheek against a horizontal floor.
+            for(int k=40;k<120;k++)
+            {
+                var v=c.Points[k];
+                if(v.Y>959)v.Y=959+25*MathF.Tanh((v.Y-959)/25);
+                c.Points[k]=v;
+            }
         }
         // Carry the chin with the muzzle on every cheek profile, including
         // ledge poses. Ease the offset to zero at both ear roots.
@@ -726,12 +845,12 @@ internal sealed partial class CatSurface
         }
         if(pose.Fur<=.25f)
         {
-            if(look.Trailblazer)ShapedCheeks(c.Points,[0,1,5,25,13,1,16,9,4,1,0,0]);
-            else if(look.Wolf)ShapedCheeks(c.Points,[0,4,20,15,1,4,16,11,0,6,4,0]);
+            if(look.CheekFur=="trailblazer")ShapedCheeks(c.Points,[0,1,5,25,13,1,16,9,4,1,0,0]);
+            else if(look.CheekFur=="wolf")ShapedCheeks(c.Points,[0,4,20,15,1,4,16,11,0,6,4,0]);
             // Two low cheek corners, without the whisker strokes of the wolf face.
-            else if(look.Robin)ShapedCheeks(c.Points,[0,4,18,8,0,3,22,13,5,1,0,0]);
-            else if(look.Ranger)ShapedCheeks(c.Points,[0,3,26,13,0,7,22,11,1,8,3,0]);
-            else if(look.Mint)ShapedCheeks(c.Points,[0,0,0,3,22,16,1,19,15,7,2,0]);
+            else if(look.CheekFur=="robin")ShapedCheeks(c.Points,[0,4,18,8,0,3,22,13,5,1,0,0]);
+            else if(look.CheekFur=="ranger")ShapedCheeks(c.Points,[0,3,26,13,0,7,22,11,1,8,3,0]);
+            else if(look.CheekFur=="mint")ShapedCheeks(c.Points,[0,0,0,3,22,16,1,19,15,7,2,0]);
         }
         Coat(c.Points,5);
         if((look.DarkEars||look.LightEars)&&!look.JadeEars)NuomiEars(c.Points);
@@ -764,6 +883,7 @@ internal sealed partial class CatSurface
         else if(prone>.99f)
         {
             Trace(c.Points,line,0,99);
+            if(!pose.IsProneNap&&pose.RestAmount>.9f)Trace(c.Points,fine,99,111);
             Trace(c.Points,fine,111,117);
         }
         else if(fit<=0)
@@ -803,7 +923,7 @@ internal sealed partial class CatSurface
         }
         Dot(c.Points[118],4.5f);Dot(c.Points[119],4.1f);
         Trace(c.Points,line,120,140);
-        if(!look.Wolf&&!look.Coffee&&!look.TintedPaws&&(pose.Fur<.9f||pose.Mode=="生气"))
+        if((look.InnerEar is "plain" or "trailblazer")&&(pose.Fur<.9f||pose.Mode=="生气"))
         {
             g.DrawBezier(fine,E(6,8,-25,1),E(6,13,-20,1),E(6,18,-9,1),E(6,20,1,1));
             g.DrawBezier(fine,E(7,-20,0,1),E(7,-18,-7,1),E(7,-17,-14,1),E(7,-11,-21,1));
@@ -815,47 +935,59 @@ internal sealed partial class CatSurface
             g.DrawLine(thin,OffsetRoot(a,-6,0),OffsetRoot(a,4,-1));
         }
         }
-        if(look.TrailScarf)TrailScarf(c.Points);
-        if(look.Wolf||look.Visor)WolfAccessories();
-        if(look.Coffee||look.Shades)CoffeeAccessories();
+        if(look.TrailScarf&&pose.RestAmount<.62f)TrailScarf(c.Points);
+        if(look.WolfLock||look.Whiskers=="wolf"||look.Visor)WolfAccessories();
+        if(look.Whiskers=="coffee"||look.Shades)CoffeeAccessories();
         if(look.EarTag)EarTag(edgeR,bones[7]);
         if(look.CrownHorns)CrownHorns();
         else if(look.DragonHorns)DragonHorns();
         if(look.CloudEarring)CloudEarring();
         if(look.FireflyClip)FireflyClip();
-        if(look.MoonHook)MoonHook();
-        if(look.NightFlower)NightFlower();
-        if(look.IceFlower)IceFlower();
-        if(look.Caramel)CaramelWhiskers(c.Points);
         if(look.RubyDrop)RubyDrop();
         if(look.SilkHat)SilkHat();
         else if(look.RangerHat)RangerHat();
-        if(look.Xiao&&!look.SilkHat&&!look.RangerHat)JadeCurl();
-        if(look.TravelerPendant)TravelerCharm(c.Points);
-        else if(look.CrescentCollar)CrescentCollar(c.Points);
-        else if(look.StarCape)StarCape(c.Points);
-        else if(look.StarCollar)StarCollar(c.Points);
-        else if(look.PetalCollar)PetalCollar(c.Points);
-        else if(look.TasselCollar)TasselCollar(c.Points);
-        else if(look.Bow||look.GoldRibbon)
+        if(look.MoonHook)MoonHook();
+        if(look.NightFlower)NightFlower();
+        if(look.IceFlower)IceFlower();
+        if(look.JadeCurl&&!look.SilkHat&&!look.RangerHat)JadeCurl();
+        if(look.Whiskers=="caramel")CaramelWhiskers(c.Points);
+        if(pose.RestAmount<.62f&&look.TravelerPendant)TravelerCharm(c.Points);
+        else if(pose.RestAmount<.62f&&look.PetalCollar)PetalCollar(c.Points);
+        else if(pose.RestAmount<.62f&&look.CrescentCollar)CrescentCollar(c.Points);
+        else if(pose.RestAmount<.62f&&look.StarCape)StarCape(c.Points);
+        else if(pose.RestAmount<.62f&&look.StarCollar)StarCollar(c.Points);
+        else if(pose.RestAmount<.62f&&look.TasselCollar)TasselCollar(c.Points);
+        else if(pose.RestAmount<.62f&&(look.Bow||look.GoldRibbon))
         {
             var state=ProtectPaws();
             if(look.GoldRibbon)GoldRibbon(c.Points);else Bow(c.Points);
             g.Restore(state);
         }
-        if(look.Yuan)YuanFace(c.Points);
-        if(look.Bell)
+        if(look.Blush||look.Mole)YuanFace(c.Points);
+        if(pose.RestAmount<.62f&&look.Bell)
         {
             var protection=ProtectPaws();YuanBell(c.Points);g.Restore(protection);
         }
         for(int j=8;j<=9;j++)Eye(j);
         if(look.StarPatch)StarPatch(c.Points);
-        bool noRestingMouth=look.Trailblazer||look.Xiao||look.Wanderer||look.Klein||look.Caramel||look.March||look.Robin||look.Ranger;
-        if(pose.Has("outing")&&!look.Coffee&&!look.Yuan&&!noRestingMouth)
+        bool noRestingMouth=look.MouthStyle=="hidden";
+        if(pose.Yawn>.02f){YawningMouth();return;}
+        if(pose.Cry>.025f&&!pose.Has("feed")&&!pose.Has("catch"))
         {
-            if(look.Nuomi)
+            var center=At(10,0,-10);
+            var oval=Box(center,28+13*pose.Cry,5+43*pose.Cry);
+            using var throat=new SolidBrush(Color.FromArgb(99,45,61));
+            using var tongue=new SolidBrush(Color.FromArgb(255,143,150));
+            g.FillEllipse(throat,oval);
+            g.FillEllipse(tongue,Box(Offset(center,0,oval.Height*.23f),oval.Width*.32f,oval.Height*.17f));
+            g.DrawEllipse(fine,oval);
+            return;
+        }
+        if(pose.Has("outing")&&look.OutingMouth!="auto")
+        {
+            if(look.OutingMouth=="angle")
                 g.DrawLines(fine,new[]{At(10,-12,0),At(10,0,-15),At(10,12,0)});
-            else if(look.Wolf)
+            else if(look.OutingMouth=="triangle")
             {
                 using var smile=new SolidBrush(look.Mouth);
                 var mouth=new[]{At(10,-22,-10),At(10,22,-10),At(10,0,21)};
@@ -868,12 +1000,12 @@ internal sealed partial class CatSurface
             }
             return;
         }
-        if(look.Food=="薄荷猫"&&Math.Abs(pose.Chew)>.01f&&!pose.Has("feed")&&!pose.Has("joy"))
+        if(look.Food=="薄荷猫"&&pose.SwallowStep is >=1 and <=3&&!pose.Has("feed")&&!pose.Has("joy"))
         {
-            DrinkPotion(P(Mount("嘴巴").Translation),1,pose.Chew>0?1:2);
+            DrinkPotion(P(Mount("嘴巴").Translation),1,true);
             return;
         }
-        if(look.Mint&&pose.Mouth<=.01f&&!pose.Has("feed"))
+        if(look.MouthStyle=="smile"&&pose.Mouth<=.01f&&!pose.Has("feed"))
         {
             g.DrawBezier(thin,At(10,-22,-3),At(10,-19,6),At(10,-8,6),At(10,0,-2));
             g.DrawBezier(thin,At(10,0,-2),At(10,8,6),At(10,19,6),At(10,22,-3));
@@ -889,8 +1021,8 @@ internal sealed partial class CatSurface
             }
             if(pose.Has("feed"))return;
         }
-        // Only show a mouth during bites and chewing for these two faces.
-        if((look.Nuomi||look.Coffee||noRestingMouth||look.Mint)&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
+        // Keep the bite anchor and chewing animation independent of the resting mouth.
+        if(noRestingMouth&&!pose.Has("feed")&&Math.Abs(pose.Chew)<.01f)return;
         if(pose.Mouth>.01f&&!pose.Has("catch"))
         {
             var m=pose.Mouth;
@@ -946,6 +1078,8 @@ internal sealed partial class CatSurface
         var m=bones[j];
         using var transform=new Matrix(m.M11,m.M12,m.M21,m.M22,m.M31,m.M32);
         g.MultiplyTransform(transform,MatrixOrder.Prepend);
+        if(look.EyeStyle is "stelle" or "caelus")g.TranslateTransform(j==8?-11:11,0);
+        if(look.EyeStyle=="song")g.TranslateTransform(j==8?-6:6,0);
         // The skull already rotates both lids. Only an open eye needs perspective.
         // Keep closed lids and graphic expressions in the same local plane.
         if(geometry!=null)
@@ -953,9 +1087,8 @@ internal sealed partial class CatSurface
             using var eyeTransform=g.Transform;
             geometry(j-10,eyeTransform.Elements,126,144);
         }
+        // Keep the eye's editor handle but hide even oversized expressions under the patch.
         if(j==9&&look.StarPatch){g.Restore(state);return;}
-        if(look.EyeStyle is "stelle" or "caelus")g.TranslateTransform(j==8?-11:11,0);
-        if(look.EyeStyle=="song")g.TranslateTransform(j==8?-6:6,0);
         var settings=pose.Eyes?.ForJoint(j);
         var style=Expression(j,settings);
         float open=OpenAmount(style,settings);
@@ -969,14 +1102,25 @@ internal sealed partial class CatSurface
         g.ScaleTransform(1-(look.EyeStyle is "wolf" or "snow" ? .03f : .04f)*far,1);
         using var glint=new SolidBrush(look.Glint);
         {
+            // A heavy upper lid masks a full iris. Flattening the whole
+            // eye here would turn its highlights into horizontal streaks.
+            bool tired=pose.RestStyle=="flop"&&style=="auto";
+            var underLid=tired?g.Save():null;
+            float lidY=-36*open;
+            if(tired)
+            {
+                g.SetClip(new RectangleF(-100,lidY,200,140),CombineMode.Intersect);
+                g.TranslateTransform(0,lidY-8);
+                open=Math.Min(1,2.1f*open);
+            }
             if(look.EyeStyle is "stelle" or "caelus")TrailEye(j,open,style,iris,pupilInk);
             else if(look.EyeStyle=="ring")RingEye(open);
             else if(look.EyeStyle is "amber" or "indigo" or "storybook")TravelerEye(j,open,style,iris,pupilInk);
+            else if(look.EyeStyle=="marchStar")MarchEye(j,open,style);
+            else if(look.EyeStyle=="crimson")CrimsonEye(j,open,style);
             else if(look.EyeStyle=="ranger")RangerEye(j,open,style);
             else if(look.EyeStyle=="song")SongEye(j,open,style);
             else if(look.EyeStyle=="bicolor")BicolorEye(j,open,style);
-            else if(look.EyeStyle=="marchStar")MarchEye(j,open,style);
-            else if(look.EyeStyle=="crimson")CrimsonEye(j,open,style);
             else if(look.EyeStyle=="firefly")FireflyEye(j,open,style);
             else if(look.EyeStyle=="coffee")CoffeeEye(j,open,iris,pupilInk);
             else if(look.EyeStyle=="wolf")WolfEye(j,open);
@@ -984,7 +1128,7 @@ internal sealed partial class CatSurface
             {
                 float h=67*open;
                 using var ring=new GraphicsPath();
-                if(pose.Has("outing")&&!look.Nuomi)
+                if(pose.Has("outing")&&look.EyeStyle is not ("nuomi" or "yue"))
                 {
                     // The sloping lid travels with each eye in the diving pose.
                     int sign=j==8?1:-1;
@@ -1033,6 +1177,12 @@ internal sealed partial class CatSurface
                     if(look.EyeStyle=="snow")
                         g.FillEllipse(glint,x-13,(top+2)*open,26*(settings?.Shine??1),27*open*(settings?.Shine??1));
                 }
+            }
+            if(underLid!=null)
+            {
+                g.Restore(underLid);
+                using var rim=Stroke(look.EyeLine,11);
+                g.DrawLine(rim,-54,lidY,54,lidY);
             }
         }
         g.Restore(state);

@@ -54,6 +54,7 @@ foreach (var preset in CatTemplates.Names.Append("black-cat")) {
                 var size = Call(pass,name,w=>{
                     w.Write(id); w.Write(i); w.Write(pass==2 ? 0 : pass==6 ? duration : duration/2); w.Write(duration);
                     w.Write(now); w.Write(now/10d); w.Write(i%2==0?1:-1); w.Write(-1f); w.Write(256);
+                    if(pass==2){ w.Write(8f); w.Write(-5f); }
                 });
                 if(size<=4||size>=1024*1024) throw new Exception($"Invalid frame {preset} {name}/{i} {size}");
                 total++;

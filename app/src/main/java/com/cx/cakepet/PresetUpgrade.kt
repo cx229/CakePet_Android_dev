@@ -220,10 +220,42 @@ internal object PresetUpgrade {
         return true
     }
     fun upgrade(ctx:Context,folder:File,doc:JSONObject):Boolean {
+        if(doc.optString("version")!="1.21" || doc.has("behavior"))return false
+        val changed=upgradeLegacy(ctx,folder,doc)
+        if(doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return changed
+        if(!File(folder,MODEL).isFile)return changed
+        val old=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
+        val next=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
+        return migrate130(doc,old,next) || changed
+    }
+    internal fun migrate130(doc:JSONObject,old:JSONObject,next:JSONObject):Boolean {
+        val modes=doc.obj("modes")
+        val fns=doc.obj("functions")
+        if(doc.has("behavior") || doc.optString("version")!="1.21" ||
+            old.obj("modes").ids().count{same(modes.opt(it),old.obj("modes").opt(it))}<old.obj("modes").length()/2 ||
+            !listOf("f001","f019","f023").any{same(fns.opt(it),old.obj("functions").opt(it))})return false
+        for(field in listOf("modes","functions","variables","rules")){
+            val target=doc.child(field)
+            val before=old.obj(field)
+            val fresh=next.obj(field)
+            for(k in fresh.ids()){
+                if((!target.has(k)&&!before.has(k)) || same(target.opt(k),before.opt(k)))target.put(k,fresh.get(k))
+            }
+        }
+        for(field in listOf("modeGroups","functionGroups","functionOrder")){
+            val list=doc.optJSONArray(field) ?: JSONArray().also { doc.put(field,it) }
+            val existing=doc.names(field)
+            next.names(field).filter{it !in existing && it !in old.names(field)}.forEach{list.put(it)}
+        }
+        for(field in listOf("version","behavior","gestures","hiddenModes","contentVersion","comicEdition","tailAnchorEdition","boxNapEdition","restEdition"))
+            if(!doc.has(field)||same(doc.opt(field),old.opt(field)))doc.put(field,next.opt(field))
+        return true
+    }
+    private fun upgradeLegacy(ctx:Context,folder:File,doc:JSONObject):Boolean {
         val legacy=upgradeRig(ctx,folder,doc)
         fun finish(changed:Boolean):Boolean {
             if((doc.has("idleEdition") && doc.has("feedbackEdition") && doc.has("dailyEdition")) || doc.optString("id")!="baisu-rig")return changed
-            val fresh=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
+            val fresh=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use { parseJsonc(it.readText()) }
             val idle=upgradeIdle(doc,fresh)
             val feedback=upgradeFeedback(doc,fresh)
             return upgradeDaily(doc,fresh) || feedback || idle || changed
@@ -231,7 +263,7 @@ internal object PresetUpgrade {
         if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return finish(legacy)
         val functions=doc.optJSONObject("functions") ?: return finish(legacy)
         if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return finish(legacy)
-        val stock=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
+        val stock=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
         val source=stock.getJSONObject("functions")
         if(doc.optInt("interactionEdition")==1)retireTrialDefaults(doc,functions)
         functions.optJSONObject("f_role_encounter")?.let { greeting ->
@@ -260,7 +292,7 @@ internal object PresetUpgrade {
         val fresh=ctx.assets.open("baishu-rig/$MODEL").use {it.readBytes()}
         val digest=MessageDigest.getInstance("SHA-256").digest(old).joinToString(""){"%02x".format(it)}
         if(digest!=OLD&&!old.contentEquals(fresh))return false
-        val stock=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
+        val stock=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
         val previous=ctx.assets.open("PreviousRig.json").bufferedReader().use {JSONObject(it.readText())}
         if(!match(doc,stock,previous,portrait))return false
         // A cache hard link may be shared by other roles. Replace just this directory entry.

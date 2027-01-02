@@ -83,6 +83,10 @@ internal class FunctionEngine(
 
     fun reload(authoredRoot: JSONObject) {
         val root = CompoundConditions.expandedRoot(FunctionSwitches.runtime(authoredRoot))
+        registry.variables.keys.removeAll { it.startsWith("self.params.") || it=="self.platform" }
+        registry.userVariable("self.platform","运行平台") { "android" }
+        val params=root.optJSONObject("_params") ?: Behavior130(root,JSONObject()).values
+        for(k in params.ids())registry.userVariable("self.params.$k",root.obj("behavior").obj("parameters").obj(k).optString("name",k)){params.opt(k)}
         val previousTypes = variableTypes.toMap()
         val previousValues = userValues.toMap()
         val previousDefinitions = definitions.toMap()

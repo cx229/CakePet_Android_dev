@@ -44,6 +44,8 @@ public static unsafe class Bridge
             var player=r.ReadInt64();var frame=r.ReadInt32();var age=r.ReadInt32();var duration=r.ReadInt32();
             var now=r.ReadInt64();var x=r.ReadDouble();int facing=r.ReadInt32();float flight=r.ReadSingle();
             int side=r.ReadInt32();if(side<8||side>1024)return -2;
+            float gazeX=0,gazeY=0;
+            if(input.Length-input.Position>=8 && op==2){gazeX=r.ReadSingle();gazeY=r.ReadSingle();}
             using var w=new BinaryWriter(output,Encoding.UTF8,true);
             Graphics.Output=w;
             try{
@@ -51,7 +53,7 @@ public static unsafe class Bridge
                     w.Write(10);w.Write(index);
                     foreach(float value in matrix)w.Write(value);
                 }
-                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6 or 9 or 11,op==4,op is 5 or 6,op is 8 or 9 or 10 or 11 ? Point : null,op is 10 or 11))return -2;
+                if(!p.Render(player,name,frame,age,duration,now,x,facing,flight,side,op is 3 or 6 or 9 or 11,op==4,op is 5 or 6,op is 8 or 9 or 10 or 11 ? Point : null,op is 10 or 11,gazeX,gazeY))return -2;
                 w.Write(0);return (int)output.Position;
             }finally{Graphics.Output=null!;SkeletalRigAsset.Models=null;}
         }

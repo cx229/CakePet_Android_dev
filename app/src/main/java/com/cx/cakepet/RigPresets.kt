@@ -16,7 +16,9 @@ internal object RigPresets {
         for (field in listOf("faceStyle", "bow", "earTag", "visor", "shades", "scarf", "eyeStyle", "stripeStyle", "stripeTipColor", "eyeFill", "eyeRimColor","eyeLineColor","eyeAccentColor","lightEars","glowTail","brushTail", "highlightColor", "bell", "stars", "skinName",
             "dragonHorns", "jadeScales", "jadeEars", "jadeTail", "crownHorns", "cloudEarring",
             "tasselCollar", "goldGuard", "darkEars", "cloudTail", "fireflyClip", "goldRibbon", "nightFlower", "moonHook", "petalCollar", "iceFlower", "starPatch","rubyDrop","starCollar","brassRing","seafoamTail","songHalo","featherWings","starCape","lilacTail","rangerHat","crescentCollar","whiteTip",
-            "jadeBeads","windCharm","knotCharm","silkHat","trailScarf")) form.remove(field)
+            "jadeBeads","windCharm","knotCharm","silkHat","trailScarf","jadeStreak","indigoTail",
+            "mouthStyle","mouthColor","outingMouth","innerEar","innerEarColor","innerEarAccentColor","whiskers",
+            "forehead","chinStyle","chestStyle","chestColor","pawStyle","pawColor","detailStyle","tipStyle","cheekFur","earShape","faceContour")) form.remove(field)
         palette.keys().forEach { form.put(it, palette.get(it)) }
         val still = root.optJSONObject("modes")?.optJSONObject("外出")?.optJSONArray("frames")?.optJSONObject(0)
         if (still != null && palettes.keys().asSequence().any { still.optString("res") == "外出/$it.png" })

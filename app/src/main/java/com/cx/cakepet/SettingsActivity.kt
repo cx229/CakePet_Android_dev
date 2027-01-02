@@ -51,6 +51,16 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scaleBar: Slider
     private lateinit var scaleVal: EditText
 
+    private var exportVariant=0
+    private val exportCharacter=registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")){uri->
+        if(uri!=null)lifecycleScope.launch{
+            val result=withContext(Dispatchers.IO){runCatching{
+                val d=requireNotNull(RoleStore.descriptorForInstance(applicationContext,roleId))
+                RolePackEditing.export(applicationContext,d,uri,roleId,exportVariant<2,exportVariant%2==0)
+            }}
+            Toast.makeText(this@SettingsActivity,result.fold({"已导出角色"},{"导出失败 · "+it.message}),Toast.LENGTH_LONG).show()
+        }
+    }
     private val exportRoleSettings = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -111,6 +121,17 @@ class SettingsActivity : AppCompatActivity() {
         spacer.requestLayout()
         roleId = intent?.getStringExtra("role_id") ?: RoleRegistry.DEFAULT.id
         config = PetConfig.forRole(this, roleId)
+        findViewById<TextView>(R.id.share_130).setOnClickListener {
+            val ui=StudioStyle(this)
+            ui.sheet("导出角色"){dialog,_,list->
+                listOf("当前形象 · 附带玩法与设置","仅当前形象","素材包原始形象 · 附带玩法与设置","仅素材包原始形象").forEachIndexed { index,name->
+                    list.addView(ui.chip(name,index==0){
+                        exportVariant=index;dialog.dismiss()
+                        exportCharacter.launch(RoleStore.resolveDisplayName(this,roleId)+"-1.30.zip")
+                    },-1,ui.dp(50))
+                }
+            }
+        }
         roleBounds = PetBounds.forRole(this, roleId)
 
         // 标题与各处「示例文案」按当前角色实例名/简称动态填充（原写死在布局，改名后同步更新）
@@ -351,6 +372,7 @@ class SettingsActivity : AppCompatActivity() {
     // 使「阈值设置」里修改的上下界/默认值立即生效（无需重新进入本页）。
     override fun onResume() {
         super.onResume()
+        GameplayPanel(this,roleId).bind(findViewById(R.id.profile_130),true)
         bs = roleBounds.getBlocking(SettingsPage.MAIN).sliders.associateBy { it.key }
         setupSliders()
         refreshRoleTexts()

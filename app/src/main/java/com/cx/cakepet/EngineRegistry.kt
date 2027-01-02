@@ -507,6 +507,9 @@ internal class EngineRegistry {
             Capability("movement.targetLost", "失去目标", listOf("role"), "roleInteraction", parameters = listOf(Parameter("target", "object"),Parameter("target.name","string",false),Parameter("target.packName","string",false),Parameter("target.distance","number",false))),
             Capability("role.instanceCreated", "首次创建角色时", listOf("role"), "role"),
             Capability("config.changed", "角色设置变化", listOf("role"), "config", parameters = listOf(Parameter("setting", "string"), Parameter("oldValue", "value"), Parameter("newValue", "value"))),
+            Capability("role.observed","围观伙伴",listOf("role"),"roleInteraction",parameters=roleEventFields+Parameter("action","string")),
+            Capability("role.meet","短暂相聚",listOf("role"),"roleInteraction",parameters=roleEventFields+Parameter("position","string")),
+            Capability("role.stroll","结伴散步",listOf("role"),"roleInteraction",parameters=roleEventFields+Parameter("position","string")),
             Capability("role.nearEntered", "遇到角色", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("role.nearLeft", "角色离开", listOf("role"), "roleInteraction", parameters = roleEventFields),
             Capability("input.doubleTap", "双击", listOf("role"), "input", "", listOf()),
@@ -534,7 +537,7 @@ internal class EngineRegistry {
             Capability("object.created", "食物出现时", listOf("food"), "object", "", listOf()),
             Capability("food.eaten", "食物被吃时", listOf("food"), "food", parameters = listOf(Parameter("role", "object"), Parameter("role.name", "string"), Parameter("role.packName", "string"), Parameter("role.scale", "number"), Parameter("food", "object", false), Parameter("food.name", "string", false), Parameter("food.art","string",false),Parameter("food.definitionId","string",false),Parameter("food.mode","string",false),Parameter("food.packName","string",false),Parameter("food.ownerName", "string", false), Parameter("relativeX", "number", false), Parameter("relativeY", "number", false), Parameter("foodOwner.config.feedGrowEnabled", "boolean"), Parameter("foodOwner.config.feedGrowFactor", "number"))),
             Capability("preview.started", "开始预览", listOf("preview"), "preview", "", listOf(), dispatchPolicy = "refresh"),
-            Capability("input.tap", "单击", listOf("preview"), "input", "", listOf())
+            Capability("input.tap", "单击", listOf("preview","role"), "input", "", listOf())
         ).associateBy { it.id }
         val variableDefinitions = listOf(
             Capability("self.pressed", "按住状态", listOf("role"), "input", "boolean"),
@@ -587,6 +590,7 @@ internal class EngineRegistry {
             Capability("self.edgeTopPx", "距上边缘", listOf("role"), "self", "number"),
             Capability("self.edgeBottomPx", "距下边缘", listOf("role"), "self", "number"),
             Capability("self.viewHeight", "显示高度", listOf("role"), "self", "number"),
+            Capability("self.platform","运行平台",listOf("role","preview","food"),"self","string",listOf()),
             Capability("self.idle", "普通待机状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.interactionReady", "可交互状态", listOf("role"), "self", "boolean", listOf()),
             Capability("self.snapIdle", "吸附待机状态", listOf("role"), "self", "boolean", listOf()),
