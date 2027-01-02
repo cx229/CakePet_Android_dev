@@ -224,7 +224,7 @@ internal object PresetUpgrade {
         val changed=upgradeLegacy(ctx,folder,doc)
         if(doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return changed
         if(!File(folder,MODEL).isFile)return changed
-        val old=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
+        val old=ctx.assets.open("legacy-121.jsonc").bufferedReader().use {parseJsonc(it.readText())}
         val next=ctx.assets.open("baishu-rig/modes.jsonc").bufferedReader().use {parseJsonc(it.readText())}
         return migrate130(doc,old,next) || changed
     }
@@ -255,7 +255,7 @@ internal object PresetUpgrade {
         val legacy=upgradeRig(ctx,folder,doc)
         fun finish(changed:Boolean):Boolean {
             if((doc.has("idleEdition") && doc.has("feedbackEdition") && doc.has("dailyEdition")) || doc.optString("id")!="baisu-rig")return changed
-            val fresh=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use { parseJsonc(it.readText()) }
+            val fresh=ctx.assets.open("legacy-121.jsonc").bufferedReader().use { parseJsonc(it.readText()) }
             val idle=upgradeIdle(doc,fresh)
             val feedback=upgradeFeedback(doc,fresh)
             return upgradeDaily(doc,fresh) || feedback || idle || changed
@@ -263,7 +263,7 @@ internal object PresetUpgrade {
         if(doc.optInt("interactionEdition")>=2 || doc.optJSONObject("appearance")?.optString("model")!="baisu/2")return finish(legacy)
         val functions=doc.optJSONObject("functions") ?: return finish(legacy)
         if(!functions.has("f001") || !doc.optJSONObject("compoundConditions").let { it?.has("c_ready")==true })return finish(legacy)
-        val stock=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
+        val stock=ctx.assets.open("legacy-121.jsonc").bufferedReader().use {parseJsonc(it.readText())}
         val source=stock.getJSONObject("functions")
         if(doc.optInt("interactionEdition")==1)retireTrialDefaults(doc,functions)
         functions.optJSONObject("f_role_encounter")?.let { greeting ->
@@ -292,7 +292,7 @@ internal object PresetUpgrade {
         val fresh=ctx.assets.open("baishu-rig/$MODEL").use {it.readBytes()}
         val digest=MessageDigest.getInstance("SHA-256").digest(old).joinToString(""){"%02x".format(it)}
         if(digest!=OLD&&!old.contentEquals(fresh))return false
-        val stock=java.util.zip.GZIPInputStream(ctx.assets.open("legacy-121.gz")).bufferedReader().use {parseJsonc(it.readText())}
+        val stock=ctx.assets.open("legacy-121.jsonc").bufferedReader().use {parseJsonc(it.readText())}
         val previous=ctx.assets.open("PreviousRig.json").bufferedReader().use {JSONObject(it.readText())}
         if(!match(doc,stock,previous,portrait))return false
         // A cache hard link may be shared by other roles. Replace just this directory entry.

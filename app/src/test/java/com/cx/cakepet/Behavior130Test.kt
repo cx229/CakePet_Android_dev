@@ -7,7 +7,7 @@ import org.junit.Test
 
 class Behavior130Test {
     private fun stock()=JSONObject(File("src/main/assets/baishu-rig/modes.jsonc").readText())
-    private fun old()=java.util.zip.GZIPInputStream(File("src/main/assets/legacy-121.gz").inputStream()).bufferedReader().use{JSONObject(it.readText())}
+    private fun old()=JSONObject(File("src/main/assets/legacy-121.jsonc").readText())
     @Test fun catalog(){
         val doc=stock()
         assertEquals(70,doc.obj("modes").length())
@@ -113,5 +113,37 @@ class Behavior130Test {
         assertFalse(party.enabled("party_visit"))
         assertFalse("company" in party.active)
         assertEquals(.6,out.optDouble("ForageLeapProbability"),.001)
+    }
+    @Test fun exportAndReadAll(){
+        val doc=stock()
+        RolePackNormalizer.normalize(doc)
+        normalizeThinkingPack(doc)
+        cleanPackReferences(doc)
+        val written=CompactJsoncWriter.writeExport(doc)
+        val back=parseJsonc(written)
+        assertTrue(RolePackageContract.validate(back).ok)
+        assertEquals(stock().obj("functions").ids().toSet(),back.obj("functions").ids().toSet())
+        for(key in listOf("life","classic","quiet","party")){
+            val b=Behavior130(back,JSONObject().put("selected",key))
+            assertEquals(key,b.id)
+            val fs=b.project().obj("functions")
+            assertTrue(fs.has("f019"))
+            assertTrue(fs.has("f_size_reset_four"))
+            assertFalse(fs.has("f_mouse_walk"))
+        }
+    }
+    @Test fun clicks(){
+        val doc=Behavior130(stock(),JSONObject()).project()
+        val fs=doc.obj("functions")
+        doc.put("functions",JSONObject().put("f_size_reset_four",fs.get("f_size_reset_four"))
+            .put("f_food_create_three",fs.get("f_food_create_three")))
+        doc.remove("rules")
+        val registry=EngineRegistry()
+        val commands=mutableListOf<String>()
+        registry.event("input.clicks")
+        for(a in listOf("vibration.play","size.reset","food.create"))registry.action(a){_,_->commands.add(a)}
+        val engine=FunctionEngine(doc,registry)
+        for(n in 1..4)engine.dispatch("input.clicks",mapOf("count" to n))
+        assertEquals(listOf("vibration.play","food.create","vibration.play","size.reset"),commands)
     }
 }

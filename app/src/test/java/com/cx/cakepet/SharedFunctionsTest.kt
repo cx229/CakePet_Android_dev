@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SharedFunctionsTest {
     // Exercise the original Android 1.21 defaults and migration as installed.
-    private fun pack()=java.util.zip.GZIPInputStream(File("src/main/assets/legacy-121.gz").inputStream()).bufferedReader().use{JSONObject(it.readText())}
+    private fun pack()=JSONObject(File("src/main/assets/legacy-121.jsonc").readText())
 
     @Test fun platformBeforeEvaluation() {
         val doc=pack()
