@@ -36,4 +36,4 @@ jobs:
 
 
       - name: Compile and run only shared function tests
-        run: bash ./gradlew --no-daemon :app:testDevUnitTest -x :app:compileCakeRig --tests com.cx.cakepet.SharedFunctionsTest
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest -x :app:compileCakeRig --tests com.cx.cakepet.SharedFunctionsTest || { cat app/build/test-results/testDebugUnitTest/TEST-*.xml | head -50; exit 1; }

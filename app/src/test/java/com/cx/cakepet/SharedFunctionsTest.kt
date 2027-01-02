@@ -28,8 +28,14 @@ class SharedFunctionsTest {
 
     @Test fun patReactions() {
         val doc=pack()
+        // This registry only binds the gesture under test. Do not register
+        // unrelated physics, food or home screen events in a JVM unit test.
+        doc.put("functions",JSONObject().put("f019",doc.getJSONObject("functions").getJSONObject("f019")))
+        doc.remove("rules")
         val registry=EngineRegistry()
         registry.event("input.clicks")
+        registry.action("timer.start"){ _,_ -> }
+        registry.action("thinking.set"){ _,_ -> }
         var snapped=false
         for(key in listOf("self.dragging","self.throwing","self.flying"))registry.variable(key){false}
         registry.variable("self.snapped"){snapped}
