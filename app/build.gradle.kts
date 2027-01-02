@@ -2,6 +2,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Only the emulator test job opts into x86_64. All distributed APKs are ARM64.
+val rigAbi = if (providers.gradleProperty("cakepet.x86Emulator").orNull == "true")
+    "x86_64" else "arm64-v8a"
+
 android {
     namespace = "com.cx.cakepet"
     compileSdk {
@@ -10,6 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.cx.cakepet"
+        ndk { abiFilters += rigAbi }
         minSdk = 29
         targetSdk = 37
         versionCode = System.getenv("CAKEPET_CI_VERSION_CODE")?.toIntOrNull() ?: 126934 // CI time-based, monotonic per minute
@@ -26,18 +31,6 @@ android {
             storePassword = "android"
             keyAlias = "cakepet-debug"
             keyPassword = "android"
-        }
-    }
-
-    // Keep the connected debug test APK universal, ship one native engine per dev APK.
-    if (gradle.startParameter.taskNames.any { it.contains("assembleDev", ignoreCase = true) }) {
-        splits {
-            abi {
-                isEnable = true
-                reset()
-                include("arm64-v8a", "x86_64")
-                isUniversalApk = false
-            }
         }
     }
 
@@ -116,8 +109,9 @@ val compileCakeRig by tasks.registering(Exec::class) {
         include("*.cs", "*.csproj", "build.sh")
     })
     inputs.file("src/main/assets/CatTemplates.json")
-    outputs.dir(layout.buildDirectory.dir("rig"))
-    commandLine("bash", "rig/build.sh")
+    inputs.property("rigAbi", rigAbi)
+    outputs.file(layout.buildDirectory.file("rig/$rigAbi/libCakeRig.so"))
+    commandLine("bash", "rig/build.sh", rigAbi)
 }
 android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rig").get().asFile)
 tasks.named("preBuild") { dependsOn(compileCakeRig) }

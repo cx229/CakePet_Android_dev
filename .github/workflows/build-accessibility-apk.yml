@@ -123,22 +123,18 @@ jobs:
           test -s "$APK_DIR/$APK_FILE"
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_DIR=$APK_DIR" >> "$GITHUB_ENV"
-          python3 - "$META" "$VERSION" "$APK_VARIANT" <<'PY'
+          python3 - "$META" "$VERSION" <<'PY'
           import json, pathlib, sys, zipfile
           meta = pathlib.Path(sys.argv[1])
-          found = set()
-          for item in json.loads(meta.read_text())["elements"]:
-              abi = next((f["value"] for f in item["filters"] if f["filterType"] == "ABI"), "")
-              assert abi not in found
-              found.add(abi)
-              src = meta.parent / item["outputFile"]
-              with zipfile.ZipFile(src) as apk:
-                  libs = [s.split("/")[1] for s in apk.namelist() if s.endswith("/libCakeRig.so")]
-                  if abi: assert libs == [abi], libs
-              dest = src.with_name("CakePet-" + sys.argv[2] + ("-" + abi if abi else "") + ".apk")
-              src.rename(dest)
-              print(dest, dest.stat().st_size)
-          if sys.argv[3] == "dev": assert found == {"arm64-v8a", "x86_64"}, found
+          item, = json.loads(meta.read_text())["elements"]
+          src = meta.parent / item["outputFile"]
+          with zipfile.ZipFile(src) as apk:
+              libs = [name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")]
+              assert "lib/arm64-v8a/libCakeRig.so" in libs, libs
+              assert all(name.startswith("lib/arm64-v8a/") for name in libs), libs
+          dest = src.with_name(f"CakePet-{sys.argv[2]}-arm64-v8a.apk")
+          src.rename(dest)
+          print(dest, dest.stat().st_size)
           PY
 
       - name: Upload build diagnostics
@@ -176,6 +172,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CakePet-${{ env.APK_VERSION }}-apk
-          path: ${{ env.APK_DIR }}/*.apk
+          path: ${{ env.APK_DIR }}/CakePet-${{ env.APK_VERSION }}-arm64-v8a.apk
           if-no-files-found: error
           retention-days: 14
