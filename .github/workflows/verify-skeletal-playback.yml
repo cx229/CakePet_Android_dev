@@ -58,7 +58,7 @@ jobs:
             sleep 3
           done
           adb shell getprop sys.boot_completed | grep -q 1
-          bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest -Pandroid.testInstrumentationRunnerArguments.studioPictures=true
+          bash gradlew --no-daemon :app:connectedDebugAndroidTest -Pcakepet.x86Emulator=true -Pandroid.testInstrumentationRunnerArguments.class=com.cx.cakepet.RigPlaybackTest -Pandroid.testInstrumentationRunnerArguments.studioPictures=true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
